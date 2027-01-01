@@ -1,12 +1,21 @@
+import copy
+import errno
+import hashlib
 import json
+import os
+import plistlib
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(ROOT / 'scripts'))
+from cloudmirror import engine
 SYNC = ROOT / 'scripts/sync_docs_data.py'
 MIRRORS = ('docs/data.js', *(
     f'references/{name}.md' for name in (
@@ -178,6 +187,291 @@ class SyncProcessTests(unittest.TestCase):
                 self.change_json(name, lambda d: d['diff']['anchor_observations'][0].pop(key))
         self.change_json(name, lambda d: d['scan']['collector_diagnostics'][0].update(error_class='private-host-canary.example'))
         self.run_red(message='error_class')
+
+
+class CollectorTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.rules = engine.load_rules(ROOT / 'rules')
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.home = Path(temp.name)
+        for mock in (patch.object(Path, 'home', return_value=self.home),
+                     patch.dict(os.environ, {'CLAUDE_CONFIG_DIR': str(self.home / 'config')})):
+            mock.start()
+            self.addCleanup(mock.stop)
+
+    def test_linux_arp_permission_is_not_absence_and_route_is_shared(self):
+        def cmd(argv, **kwargs):
+            self.assertEqual(argv, ['ip', '-4', 'route', 'show', 'default'])
+            self.assertEqual(kwargs['timeout'], 3.0)
+            return 'default via 192.168.2.1 dev eth0 metric 200\ndefault via 10.1.2.3 dev tun0 metric 10'
+
+        def text(path):
+            if str(path) == '/proc/net/arp':
+                raise PermissionError(errno.EACCES, 'private')
+            if str(path) == '/sys/class/net/tun0/address':
+                return '12:34:56:ab:cd:ef'
+            return real_text(path)
+
+        real_text = engine._text
+        with (patch.object(engine.platform, 'system', return_value='Linux'),
+              patch.object(engine, '_text', side_effect=text),
+              patch.object(engine.subprocess, 'check_output', side_effect=cmd) as command):
+            snapshot = engine.collect_device_anchors(self.rules)
+        command.assert_called_once()
+        arp = snapshot['anchors'][engine.ARP]
+        self.assertEqual((arp['state'], arp['source_id'], arp['digest']),
+                         ('read_error', 'linux:default_gateway_arp', None))
+        self.assertEqual(snapshot['anchors'][engine.NIC]['state'], 'present')
+        self.assertIn({'collector_id': engine.ARP, 'state': 'read_error', 'error_class': 'permission_denied'},
+                      snapshot['collector_diagnostics'])
+
+    def test_linux_collects_all_probe_groups_and_distinguishes_sample_ports(self):
+        spec = self.rules['vendors']['anthropic']['probes']
+        all_ports = {port for partition in ('reversed_sample', 'local_extension')
+                     for ports in spec['ports'][partition].values() for port in ports}
+        tcp = 'TCP header\n' + '\n'.join(f'1: 7F000001:{p:04X} 00000000:0000 0A' for p in all_ports)
+        tcp += '\n2: 7F000001:0016 00000000:0017 01'  # Outbound connection must not count.
+        hosts = '\n'.join(f'10.200.3.4 {d[0]}' for d in spec['hosts'].values()) + '\n1.2.3.4 notanthropic.com'
+        real_text = engine._text
+        config = self.home / 'config'
+        config.mkdir()
+        (config / 'settings.json').write_text('{"env":{"DO_NOT_TRACK":" YeS ","DISABLE_ERROR_REPORTING":"0"}}')
+        (config / '.claude.json').write_text('{"userID":"synthetic-user"}')
+        sample = spec['process_patterns']['reversed_sample']
+        extended = spec['process_patterns']['local_extension']
+        process_names = '\n'.join(patterns[0] for patterns in (*sample.values(), *extended.values()))
+
+        def text(path):
+            values = {'/proc/net/tcp': tcp, '/proc/net/tcp6': '', '/proc/net/arp': 'IP address HW type Flags HW address Mask Device',
+                      '/etc/hosts': hosts, '/etc/resolv.conf': 'nameserver 100.100.100.100\nnameserver 10.200.3.4\nnameserver 8.8.8.8\n',
+                      '/proc/version': 'Linux WSL', '/sys/class/dmi/id/product_name': 'QEMU KVM'}
+            if str(path) in values:
+                return values[str(path)]
+            return real_text(path)
+
+        def cmd(argv, **kwargs):
+            self.assertEqual(kwargs['timeout'], 3.0)
+            return process_names if argv[0] == 'ps' else ''
+
+        with (patch.object(engine.platform, 'system', return_value='Linux'),
+              patch.object(engine, '_text', side_effect=text),
+              patch.object(engine.subprocess, 'check_output', side_effect=cmd),
+              patch.object(engine.urllib.request, 'urlopen', side_effect=AssertionError('unexpected network')),
+              patch.dict(os.environ, {'SSH_CONNECTION': '10.200.3.4 192.168.3.4', 'DO_NOT_TRACK': '0'})):
+            scan = engine.run_scan(self.rules)
+        self.assertEqual(scan['anchors'][engine.USER_ID]['source_id'], 'claude_json:config_dir')
+        probes = scan['probes']
+        ports = probes['ports']['value']
+        for partition in ('reversed_sample', 'local_extension'):
+            self.assertEqual(ports[partition], {name: sorted(values) for name, values in spec['ports'][partition].items()})
+        self.assertEqual(probes['process_patterns']['value']['reversed_sample'].keys(), sample.keys())
+        self.assertEqual(probes['process_patterns']['value']['local_extension'].keys(), extended.keys())
+        self.assertEqual(probes['hosts']['value'], dict.fromkeys(spec['hosts'], 1))
+        self.assertEqual(probes['dns_resolvers']['value'], {'tailscale': 1, 'private_network': 1, 'google': 1})
+        self.assertIs(probes['ssh_environment']['value']['SSH_CONNECTION'], True)
+        self.assertNotIn('10.200.3.4', repr(probes))
+        tel = probes['telemetry_flags']['value']
+        self.assertEqual(tel['settings'], {'DO_NOT_TRACK': True, 'DISABLE_ERROR_REPORTING': True})
+        self.assertIs(tel['shell']['DO_NOT_TRACK'], False)
+        self.assertIn('WSL', probes['virtualization']['value']['containers'])
+        self.assertIn('KVM', probes['virtualization']['value']['hypervisor_vendors'])
+
+    def test_linux_uuid_source_does_not_change_when_count_changes(self):
+        disk = self.home / 'by-uuid'
+        disk.mkdir()
+        (disk / 'fs-uuid-one').touch()
+        real_scandir = os.scandir
+
+        def scandir(path):
+            return real_scandir(disk if str(path) == '/dev/disk/by-uuid' else path)
+
+        with (patch.object(engine.platform, 'system', return_value='Linux'),
+              patch.object(engine.os, 'scandir', side_effect=scandir),
+              patch.object(engine.subprocess, 'check_output', return_value='')):
+            before = engine.collect_device_anchors(self.rules)
+            (disk / 'fs-uuid-two').touch()
+            after = engine.collect_device_anchors(self.rules)
+        uuid = engine.FILESYSTEM
+        self.assertEqual(before['anchors'][uuid]['source_id'], 'linux:/dev/disk/by-uuid')
+        self.assertEqual(after['anchors'][uuid]['source_id'], 'linux:/dev/disk/by-uuid')
+        path = self.home / 'before.json'
+        path.write_text(json.dumps(before), encoding='utf-8')
+        diff = engine.diff_snapshots(self.rules, path, after=after)
+        self.assertEqual(diff['details'][uuid]['status'], 'CHANGED')
+
+    def test_windows_uses_cim_and_netadapter_before_wmic(self):
+        def cmd(argv, **kwargs):
+            self.assertEqual(kwargs['timeout'], 3.0)
+            if argv[0] == 'reg':
+                return '\tMachineGuid    REG_SZ    local-guid'
+            self.assertEqual(argv[:4], ['powershell.exe', '-NoProfile', '-NonInteractive', '-Command'])
+            ps = argv[-1]
+            if 'Win32_BIOS' in ps:
+                self.assertIn('Get-CimInstance -ClassName Win32_ComputerSystemProduct', ps)
+                return 'bios-value\nuuid-value'
+            if 'Get-NetRoute' in ps:
+                return '10.40.0.1\n5'
+            if 'Get-NetAdapter -InterfaceIndex 5' in ps:
+                return '12-34-56-AB-CD-EF'
+            if 'Get-NetNeighbor -InterfaceIndex 5' in ps:
+                self.assertIn("$_.IPAddress -eq '10.40.0.1'", ps)
+                return '23-45-67-AB-CD-EF'
+            return '    InstallLanguage    REG_SZ    0409'
+
+        with (patch.object(engine.platform, 'system', return_value='Windows'),
+              patch.object(engine.subprocess, 'check_output', side_effect=cmd)):
+            records = engine.collect_device_anchors(self.rules)['anchors']
+        self.assertEqual(records[engine.HARDWARE]['source_id'], 'windows:cim:bios+csproduct')
+        self.assertEqual([records[key]['state'] for key in (engine.ARP, engine.NIC, engine.HARDWARE)], ['present'] * 3)
+        self.assertNotEqual(records[engine.ARP]['digest'], records[engine.NIC]['digest'])
+
+    def test_windows_legacy_and_dual_failure(self):
+        def cmd(argv, **kwargs):
+            if argv[0] == 'powershell.exe' or (argv[0] == 'wmic' and not available):
+                raise FileNotFoundError(argv[0])
+            if argv[0] == 'arp':
+                return ('Interface: 10.40.0.8 --- 0x3\n 10.40.0.1 12-12-12-12-12-12 dynamic\n'
+                        'Interface: 10.40.0.9 --- 0x5\n 10.40.0.1 12-34-45-56-78-89 dynamic')
+            if argv[0] == 'reg':
+                return 'MachineGuid REG_SZ id\nInstallLanguage REG_SZ 0409'
+            return {'bios': 'SerialNumber=Bios1', 'csproduct': 'UUID=UUID1',
+                    'Win32_IP4RouteTable': 'InterfaceIndex=5\nMetric1=3\nNextHop=10.40.0.1',
+                    'Win32_NetworkAdapter': 'MACAddress=34-56-78-90-ab-cd'}[argv[2] if argv[1] == 'path' else argv[1]]
+
+        with (patch.object(engine.platform, 'system', return_value='Windows'),
+              patch.object(engine.subprocess, 'check_output', side_effect=cmd)):
+            available = True
+            records = engine.collect_device_anchors(self.rules)['anchors']
+            self.assertEqual(records[engine.HARDWARE]['source_id'], 'windows:wmic:bios+csproduct')
+            router_digest = hashlib.sha256(b'12:34:45:56:78:89').hexdigest()[:16]
+            self.assertEqual(records[engine.ARP]['digest'], 'sha256:' + router_digest)
+            self.assertEqual(records[engine.NIC]['state'], 'present')
+            available = False
+            snapshot = engine.collect_device_anchors(self.rules)
+        for id_ in (engine.HARDWARE, engine.ARP, engine.NIC):
+            self.assertEqual(snapshot['anchors'][id_]['state'], 'read_error')
+            self.assertIn({'collector_id': id_, 'state': 'read_error', 'error_class': 'command_missing'},
+                          snapshot['collector_diagnostics'])
+
+    def test_macos_region_info_battery_absence_and_capacity_loss(self):
+        def cmd(argv, **kwargs):
+            if argv == ['ioreg', '-rd1', '-c', 'IOPlatformExpertDevice']:
+                return f'"IOPlatformUUID" = "uuid"\n"IOPlatformSerialNumber" = "serial"\n"region-info" = {region}'
+            if argv == ['ioreg', '-a', '-r', '-c', 'AppleSmartBattery']:
+                return plistlib.dumps(batteries).decode('ascii')
+            return ''
+
+        batteries = []
+        region = '<4c4c2f4100>'
+        with (patch.object(engine.platform, 'system', return_value='Darwin'),
+              patch.object(engine.subprocess, 'check_output', side_effect=cmd),
+              patch.object(engine, '_roots', return_value={'custom_trusted_root_count': 0})):
+            scan = engine.run_scan(self.rules)
+            self.assertEqual(scan['probes']['macos_region_info']['value'], 'LL/A')
+            self.assertEqual(scan['probes']['battery'], {'state': 'absent', 'value': None})
+            self.assertEqual(scan['anchors'][engine.HARDWARE]['state'], 'present')
+            batteries.append({'CycleCount': 404, 'ExternalConnected': False, 'AppleRawMaxCapacity': 4000, 'DesignCapacity': 5000})
+            region = '<"LL/A">'
+            second = engine.run_scan(self.rules)
+            self.assertEqual(second['probes']['macos_region_info']['value'], 'LL/A')
+            battery = second['probes']['battery']['value'][0]
+        self.assertEqual((battery['cycle_count'], battery['capacity_loss_percent'], battery['on_battery']), (404, 20, True))
+
+    def test_custom_root_permission_is_reported(self):
+        with (patch.object(engine.platform, 'system', return_value='Linux'),
+              patch.object(engine.os, 'walk', side_effect=PermissionError(errno.EACCES, 'private'))):
+            scan = engine.run_scan(self.rules)
+        self.assertEqual(scan['probes']['root_certificates']['state'], 'read_error')
+        self.assertIn({'collector_id': 'root_certificates', 'state': 'read_error', 'error_class': 'permission_denied'},
+                      scan['collector_diagnostics'])
+
+
+class SnapshotTests(unittest.TestCase):
+    def setUp(self):
+        self.rules = engine.load_rules(ROOT / 'rules')
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.path = Path(temp.name) / 'snapshot.json'
+        self.anchors = {a['id']: a for a in self.rules['vendors']['anthropic']['anchors']}
+
+    def record(self, id_, state, source, digest='ab1234'):
+        spec = self.anchors[id_]
+        return dict(state=state, digest=digest if state == 'present' else None, source_id=source,
+                    tier=spec['tier'], volatility=spec['volatility'])
+
+    def compare(self, id_, before, after, before_schema=engine.SNAPSHOT_V3):
+        self.path.write_text(json.dumps(dict(schema=before_schema, captured_at_utc='2027-01-01T00:00:00+00:00',
+                                             anchors={id_: before})), encoding='utf-8')
+        self.diff = engine.diff_snapshots(self.rules, self.path, after=dict(schema=engine.SNAPSHOT_V3,
+                                                captured_at_utc='2027-01-01T00:01:00Z', anchors={id_: after}))
+        return self.diff['details'][id_]
+
+    def test_seven_steps_and_symmetric_cache(self):
+        arb = engine.ARP
+        cases = [
+            (engine.NIC, 'read_error', 'present', True, True, 'INCOMPARABLE', None),
+            (engine.NIC, 'present', 'unsupported', True, True, 'INCOMPARABLE', None),
+            (engine.NIC, 'missing', 'present', True, True, 'INCOMPARABLE', None),
+            (engine.NIC, 'absent', 'absent', True, True, 'INCOMPARABLE', None),
+            (engine.NIC, 'present', 'absent', False, True, 'INCOMPARABLE', None),
+            (engine.NIC, 'absent', 'present', False, True, 'INCOMPARABLE', None),
+            (arb, 'present', 'absent', False, True, 'INCOMPARABLE', None),
+            (arb, 'present', 'absent', True, True, 'INCOMPARABLE', 'not_observed'),
+            (arb, 'absent', 'present', True, True, 'INCOMPARABLE', 'newly_observed_cache'),
+            (engine.NIC, 'present', 'absent', True, True, 'CONFIRMED_REMOVED', None),
+            (engine.NIC, 'absent', 'present', True, True, 'ADDED', None),
+            (engine.NIC, 'present', 'present', False, True, 'INCOMPARABLE', None),
+            (engine.NIC, 'present', 'present', True, True, 'UNCHANGED', None),
+            (engine.NIC, 'present', 'present', True, False, 'CHANGED', None),
+        ]
+        for id_, b, a, same_source, same_digest, status, substatus in cases:
+            with self.subTest(id_=id_, before=b, after=a, expected=(status, substatus)):
+                source = self.anchors[id_]['canonical_sources']['linux'][0]
+                other = source if same_source else self.anchors[id_]['canonical_sources']['darwin'][0]
+                actual = self.compare(id_, self.record(id_, b, source),
+                                      self.record(id_, a, other, 'ab1234' if same_digest else 'ab5678'))
+                self.assertEqual((actual['status'], actual['substatus']), (status, substatus))
+
+    def test_legacy_uuid_count_and_unknown_claude_source(self):
+        for id_, old_source, source, status in (
+            (engine.FILESYSTEM, '/dev/disk/by-uuid(3)', 'linux:/dev/disk/by-uuid', 'UNCHANGED'),
+            (engine.USER_ID, 'claude.json:userID', 'claude_json:config_dir', 'INCOMPARABLE'),
+        ):
+            with self.subTest(id_=id_):
+                record = self.compare(id_, dict(state='present', source=old_source, digest='sha256:ab1234'),
+                                      self.record(id_, 'present', source), engine.SNAPSHOT_V2)
+                self.assertEqual(record['status'], status)
+                expected = 'claude_json:legacy_v2' if id_ == engine.USER_ID else source
+                self.assertEqual(record['before']['source_id'], expected)
+                self.assertEqual(record['before']['tier'], self.anchors[id_]['tier'])
+                self.assertEqual(record['before']['volatility'], self.anchors[id_]['volatility'])
+
+    def test_linux_v2_timezone_only_is_not_compared_to_v3_locale(self):
+        id_ = 'timezone_and_locale'
+        legacy = dict(schema=engine.SNAPSHOT_V2, os='Linux', captured_at_utc='2027-01-01T00:00:00Z', anchors={
+                      id_: dict(state='present', source='os:tz+locale', digest='ab1234')})
+        self.path.write_text(json.dumps(legacy), encoding='utf-8')
+        after = dict(schema=engine.SNAPSHOT_V3, captured_at_utc='2027-01-01T00:01:00Z',
+                     anchors={id_: self.record(id_, 'present', 'os:tz+locale')})
+        record = engine.diff_snapshots(self.rules, self.path, after=after)['details'][id_]
+        self.assertEqual(record['status'], 'INCOMPARABLE')
+        self.assertEqual(record['before']['source_id'], 'linux:timezone_only:legacy_v2')
+
+    def test_invalid_records_fail_closed_before_comparing_even_if_other_end_unavailable(self):
+        good = self.record(engine.ARP, 'present', 'linux:default_gateway_arp')
+        for malformed in (None, [], 'text', {}, dict(good, state='redacted'), dict(good, digest=''),
+                          dict(good, digest='not hex'), dict(good, source_id=''),
+                          dict(good, state='absent'), dict(good, tier='server'),
+                          dict(good, volatility='persistent')):
+            with self.subTest(malformed=malformed):
+                for b, a in ((malformed, dict(good, state='read_error', digest=None)), (good, malformed)):
+                    item = self.compare(engine.ARP, b, a)
+                    self.assertEqual((item['status'], item['substatus']), ('INCOMPARABLE', 'invalid_anchor_record'))
+                    self.assertEqual(engine.invalid_anchor_error(self.diff), 'INVALID-SNAPSHOT-ANCHOR')
 
 
 if __name__ == '__main__':

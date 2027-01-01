@@ -7,13 +7,16 @@ NEVER opens or reads any conversation text, prompt content, or source code.
 Zero network calls. Zero external dependencies.
 """
 
-from __future__ import annotations
+import sys
+
+sys.dont_write_bytecode = True
 
 import argparse
 import collections
 import datetime
 import json
 import os
+import stat
 from pathlib import Path
 from typing import Any
 
@@ -22,56 +25,72 @@ def analyze_claude_projects(projects_dir: Path, days: int) -> dict[str, Any]:
     now = datetime.datetime.now().astimezone()
     cutoff_ts = (now - datetime.timedelta(days=days)).timestamp()
 
-    if not projects_dir.is_dir():
+    hour_buckets: collections.Counter[int] = collections.Counter()
+    day_hour_buckets: dict[str, set[int]] = collections.defaultdict(set)
+    day_projects: dict[str, set[int]] = collections.defaultdict(set)
+    project_file_counts: collections.Counter[int] = collections.Counter()
+    total_recent_files = 0
+    total_jsonl_scanned = 0
+    skipped_entries = 0
+
+    found = True
+    try:
+        projects = os.scandir(projects_dir)
+    except (FileNotFoundError, NotADirectoryError):
         return {
             "tool": "CloudMirror (云镜)",
             "schema": "cloud-mirror.behavior.v2",
             "found": False,
             "note": "未找到本地 Claude Code projects 目录，跳过本地文件时间分布统计。",
         }
-
-    hour_buckets: collections.Counter[int] = collections.Counter()
-    day_hour_buckets: dict[str, set[int]] = collections.defaultdict(set)
-    day_projects: dict[str, set[str]] = collections.defaultdict(set)
-    project_file_counts: collections.Counter[str] = collections.Counter()
-    total_recent_files = 0
-    total_jsonl_scanned = 0
-    skipped_entries = 0
-
-    for idx, proj_entry in enumerate(sorted(projects_dir.iterdir())):
-        if not proj_entry.is_dir():
-            skipped_entries += 1
-            continue
-        bucket_id = f"proj_{idx + 1:03d}"
+    except OSError:
+        found = False
+        skipped_entries += 1
+    else:
         try:
-            for item in proj_entry.iterdir():
-                if not item.is_file() or item.suffix != ".jsonl":
-                    continue
-                total_jsonl_scanned += 1
-                st = item.stat()
-                if st.st_mtime < cutoff_ts:
-                    continue
-                dt = datetime.datetime.fromtimestamp(st.st_mtime, tz=now.tzinfo)
-                total_recent_files += 1
-                hour_buckets[dt.hour] += 1
-                day_key = dt.strftime("%Y-%m-%d")
-                day_hour_buckets[day_key].add(dt.hour)
-                day_projects[day_key].add(bucket_id)
-                project_file_counts[bucket_id] += 1
-        except Exception:
+            with projects:
+                for idx, project in enumerate(projects):
+                    try:
+                        if not project.is_dir(follow_symlinks=False):
+                            skipped_entries += 1
+                            continue
+                        with os.scandir(project.path) as items:
+                            for item in items:
+                                if not item.name.endswith('.jsonl'):
+                                    continue
+                                try:
+                                    metadata = item.stat(follow_symlinks=False)
+                                except OSError:
+                                    skipped_entries += 1
+                                    continue
+                                if not stat.S_ISREG(metadata.st_mode):
+                                    continue
+                                total_jsonl_scanned += 1
+                                if metadata.st_mtime < cutoff_ts:
+                                    continue
+                                dt = datetime.datetime.fromtimestamp(metadata.st_mtime, tz=now.tzinfo)
+                                total_recent_files += 1
+                                hour_buckets[dt.hour] += 1
+                                day_key = dt.strftime("%Y-%m-%d")
+                                day_hour_buckets[day_key].add(dt.hour)
+                                day_projects[day_key].add(idx)
+                                project_file_counts[idx] += 1
+                    except OSError:
+                        skipped_entries += 1
+        except OSError:
             skipped_entries += 1
-            continue
 
     if total_recent_files == 0:
         return {
             "tool": "CloudMirror (云镜)",
             "schema": "cloud-mirror.behavior.v2",
-            "found": True,
+            "found": found,
             "window_days": days,
             "total_jsonl_scanned": total_jsonl_scanned,
             "recent_updated_files": 0,
             "skipped_entries": skipped_entries,
-            "note": f"近 {days} 天内未观察到顶层 .jsonl 会话文件最后修改记录。",
+            "note": (f"近 {days} 天内未观察到顶层 .jsonl 会话文件最后修改记录。" if found
+                     else "无法读取本地 projects 目录元数据。"),
         }
 
     active_days = len(day_hour_buckets)
@@ -129,7 +148,7 @@ def main() -> int:
     args = parser.parse_args()
 
     result = analyze_claude_projects(Path(args.dir).expanduser(), max(1, args.days))
-    print(json.dumps(result, ensure_ascii=False, indent=2))
+    print(json.dumps(result, indent=2))
     return 0
 
 
