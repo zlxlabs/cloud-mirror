@@ -4,6 +4,7 @@ import datetime as dt
 import hashlib
 import ipaddress
 import json
+import locale
 import os
 import platform
 import plistlib
@@ -12,6 +13,7 @@ import socket
 import subprocess
 import urllib.request
 from pathlib import Path
+from xml.parsers.expat import ExpatError
 
 from sync_docs_data import load_rules as load_bundle
 
@@ -106,9 +108,11 @@ def _observe(diagnostics, id_, collector, *args):
         error = exc.args[0]
     except PermissionError:
         error = 'permission_denied'
+    except TimeoutError:
+        error = 'timeout'
     except OSError:
         error = 'io_error'
-    except (ValueError, OverflowError, RecursionError, plistlib.InvalidFileException):
+    except (ValueError, OverflowError, RecursionError, plistlib.InvalidFileException, ExpatError):
         error = 'parse_error'
     else:
         diagnostics.append(_diag(id_))
@@ -405,15 +409,17 @@ def _desktop_state(system, home):
 def _timezone_locale(system):
     now = dt.datetime.now().astimezone()
     timezone = os.environ.get('TZ')
-    if not timezone and system == 'linux':
-        timezone = _optional(_text, '/etc/timezone')
-    # Keep the legacy digest input where the original implementation supplied the same facts.
+    # Match the original timezone selection before extending the locale data.
     if not timezone and system != 'windows':
         link = _optional(os.readlink, '/etc/localtime') if Path('/etc/localtime').is_symlink() else None
         if link and 'zoneinfo/' in link:
             timezone = link.split('zoneinfo/', 1)[1]
+    if not timezone:
+        timezone = _optional(_text, '/etc/timezone') if system == 'linux' else None
     install_lang = 'unavailable'
-    if system == 'darwin':
+    if system == 'linux':
+        install_lang = os.environ.get('LC_ALL') or os.environ.get('LC_MESSAGES') or os.environ.get('LANG') or locale.getlocale()[0] or 'unknown'
+    elif system == 'darwin':
         install_lang = _command(['defaults', 'read', '-g', 'AppleLocale']) or 'unavailable'
     elif system == 'windows':
         install_lang = _capture(r'InstallLanguage\s+REG_SZ\s+(\S+)', _command([
@@ -496,7 +502,13 @@ def _ports(system, spec):
                     ports.add(int(fields[1].rsplit(':', 1)[1], 16))
     elif system == 'darwin':
         output = _command(['netstat', '-an', '-p', 'tcp'])
-        ports = {int(row.split()[3].rsplit('.', 1)[1]) for row in output.splitlines() if row.endswith(' LISTEN')}
+        ports = set()
+        for row in output.splitlines():
+            fields = row.split()
+            if fields and fields[-1] == 'LISTEN':
+                if len(fields) < 6 or '.' not in fields[3]:
+                    raise ValueError('invalid TCP table')
+                ports.add(int(fields[3].rsplit('.', 1)[1]))
     else:
         ports = {int(port) for port in _ps('Get-NetTCPConnection | Where-Object State -eq Listen | '
                                           'Select-Object -ExpandProperty LocalPort').splitlines()}
@@ -544,6 +556,7 @@ def _telemetry(config, spec):
 
 def _virtualization(system, spec):
     fields, containers, daemon_hits, kms = [], [], [], None
+    hypervisor_present = None
     if system == 'linux':
         fields = [_optional(_text, '/sys/class/dmi/id/' + field) or ''
                   for field in ('product_name', 'sys_vendor', 'bios_vendor')]
@@ -556,16 +569,24 @@ def _virtualization(system, spec):
         containers = [c for c in spec['container_categories'] if c.lower() in ' '.join(proc).lower()]
     elif system == 'darwin':
         fields = [_command(['sysctl', '-n', 'hw.model'])]
+        hv = _command(['sysctl', '-i', '-n', 'kern.hv_vmm_present'])
+        hypervisor_present = hv == '1' if hv else None
         names = _optional(_items, '/Library/LaunchDaemons') or []
         daemon_hits = [k for k, patterns in spec['macos_launch_daemon_patterns'].items()
                        if any(pattern in name.lower() for pattern in patterns for name in names)]
     else:
-        fields = [_ps('Get-CimInstance Win32_ComputerSystem | ForEach-Object { $_.Manufacturer; $_.Model }')]
+        computer = json.loads(_ps('Get-CimInstance Win32_ComputerSystem | Select-Object Manufacturer,Model,HypervisorPresent | '
+                                  'ConvertTo-Json -Compress'))
+        if not isinstance(computer, dict):
+            raise ValueError('invalid computer system')
+        fields = [str(computer.get(key) or '') for key in ('Manufacturer', 'Model')]
+        vmm = computer.get('HypervisorPresent')
+        hypervisor_present = vmm if isinstance(vmm, bool) else None
         kms = _ps('(Get-CimInstance SoftwareLicensingService).KeyManagementServiceMachine')
     text = ' '.join(fields).lower()
     return {'hypervisor_vendors': [v for v in spec['hypervisor_vendors'] if v.lower() in text],
             'local_hints': [h for h in spec['local_cloud_or_virt_hints'] if h in text],
-            'containers': containers, 'managed_mac': daemon_hits,
+            'containers': containers, 'managed_mac': daemon_hits, 'hypervisor_present': hypervisor_present,
             'kms_configured': bool(kms),
             'kms_provider_labels': [p for p in spec['windows_kms_provider_labels'] if kms and p.lower() in kms.lower()]}
 
@@ -651,8 +672,9 @@ def _battery_darwin():
 def _battery_windows():
     output = _ps(r"$b=@(Get-CimInstance Win32_Battery); if (!$b.Count) { return }; "
                  r"$data=@{}; $classes=Get-CimClass -Namespace root/wmi -ClassName 'Battery*'; "
-                 r"foreach ($c in $classes.CimClassName) { if ($c -in 'BatteryCycleCount','BatteryStaticData','BatteryFullChargedCapacity') "
-                 r"{ $data[$c]=@(Get-CimInstance -Namespace root/wmi -ClassName $c) } }; "
+                 r"$fields=@{BatteryCycleCount='CycleCount';BatteryStaticData='DesignedCapacity';BatteryFullChargedCapacity='FullChargedCapacity'}; "
+                 r"foreach ($c in $classes.CimClassName) { if ($fields.ContainsKey($c)) "
+                 r"{ $data[$c]=@(Get-CimInstance -Namespace root/wmi -ClassName $c | Select-Object -Property $fields[$c]) } }; "
                  r"$data['Win32_Battery']=$b | Select-Object BatteryStatus; "
                  r"$data | ConvertTo-Json -Depth 3 -Compress")
     if not output:
@@ -774,7 +796,7 @@ _LEGACY_SOURCES = {
 }
 
 
-def _normalized(record, version, spec):
+def _normalized(record, version, spec, legacy_os):
     if not isinstance(record, dict) or record.get('state') not in STATES or 'digest' not in record:
         return None
     state, digest = record['state'], record['digest']
@@ -792,6 +814,8 @@ def _normalized(record, version, spec):
         if re.fullmatch(r'/dev/disk/by-uuid(?:\s*\(\d+\))?', source):
             source = 'linux:/dev/disk/by-uuid'
         source = _LEGACY_SOURCES.get(source, source)
+        if source == 'os:tz+locale' and legacy_os == 'Linux':
+            source = 'linux:timezone_only:legacy_v2'
     if version == SNAPSHOT_V3 and any(record.get(key) != spec[key] for key in ('tier', 'volatility')):
         return None
     return dict(state=state, digest=digest.removeprefix('sha256:').lower() if digest else None,
@@ -846,7 +870,7 @@ def diff_snapshots(rules, before_path, *, after=None):
     details = {}
     missing = dict(state='missing', digest=None, source_id=None)
     for id_, spec in _definitions(rules).items():
-        items = [_normalized(s['anchors'][id_], s['schema'], spec) if id_ in s['anchors'] else missing
+        items = [_normalized(s['anchors'][id_], s['schema'], spec, s.get('os')) if id_ in s['anchors'] else missing
                  for s in (before, after)]
         status, substatus = _comparison(*items)
         details[id_] = dict(status=status, substatus=substatus, before=items[0], after=items[1])

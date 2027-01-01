@@ -280,6 +280,29 @@ class CollectorTests(unittest.TestCase):
         self.assertIn('WSL', probes['virtualization']['value']['containers'])
         self.assertIn('KVM', probes['virtualization']['value']['hypervisor_vendors'])
 
+    def test_linux_uuid_source_does_not_change_when_count_changes(self):
+        disk = self.home / 'by-uuid'
+        disk.mkdir()
+        (disk / 'fs-uuid-one').touch()
+        real_scandir = os.scandir
+
+        def scandir(path):
+            return real_scandir(disk if str(path) == '/dev/disk/by-uuid' else path)
+
+        with (patch.object(engine.platform, 'system', return_value='Linux'),
+              patch.object(engine.os, 'scandir', side_effect=scandir),
+              patch.object(engine.subprocess, 'check_output', return_value='')):
+            before = engine.collect_device_anchors(self.rules)
+            (disk / 'fs-uuid-two').touch()
+            after = engine.collect_device_anchors(self.rules)
+        uuid = engine.FILESYSTEM
+        self.assertEqual(before['anchors'][uuid]['source_id'], 'linux:/dev/disk/by-uuid')
+        self.assertEqual(after['anchors'][uuid]['source_id'], 'linux:/dev/disk/by-uuid')
+        path = self.home / 'before.json'
+        path.write_text(json.dumps(before), encoding='utf-8')
+        diff = engine.diff_snapshots(self.rules, path, after=after)
+        self.assertEqual(diff['details'][uuid]['status'], 'CHANGED')
+
     def test_windows_uses_cim_and_netadapter_before_wmic(self):
         def cmd(argv, **kwargs):
             self.assertEqual(kwargs['timeout'], 3.0)
@@ -422,6 +445,17 @@ class SnapshotTests(unittest.TestCase):
                 self.assertEqual(record['before']['source_id'], expected)
                 self.assertEqual(record['before']['tier'], self.anchors[id_]['tier'])
                 self.assertEqual(record['before']['volatility'], self.anchors[id_]['volatility'])
+
+    def test_linux_v2_timezone_only_is_not_compared_to_v3_locale(self):
+        id_ = 'timezone_and_locale'
+        legacy = dict(schema=engine.SNAPSHOT_V2, os='Linux', captured_at_utc='2027-01-01T00:00:00Z', anchors={
+                      id_: dict(state='present', source='os:tz+locale', digest='ab1234')})
+        self.path.write_text(json.dumps(legacy), encoding='utf-8')
+        after = dict(schema=engine.SNAPSHOT_V3, captured_at_utc='2027-01-01T00:01:00Z',
+                     anchors={id_: self.record(id_, 'present', 'os:tz+locale')})
+        record = engine.diff_snapshots(self.rules, self.path, after=after)['details'][id_]
+        self.assertEqual(record['status'], 'INCOMPARABLE')
+        self.assertEqual(record['before']['source_id'], 'linux:timezone_only:legacy_v2')
 
     def test_invalid_records_fail_closed_before_comparing_even_if_other_end_unavailable(self):
         good = self.record(engine.ARP, 'present', 'linux:default_gateway_arp')

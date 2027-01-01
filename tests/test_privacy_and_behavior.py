@@ -213,6 +213,23 @@ class PrivacyTests(unittest.TestCase):
         self.assertEqual(behavior['sample_size']['recent_updated_files'], 1)
         self.no_canaries(json.dumps(behavior))
         self.no_canaries(cli('--scan', '--card').stdout)
+        guard = '''
+import runpy, sys
+from pathlib import Path
+
+def check(event, args):
+    if event in ('socket.connect', 'socket.getaddrinfo', 'socket.sendto'):
+        raise AssertionError('unexpected network: ' + event)
+
+sys.argv = sys.argv[1:]
+sys.path.insert(0, str(Path(sys.argv[0]).parent))
+sys.addaudithook(check)
+runpy.run_path(sys.argv[0], run_name='__main__')
+'''
+        offline = subprocess.run([sys.executable, '-c', guard, str(app / 'scripts/client_check.py'), '--scan'],
+                                 cwd=cwd, env=env, capture_output=True, encoding='utf-8', timeout=90)
+        self.assertEqual(offline.returncode, 0, offline.stderr)
+        self.assert_contract(json.loads(offline.stdout), 'scan')
         self.assertEqual(set(self.root.rglob('*')), baseline)
         self.assertEqual(json.loads(cli('--scan', '--include-digests').stdout)['local_digests']['claude_json_user_id']['digest'], DIGEST)
 
@@ -226,6 +243,9 @@ class PrivacyTests(unittest.TestCase):
                              source_id='claude_json:home', tier='app_soft', volatility='persistent'))
         if os.name != 'nt':
             self.assertEqual(ack['permissions']['mode'], '0600')
+        else:
+            self.assertEqual(ack['permissions']['platform'], 'windows')
+            self.assertNotIn('mode', ack['permissions'])
         self.no_canaries(json.dumps(ack))
         diff = json.loads(cli('--diff', 'v3.json').stdout)
         self.assert_contract(diff, 'diff')
