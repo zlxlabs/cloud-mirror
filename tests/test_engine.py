@@ -315,20 +315,21 @@ class CollectorTests(unittest.TestCase):
 
     def test_windows_uses_cim_and_netadapter_before_wmic(self):
         def cmd(argv, **kwargs):
-            self.assertEqual(kwargs['timeout'], 3.0)
             if argv[0] == 'reg':
+                self.assertEqual(kwargs['timeout'], 3.0)
                 return '\tMachineGuid    REG_SZ    local-guid'
+            self.assertEqual(kwargs['timeout'], 8.0)
             self.assertEqual(argv[:4], ['powershell.exe', '-NoProfile', '-NonInteractive', '-Command'])
             ps = argv[-1]
             if 'Win32_BIOS' in ps:
                 self.assertIn('Get-CimInstance -ClassName Win32_ComputerSystemProduct', ps)
                 return 'bios-value\nuuid-value'
             if 'Get-NetRoute' in ps:
-                return '10.40.0.1\n5'
+                return '198.51.100.1\n5'
             if 'Get-NetAdapter -InterfaceIndex 5' in ps:
                 return '12-34-56-AB-CD-EF'
             if 'Get-NetNeighbor -InterfaceIndex 5' in ps:
-                self.assertIn("$_.IPAddress -eq '10.40.0.1'", ps)
+                self.assertIn("$_.IPAddress -eq '198.51.100.1'", ps)
                 return '23-45-67-AB-CD-EF'
             return '    InstallLanguage    REG_SZ    0409'
 
@@ -344,12 +345,16 @@ class CollectorTests(unittest.TestCase):
             if argv[0] == 'powershell.exe' or (argv[0] == 'wmic' and not available):
                 raise FileNotFoundError(argv[0])
             if argv[0] == 'arp':
-                return ('Interface: 10.40.0.8 --- 0x3\n 10.40.0.1 12-12-12-12-12-12 dynamic\n'
-                        'Interface: 10.40.0.9 --- 0x5\n 10.40.0.1 12-34-45-56-78-89 dynamic')
+                return ('Interface: 198.51.100.8 --- 0x3\n 198.51.100.1 12-12-12-12-12-12 dynamic\n'
+                        'Interface: 198.51.100.9 --- 0x5\n 198.51.100.1 12-34-45-56-78-89 dynamic')
             if argv[0] == 'reg':
                 return 'MachineGuid REG_SZ id\nInstallLanguage REG_SZ 0409'
+            if argv[2] == 'Win32_IP4RouteTable' and argv[1] == 'path':
+                # Match the bytes emitted by WMIC; text mode would split each field into its own block.
+                raw = (b'\r\r\n\r\r\nInterfaceIndex=3\r\r\nMetric1=25\r\r\nNextHop=198.51.100.2\r\r\n'
+                       b'\r\r\n \r\r\nInterfaceIndex=5\r\r\nMetric1=3\r\r\nNextHop=198.51.100.1\r\r\n\r\r\n')
+                return raw.replace(b'\r\r\n', b'\n\n').decode() if kwargs['text'] else raw
             return {'bios': 'SerialNumber=Bios1', 'csproduct': 'UUID=UUID1',
-                    'Win32_IP4RouteTable': 'InterfaceIndex=5\nMetric1=3\nNextHop=10.40.0.1',
                     'Win32_NetworkAdapter': 'MACAddress=34-56-78-90-ab-cd'}[argv[2] if argv[1] == 'path' else argv[1]]
 
         with (patch.object(engine.platform, 'system', return_value='Windows'),
@@ -366,6 +371,29 @@ class CollectorTests(unittest.TestCase):
             self.assertEqual(snapshot['anchors'][id_]['state'], 'read_error')
             self.assertIn({'collector_id': id_, 'state': 'read_error', 'error_class': 'command_missing'},
                           snapshot['collector_diagnostics'])
+
+    def test_windows_tasklist_csv_preferred_and_powershell_on_failure(self):
+        tables = {'reversed_sample': {'example': ['example']}}
+        tasklist = ['tasklist', '/FO', 'CSV', '/NH']
+        task_output = ('"example,helper.exe","10","Console","1","3,000 K"\r\n'
+                       '"ExAmPlE.EXE","20","Console","1","4,000 K"\r\n'
+                       '"example.exe","30","Console","1","5,000 K"\r\n'
+                       '"other.exe","40","example","1","6,000 K"\r\n')
+        expected = {'reversed_sample': {'example': 1}}
+        with patch.object(engine.subprocess, 'check_output', return_value=task_output) as cmd:
+            self.assertEqual(engine._processes('windows', tables), expected)
+            self.assertEqual(cmd.call_count, 1)
+            self.assertEqual(cmd.call_args.args[0], tasklist)
+            self.assertEqual(cmd.call_args.kwargs['timeout'], 3.0)
+        for bad_output in (FileNotFoundError(), 'INFO: No tasks are running'):
+            with (self.subTest(bad_output=bad_output),
+                  patch.object(engine.subprocess, 'check_output', side_effect=[bad_output, 'example\nother']) as cmd):
+                self.assertEqual(engine._processes('windows', tables), expected)
+                self.assertEqual(cmd.call_count, 2)
+                self.assertEqual(cmd.call_args_list[0].args[0], tasklist)
+                self.assertEqual(cmd.call_args.args[0][0], 'powershell.exe')
+                self.assertIn('Get-Process', cmd.call_args.args[0][-1])
+                self.assertEqual(cmd.call_args.kwargs['timeout'], 8.0)
 
     def test_macos_region_info_battery_absence_and_capacity_loss(self):
         def cmd(argv, **kwargs):

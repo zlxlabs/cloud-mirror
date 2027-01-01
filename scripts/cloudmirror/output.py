@@ -1,6 +1,5 @@
 """The only publication boundary for CloudMirror reports and local artifacts."""
 
-import html
 import json
 import os
 import platform
@@ -103,32 +102,34 @@ def render_redacted_card(report):
     return '\n'.join([border, *(f'| {line:<68} |' for line in lines), border])
 
 
-def _asset(directory, name, tag):
+def _asset(directory, name, tag=None):
     try:
         content = (Path(directory) / name).read_text(encoding='utf-8')
     except (OSError, UnicodeError):
         raise InputError('HTML-ASSET-UNREADABLE: ' + name) from None
-    if re.search(r'</' + tag, content, re.IGNORECASE) or (tag == 'script' and '<!--' in content):
+    if tag and (re.search(r'</' + tag, content, re.IGNORECASE) or (tag == 'script' and '<!--' in content)):
         raise InputError('HTML-ASSET-UNSAFE: ' + name)
     return content
 
 
 def render_offline_html(report, assets_dir):
-    """Wrap a redacted report and trusted, local browser assets in one offline document."""
+    """Inline the trusted site template and a script-safe redacted report."""
+    template = _asset(assets_dir, 'index.html')
     style = _asset(assets_dir, 'styles.css', 'style')
+    data = _asset(assets_dir, 'data.js', 'script')
     app = _asset(assets_dir, 'app.js', 'script')
-    data = json.dumps(report, ensure_ascii=False, allow_nan=False).translate(_INLINE_ESCAPES)
-    banner = ('<p id="local-digests-warning" role="alert">禁止对外转发：报告含本地截断摘要</p>'
-              if report.get('redaction_mode') == 'local_digests' else '')
-    return (f'<!doctype html>\n<html lang="zh-CN"><head><meta charset="utf-8">\n'
-            f'<meta http-equiv="Content-Security-Policy" content="{CSP}">\n'
-            '<title>CloudMirror 本地观察报告</title>\n'
-            f'<style>{style}\n#local-digests-warning {{background:#a40000!important;color:white!important;'
-            'padding:1rem;font-weight:bold}</style></head><body>\n'
-            f'{banner}<main id="report"><h1>CloudMirror 本地观察报告</h1>'
-            f'<pre>{html.escape(render_redacted_card(report))}</pre></main>\n'
-            f'<script type="application/json" id="report-data">{data}</script>\n'
-            f'<script>{app}\n</script>\n</body></html>\n')
+    payload = json.dumps(report, ensure_ascii=False, allow_nan=False).translate(_INLINE_ESCAPES)
+    mount = '<script id="cloudmirror-report-data" type="application/json">'
+    slots = {
+        '<meta charset="UTF-8">': f'<meta charset="UTF-8">\n<meta http-equiv="Content-Security-Policy" content="{CSP}">',
+        '<link rel="stylesheet" href="styles.css">': f'<style>\n{style}\n</style>',
+        mount + '</script>': mount + payload + '</script>',
+        '<script src="data.js"></script>': f'<script>\n{data}\n</script>',
+        '<script src="app.js"></script>': f'<script>\n{app}\n</script>',
+    }
+    if any(template.count(slot) != 1 for slot in slots):
+        raise InputError('HTML-ASSET-TEMPLATE: index.html')
+    return re.sub('|'.join(map(re.escape, slots)), lambda match: slots[match[0]], template)
 
 
 def _windows_permissions(path):

@@ -1,5 +1,6 @@
 """Validate rules, collect local evidence, and compare identifier snapshots."""
 
+import csv
 import datetime as dt
 import hashlib
 import ipaddress
@@ -79,10 +80,13 @@ def _optional(read, *args):
         return None
 
 
-def _command(argv, *, encoding=None, permission_status=None):
+def _command(argv, *, encoding=None, permission_status=None, timeout=3.0, preserve_newlines=False):
     try:
-        return subprocess.check_output(argv, stderr=subprocess.DEVNULL, timeout=3.0,
-                                       encoding=encoding, text=True).strip()
+        output = subprocess.check_output(argv, stderr=subprocess.DEVNULL, timeout=timeout,
+                                         encoding=None if preserve_newlines else encoding, text=not preserve_newlines)
+        if preserve_newlines:
+            output = output.decode(encoding or locale.getpreferredencoding(False))
+        return output.strip()
     except FileNotFoundError:
         raise CollectorError('command_missing') from None
     except subprocess.TimeoutExpired:
@@ -94,7 +98,7 @@ def _command(argv, *, encoding=None, permission_status=None):
 def _ps(script, *, permission_status=None):
     return _command(['powershell.exe', '-NoProfile', '-NonInteractive', '-Command',
                      "$ErrorActionPreference='Stop'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; " + script],
-                    encoding='utf-8-sig', permission_status=permission_status)
+                    encoding='utf-8-sig', permission_status=permission_status, timeout=8.0)
 
 
 def _diag(id_, state='ok', error=None):
@@ -301,12 +305,14 @@ def _route_cim_windows():
 
 def _route_legacy_windows():
     output = _command(['wmic', 'path', 'Win32_IP4RouteTable', 'where', "Destination='0.0.0.0' and Mask='0.0.0.0'",
-                       'get', 'InterfaceIndex,Metric1,NextHop', '/value'])
+                       'get', 'InterfaceIndex,Metric1,NextHop', '/value'], preserve_newlines=True)
+    # Universal newline conversion splits WMIC's CRCRLF into two newlines.
+    output = re.sub(r'\r+\n', '\n', output).strip()
     if not output or output == 'No Instance(s) Available.':
         return None, None
     routes = []
     for block in re.split(r'\n\s*\n', output):
-        fields = dict(line.split('=', 1) for line in block.splitlines() if line.strip())
+        fields = dict(line.split('=', 1) for line in block.splitlines())
         if not {'Metric1', 'NextHop', 'InterfaceIndex'} <= fields.keys():
             raise ValueError('invalid legacy route')
         routes.append((int(fields['Metric1']), _ipv4(fields['NextHop']), int(fields['InterfaceIndex'])))
@@ -471,12 +477,20 @@ def collect_device_anchors(rules):
     return _collect_anchors(rules, system, diagnostics, ioreg, home, _config_dir(home))
 
 
+def _tasklist_names():
+    rows = list(csv.reader(_command(['tasklist', '/FO', 'CSV', '/NH']).splitlines()))
+    if not rows or any(len(row) != 5 or not row[0] or not row[1].isdigit() for row in rows):
+        raise ValueError('invalid tasklist CSV')
+    return [row[0] for row in rows]
+
+
 def _processes(system, tables):
     if system == 'windows':
-        output = _ps('Get-Process | Select-Object -ExpandProperty ProcessName')
+        lines = _with_legacy_windows(_tasklist_names, lambda: _ps(
+            'Get-Process | Select-Object -ExpandProperty ProcessName').splitlines())
     else:
-        output = _command(['ps', '-eo', 'comm='])
-    names = {os.path.basename(line.strip()).lower().removesuffix('.exe') for line in output.splitlines()}
+        lines = _command(['ps', '-eo', 'comm=']).splitlines()
+    names = {os.path.basename(line.strip()).lower().removesuffix('.exe') for line in lines}
     groups = {}
     for origin, categories in tables.items():
         groups[origin] = {}

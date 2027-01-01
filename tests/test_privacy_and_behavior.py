@@ -34,9 +34,7 @@ class PrivacyTests(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
         self.assets = self.root / 'docs'
-        self.assets.mkdir()
-        (self.assets / 'app.js').write_text('document.getElementById("report-data");', encoding='utf-8')
-        (self.assets / 'styles.css').write_text('pre { white-space: pre; }', encoding='utf-8')
+        shutil.copytree(ROOT / 'docs', self.assets)
         self.rules = engine.load_rules(ROOT / 'rules')
         self.examples = self.rules['report_examples']
 
@@ -112,7 +110,9 @@ class PrivacyTests(unittest.TestCase):
         self.assertEqual(local['local_digests'], {'hostname': {'digest': DIGEST}})
         html = output.render_offline_html(local, self.assets)
         self.assertIn('禁止对外转发', html)
-        self.assertIn('background:#a40000', html)
+        self.assertIn('id="digest-banner"', html)
+        self.assertIn('background: var(--red-bg); color: var(--red)', html)
+        self.assertIn('"redaction_mode": "local_digests"', html)
         self.assertNotIn(NOTE, html)
 
     def test_json_embedding_escapes_script_breakout_and_unicode(self):
@@ -120,16 +120,27 @@ class PrivacyTests(unittest.TestCase):
         html = output.render_offline_html(report, self.assets)
         self.assertIn(f'http-equiv="Content-Security-Policy" content="{output.CSP}"', html)
         self.assertEqual(output.CSP, "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data: blob:;")
-        data = re.search(r'<script type="application/json" id="report-data">(.*?)</script>', html, re.S)[1]
-        self.assertEqual(html.count('</script>'), 2, 'only document-generated closing tags are allowed')
-        self.assertNotIn('<img', html)
+        data = re.search(r'<script id="cloudmirror-report-data" type="application/json">(.*?)</script>', html, re.S)[1]
+        self.assertEqual(html.count('</script>'), 3, 'only document-generated closing tags are allowed')
+        self.assertNotIn('<img onerror', html)
         self.assertNotRegex(data, r'[<>&\u2028\u2029]')
         self.assertEqual(json.loads(data)['fixture'], ATTACK)
-        self.assertIn('pre { white-space: pre; }', html)
-        self.assertIn('document.getElementById("report-data");', html)
+        for name in ('styles.css', 'data.js', 'app.js'):
+            self.assertIn((self.assets / name).read_text(encoding='utf-8'), html)
+        self.assertNotRegex(html, r'<(?:script|link)\b[^>]*(?:src|href)=')
         (self.assets / 'app.js').write_text('/* </ScRiPt><img> */', encoding='utf-8')
         with self.assertRaisesRegex(engine.InputError, 'HTML-ASSET-UNSAFE'):
             output.render_offline_html(report, self.assets)
+
+    def test_html_template_requires_unique_mount_slots(self):
+        template = self.assets / 'index.html'
+        document = template.read_text(encoding='utf-8')
+        for broken in (document.replace('id="cloudmirror-report-data"', 'id="other"'),
+                       document + '<script src="data.js"></script>'):
+            with self.subTest(length=len(broken)):
+                template.write_text(broken, encoding='utf-8')
+                with self.assertRaisesRegex(engine.InputError, 'HTML-ASSET-TEMPLATE: index.html'):
+                    output.render_offline_html(self.examples['scan'], self.assets)
 
     def test_atomic_writes_protect_existing_target_and_symlink(self):
         target, link = self.root / 'target.json', self.root / 'link.json'
@@ -270,7 +281,8 @@ runpy.run_path(sys.argv[0], run_name='__main__')
         report_path = cwd / 'report.html'
         document = report_path.read_text(encoding='utf-8')
         self.no_canaries(document)
-        self.assertEqual(json.loads(re.search(r'id="report-data">(.*?)</script>', document, re.S)[1]), report)
+        self.assertEqual(json.loads(re.search(r'id="cloudmirror-report-data" type="application/json">(.*?)</script>',
+                                               document, re.S)[1]), report)
         self.assertIn('INVALID-SNAPSHOT-ANCHOR', cli('--diff', 'v2.json', '--card').stderr)
         self.no_canaries(cli('--diff', 'v2.json', '--card').stdout)
         cli('--scan', '--report-html', 'local.html', '--include-digests')

@@ -2,7 +2,10 @@
 // Run: node --test tests/test_web_redaction.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -157,6 +160,66 @@ test('unredacted or digest-bearing raw JSON is whitelisted before it reaches the
   assert.match(model, /R1 本机程序与监听端口（clash） ×2/);
   assert.match(model, /R2 本机解析覆盖与信任环境 ×3/);
   assert.match(model, /读取失败 1 项/);
+});
+
+test('each digest marker independently warns without adding digests to exports', () => {
+  for (const marker of [
+    { redaction_mode: 'local_digests' }, { redaction_mode: 'include_digests' }, { include_digests: true },
+  ]) {
+    const raw = { ...examples.scan, ...marker, local_digests: { hostname: { digest: CANARIES[4] } } };
+    assert.equal(validateReportInput(JSON.stringify(raw)).hasDigests, true);
+    const card = buildShareCardModel({ type: 'report', kind: 'scan', report: raw }, rules);
+    assert.match(card.warning, /禁止直接对外转发/);
+    assertNoCanary(JSON.stringify(card), 'digest-bearing card');
+  }
+});
+
+test('real CLI scan, snapshot and diff publish the expected browser payloads', { timeout: 360_000 }, (t) => {
+  const fixture = mkdtempSync(path.join(os.tmpdir(), 'cloudmirror-canaryuser-'));
+  t.after(() => rmSync(fixture, { recursive: true, force: true }));
+  const rawId = `${CANARIES[1]} ${CANARIES[2]} ${CANARIES[3]}`;
+  const digest = createHash('sha256').update(rawId).digest('hex').slice(0, 16);
+  const snapshotPath = path.join(fixture, 'before.json');
+  writeFileSync(path.join(fixture, '.claude.json'), JSON.stringify({ userID: rawId, note: CANARIES.join(' ') }));
+  const cli = (...args) => execFileSync(process.platform === 'win32' ? 'python' : 'python3', [
+    path.join(ROOT, 'scripts/client_check.py'), ...args,
+  ], {
+    encoding: 'utf8', timeout: 90_000, cwd: fixture,
+    env: { ...process.env, HOME: fixture, USERPROFILE: fixture, CLAUDE_CONFIG_DIR: path.join(fixture, '.claude') },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  assertNoCanary(cli('--snapshot', snapshotPath), 'snapshot acknowledgement');
+  const snapshot = JSON.parse(readFileSync(snapshotPath, 'utf8'));
+  assert.equal(snapshot.anchors.claude_json_user_id.digest, `sha256:${digest}`, 'fixture reaches the real collector');
+
+  for (const [kind, args] of [['scan', ['--scan']], ['diff', ['--diff', snapshotPath]]]) {
+    const htmlPath = path.join(fixture, `${kind}.html`);
+    const stdout = cli(...args, '--report-html', htmlPath);
+    const result = validateReportInput(stdout);
+    assert.equal(result.ok, true, result.error?.code);
+    assert.equal(result.kind, kind);
+    assert.equal(result.hasDigests, false);
+    assert.equal(result.report.redaction_mode, 'strict_whitelist');
+    assert.ok(result.report.anchor_observations.some((anchor) => anchor.anchor_id === 'claude_json_user_id' &&
+      (kind === 'scan' ? anchor.state === 'present' : anchor.status === 'UNCHANGED')));
+    const html = readFileSync(htmlPath, 'utf8');
+    const embedded = html.match(/<script id="cloudmirror-report-data" type="application\/json">([^<]+)<\/script>/);
+    assert.ok(embedded, 'report must reach the real page mount point');
+    assert.deepEqual(JSON.parse(embedded[1]), JSON.parse(stdout));
+    const card = buildShareCardModel({ type: 'report', kind, report: result.report }, rules);
+    for (const text of [stdout, html, JSON.stringify(card), renderShareMarkdown(card)]) {
+      assertNoCanary(text, kind);
+      assert.ok(!text.includes(digest), `${kind} leaks the collected digest`);
+    }
+  }
+
+  const local = validateReportInput(cli('--diff', snapshotPath, '--include-digests'));
+  assert.equal(local.report.redaction_mode, 'local_digests');
+  assert.equal(local.report.local_digests.claude_json_user_id.before_digest, digest);
+  assert.equal(local.hasDigests, true);
+  const model = buildShareCardModel({ type: 'report', kind: 'diff', report: local.report }, rules);
+  assert.match(model.warning, /禁止直接对外转发/);
+  assert.ok(!JSON.stringify(model).includes(digest));
 });
 
 test('untrusted values in whitelisted slots are rejected or neutralised', () => {
