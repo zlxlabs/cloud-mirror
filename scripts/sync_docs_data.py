@@ -379,12 +379,12 @@ def main():
     for name, blocks in _reference_blocks(data).items():
         path = root / 'references' / name
         _require(path.is_file(), str(path), 'RULES-MISSING')
-        outputs[path] = _replace_blocks(path.read_bytes().decode('utf-8'), blocks, path).encode('utf-8')
+        outputs[path] = _replace_blocks(path.read_bytes().decode('utf-8').replace('\r\n', '\n'), blocks, path).encode('utf-8')
     for path, expected in outputs.items():
         if args.write:
             path.write_bytes(expected)
         else:
-            _require(path.is_file() and path.read_bytes() == expected, str(path), 'RULES-STALE-OUTPUT')
+            _require(path.is_file() and path.read_bytes().replace(b'\r\n', b'\n') == expected, str(path), 'RULES-STALE-OUTPUT')
 
 
 if __name__ == '__main__':
