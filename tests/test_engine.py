@@ -188,6 +188,16 @@ class SyncProcessTests(unittest.TestCase):
         self.change_json(name, lambda d: d['scan']['collector_diagnostics'][0].update(error_class='private-host-canary.example'))
         self.run_red(message='error_class')
 
+    def test_crlf_checked_out_mirrors_pass_check(self):
+        # Windows git checkouts with core.autocrlf=true produce CRLF mirror files.
+        for name in MIRRORS:
+            path = self.root / name
+            path.write_bytes(path.read_bytes().replace(b'\n', b'\r\n'))
+        self.run_ok('--check')
+        target = self.root / MIRRORS[0]
+        target.write_bytes(target.read_bytes() + b'X')
+        self.run_red(message='RULES-STALE-OUTPUT')
+
 
 class CollectorTests(unittest.TestCase):
     @classmethod
