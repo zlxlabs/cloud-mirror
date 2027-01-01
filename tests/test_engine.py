@@ -360,12 +360,13 @@ class CollectorTests(unittest.TestCase):
     def test_macos_region_info_battery_absence_and_capacity_loss(self):
         def cmd(argv, **kwargs):
             if argv == ['ioreg', '-rd1', '-c', 'IOPlatformExpertDevice']:
-                return '"IOPlatformUUID" = "uuid"\n"IOPlatformSerialNumber" = "serial"\n"region-info" = <4c4c2f4100>'
+                return f'"IOPlatformUUID" = "uuid"\n"IOPlatformSerialNumber" = "serial"\n"region-info" = {region}'
             if argv == ['ioreg', '-a', '-r', '-c', 'AppleSmartBattery']:
                 return plistlib.dumps(batteries).decode('ascii')
             return ''
 
         batteries = []
+        region = '<4c4c2f4100>'
         with (patch.object(engine.platform, 'system', return_value='Darwin'),
               patch.object(engine.subprocess, 'check_output', side_effect=cmd),
               patch.object(engine, '_roots', return_value={'custom_trusted_root_count': 0})):
@@ -374,7 +375,10 @@ class CollectorTests(unittest.TestCase):
             self.assertEqual(scan['probes']['battery'], {'state': 'absent', 'value': None})
             self.assertEqual(scan['anchors'][engine.HARDWARE]['state'], 'present')
             batteries.append({'CycleCount': 404, 'ExternalConnected': False, 'AppleRawMaxCapacity': 4000, 'DesignCapacity': 5000})
-            battery = engine.run_scan(self.rules)['probes']['battery']['value'][0]
+            region = '<"LL/A">'
+            second = engine.run_scan(self.rules)
+            self.assertEqual(second['probes']['macos_region_info']['value'], 'LL/A')
+            battery = second['probes']['battery']['value'][0]
         self.assertEqual((battery['cycle_count'], battery['capacity_loss_percent'], battery['on_battery']), (404, 20, True))
 
     def test_custom_root_permission_is_reported(self):

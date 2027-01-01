@@ -418,7 +418,8 @@ def _timezone_locale(system):
         timezone = _optional(_text, '/etc/timezone') if system == 'linux' else None
     install_lang = 'unavailable'
     if system == 'linux':
-        install_lang = os.environ.get('LC_ALL') or os.environ.get('LC_MESSAGES') or os.environ.get('LANG') or locale.getlocale()[0] or 'unknown'
+        install_lang = (os.environ.get('LC_ALL') or os.environ.get('LC_MESSAGES') or os.environ.get('LANG')
+                        or locale.getlocale()[0] or 'unknown')
     elif system == 'darwin':
         install_lang = _command(['defaults', 'read', '-g', 'AppleLocale']) or 'unavailable'
     elif system == 'windows':
@@ -614,7 +615,11 @@ def _region_darwin(spec, ioreg):
         value = _ioreg_property(output, prop)
         if value is not None:
             return value
-        hex_value = _capture(r'"' + re.escape(prop) + r'"\s*=\s*<([0-9a-fA-F]+)>', output)
+        key = r'"' + re.escape(prop) + r'"\s*=\s*'
+        text_value = _capture(key + r'<"([^"\r\n]+)">', output)
+        if text_value is not None:
+            return text_value
+        hex_value = _capture(key + r'<([0-9a-fA-F]+)>', output)
         return bytes.fromhex(hex_value).decode('ascii').strip('\0') if hex_value else None
 
     value = extract(ioreg['value'] or '')
