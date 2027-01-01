@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""CloudMirror's read-only local CLI and opt-in artifact writer."""
+"""CloudMirror's local observations and explicit maintenance CLI."""
 
 import sys
 
@@ -65,6 +65,14 @@ def main():
     action.add_argument('--snapshot', metavar='FILE', type=Path, help='Write local identifier digests')
     action.add_argument('--diff', metavar='FILE', type=Path, help='Compare a stored snapshot to this machine')
     action.add_argument('--version', action='store_true', help='Print tool and rules versions')
+    action.add_argument('--check-update', action='store_true', help='Check public tool and rules versions')
+    action.add_argument('--upgrade', action='store_true', help='Explicitly fast-forward a clean Git installation')
+    action.add_argument('--update-snooze', action='store_const', dest='update_preference', const='snooze',
+                        help='Snooze notifications for the last available update')
+    action.add_argument('--update-disable', action='store_const', dest='update_preference', const='disable',
+                        help='Persistently turn off update checks')
+    action.add_argument('--update-enable', action='store_const', dest='update_preference', const='enable',
+                        help='Re-enable update checks')
     network = parser.add_mutually_exclusive_group()
     network.add_argument('--network', action='store_true', help='Run the five network checks (default; kept for compatibility)')
     network.add_argument('--offline', action='store_true', help='Skip all network checks (zero connections)')
@@ -78,14 +86,15 @@ def main():
     parser.add_argument('--plan-usd', type=float, metavar='USD', help='Positive monthly plan price in USD (default: 200 when estimating)')
     parser.add_argument('--no-star-prompt', action='store_true', help='Do not offer to star the GitHub repository')
     parser.add_argument('--card', action='store_true', help='Print a shareable ASCII card instead of JSON')
-    parser.add_argument('--force', action='store_true', help='Allow replacing an existing regular output file')
+    parser.add_argument('--force', action='store_true', help='Replace an output file or clear update cache and snooze')
     parser.add_argument('--report-html', metavar='FILE', type=Path, help='Write a single offline HTML report')
     parser.add_argument('--include-digests', action='store_true', help='Opt into local-only truncated digest details')
-    parser.add_argument('--rules-dir', type=Path, default=ROOT / 'rules', help='Use a different rules bundle')
+    parser.add_argument('--rules-dir', type=Path, help='Use a different rules bundle')
     args = parser.parse_args()
-    if not (args.scan or args.snapshot or args.diff or args.version or args.report_html):
-        parser.error('choose --scan, --snapshot, --diff, --report-html or --version')
-    if (args.snapshot or args.version) and (args.report_html or args.card or args.network or args.include_digests):
+    maintenance = args.check_update or args.upgrade or args.update_preference
+    if not (args.scan or args.snapshot or args.diff or args.version or args.report_html or maintenance):
+        parser.error('choose an action (see --help)')
+    if (args.snapshot or args.version or maintenance) and (args.report_html or args.card or args.network or args.include_digests):
         parser.error('report options require --scan, --diff or standalone --report-html')
     if (args.network or args.offline or args.profile != 'friendly') and not args.scan:
         parser.error('--network, --offline and --profile require --scan')
@@ -95,15 +104,46 @@ def main():
         parser.error('--token-bill and --plan-usd require --scan')
     if args.plan_usd is not None and not (math.isfinite(args.plan_usd) and args.plan_usd > 0):
         parser.error('--plan-usd must be a finite positive number')
-    if args.force and not (args.snapshot or args.report_html):
-        parser.error('--force requires an output file')
+    if args.force and not (args.snapshot or args.report_html or args.check_update):
+        parser.error('--force requires an output file or --check-update')
+    if args.upgrade and args.rules_dir is not None:
+        parser.error('--upgrade only updates the bundled rules')
     if args.card and args.include_digests and not args.report_html:
         parser.error('cards never contain digests; omit --card for local digest JSON')
+    rules_dir = args.rules_dir.expanduser() if args.rules_dir is not None else ROOT / 'rules'
+    if maintenance:
+        from cloudmirror import updater
+
+        try:
+            if args.check_update:
+                result = updater.check_update(ROOT, rules_dir, force=args.force)
+                if result['status'] == 'check_failed':
+                    print(updater.CHECK_FAILED, file=sys.stderr)
+            elif args.upgrade:
+                result = updater.upgrade(ROOT)
+            else:
+                result = updater.update_preference(ROOT, rules_dir, args.update_preference)
+        except updater.UpdateError as exc:
+            print(f'MAINTENANCE-ERROR: {exc}', file=sys.stderr)
+            return 2
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.TimeoutExpired):
+            print('MAINTENANCE-ERROR: unable to read versions or state, or complete the local command', file=sys.stderr)
+            return 2
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 0
+
     try:
-        rules = engine.load_rules(args.rules_dir.expanduser())
+        rules = engine.load_rules(rules_dir)
         if args.version:
+            from cloudmirror.updater import tool_version
+
             manifest = rules['manifest']
-            result = dict(tool_version=manifest['tool_min_version'], rules_version=manifest['rules_version'])
+            try:
+                tool = manifest['tool_min_version'] if args.rules_dir is not None else tool_version(ROOT)
+            except ValueError:
+                print('VERSION-INVALID', file=sys.stderr)
+                return 2
+            result = dict(tool_version=tool, rules_version=manifest['rules_version'])
         elif args.snapshot:
             snapshot = engine.collect_device_anchors(rules)
             result = {'permissions': output.write_snapshot(args.snapshot, snapshot, force=args.force)}
