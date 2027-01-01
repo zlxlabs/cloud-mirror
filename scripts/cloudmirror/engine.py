@@ -1,0 +1,860 @@
+"""Validate rules, collect local evidence, and compare identifier snapshots."""
+
+import datetime as dt
+import hashlib
+import ipaddress
+import json
+import os
+import platform
+import plistlib
+import re
+import socket
+import subprocess
+import urllib.request
+from pathlib import Path
+
+from sync_docs_data import load_rules as load_bundle
+
+SNAPSHOT_V2 = 'cloud-mirror.snapshot.v2'
+SNAPSHOT_V3 = 'cloud-mirror.snapshot.v3'
+STATES = ('present', 'absent', 'read_error', 'unsupported', 'missing')
+ERRORS = ('permission_denied', 'command_missing', 'timeout', 'io_error', 'parse_error')
+TIERS = ('app_soft', 'os_hard', 'hw_hard', 'lan_anchor')
+SYSTEMS = ('linux', 'darwin', 'windows')
+ARP = 'default_gateway_router_mac'
+NIC = 'default_route_nic_mac'
+MACHINE = 'os_machine_id'
+HARDWARE = 'hardware_dmi_serial'
+FILESYSTEM = 'filesystem_uuids'
+USER_ID = 'claude_json_user_id'
+DESKTOP = 'claude_desktop_state_dir'
+
+
+class InputError(ValueError):
+    """A safe, fixed error code for the CLI."""
+
+
+class CollectorError(Exception):
+    """An error class safe to pass to a report."""
+
+
+def load_rules(rules_dir):
+    try:
+        bundle = load_bundle(rules_dir)
+    except SystemExit as exc:
+        # The sync command and probe use the exact same schema validator.
+        code = str(exc).split(': ')[1:2]
+        allowed = ('RULES-INVALID', 'RULES-JSON', 'RULES-PATH', 'RULES-MISSING')
+        raise InputError(code[0] if code and code[0] in allowed else 'RULES-INVALID') from None
+    except PermissionError:
+        raise InputError('RULES-PERMISSION') from None
+    except (OSError, RuntimeError):
+        raise InputError('RULES-IO') from None
+    return bundle
+
+
+def _definitions(rules):
+    return {item['id']: item for item in rules['vendors']['anthropic']['anchors']}
+
+
+def _now():
+    return dt.datetime.now(dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+
+
+def _versions(rules):
+    manifest = rules['manifest']
+    return dict(tool_version=manifest['tool_min_version'], rules_version=manifest['rules_version'])
+
+
+def _text(path):
+    return Path(path).read_text(encoding='utf-8').strip()
+
+
+def _optional(read, *args):
+    try:
+        return read(*args)
+    except FileNotFoundError:
+        return None
+
+
+def _command(argv, *, encoding=None, permission_status=None):
+    try:
+        return subprocess.check_output(argv, stderr=subprocess.DEVNULL, timeout=3.0,
+                                       encoding=encoding, text=True).strip()
+    except FileNotFoundError:
+        raise CollectorError('command_missing') from None
+    except subprocess.TimeoutExpired:
+        raise CollectorError('timeout') from None
+    except subprocess.CalledProcessError as exc:
+        raise CollectorError('permission_denied' if exc.returncode == permission_status else 'io_error') from None
+
+
+def _ps(script, *, permission_status=None):
+    return _command(['powershell.exe', '-NoProfile', '-NonInteractive', '-Command',
+                     "$ErrorActionPreference='Stop'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; " + script],
+                    encoding='utf-8-sig', permission_status=permission_status)
+
+
+def _diag(id_, state='ok', error=None):
+    return dict(collector_id=id_, state=state, error_class=error)
+
+
+def _observe(diagnostics, id_, collector, *args):
+    try:
+        value = collector(*args)
+    except CollectorError as exc:
+        error = exc.args[0]
+    except PermissionError:
+        error = 'permission_denied'
+    except OSError:
+        error = 'io_error'
+    except (ValueError, OverflowError, RecursionError, plistlib.InvalidFileException):
+        error = 'parse_error'
+    else:
+        diagnostics.append(_diag(id_))
+        return {'state': 'present' if value is not None else 'absent', 'value': value}
+    diagnostics.append(_diag(id_, 'read_error', error))
+    return {'state': 'read_error', 'value': None}
+
+
+def _unsupported(diagnostics, id_):
+    diagnostics.append(_diag(id_, 'unsupported'))
+    return {'state': 'unsupported', 'value': None}
+
+
+def _anchor(observation, source):
+    value = observation['value']
+    return dict(state=observation['state'], source_id=source,
+                digest=None if value is None else 'sha256:' + hashlib.sha256(value.encode()).hexdigest()[:16])
+
+
+def _items(path):
+    with os.scandir(path) as entries:
+        return sorted(entry.name for entry in entries)
+
+
+def _dmi_linux():
+    files = ('product_uuid', 'board_serial', 'product_serial')
+    parts = [f'{file}={value}' for file in files if (value := _optional(_text, '/sys/class/dmi/id/' + file))]
+    return '|'.join(parts) or None
+
+
+def _ipv4(value):
+    return str(ipaddress.IPv4Address(value))
+
+
+def _mac(value):
+    if not value or value in ('(incomplete)', 'Unreachable'):
+        return None
+    parts = value.replace('-', ':').split(':')
+    if len(parts) != 6 or not all(re.fullmatch('[0-9a-fA-F]{1,2}', part) for part in parts):
+        raise ValueError('invalid MAC')
+    result = ':'.join(p.lower().zfill(2) for p in parts)
+    return result if result != '00:00:00:00:00:00' else None
+
+
+def _capture(pattern, value):
+    match = re.search(pattern, value, re.MULTILINE)
+    return match[1] if match else None
+
+
+def _route_linux():
+    output = _command(['ip', '-4', 'route', 'show', 'default'])
+    if not output:
+        return None, None
+    rows = []
+    for line in output.splitlines():
+        if not line.startswith('default '):
+            raise ValueError('invalid route')
+        metric = _capture(r'\bmetric (\d+)', line)
+        iface = _capture(r'\bdev (\S+)', line)
+        gateway = _capture(r'\bvia (\S+)', line)
+        if not iface or not re.fullmatch(r'[\w.-]+', iface) or iface in ('.', '..'):
+            raise ValueError('invalid interface')
+        rows.append((int(metric or 0), _ipv4(gateway) if gateway else None, iface))
+    _, gateway, iface = min(rows, key=lambda row: row[0])
+    return gateway, iface
+
+
+def _arp_linux(gateway, iface):
+    if gateway is None:
+        return None
+    # An unavailable /proc/net/arp is not proof that a neighbor is absent.
+    lines = _text('/proc/net/arp').splitlines()
+    if not lines or not lines[0].startswith('IP address'):
+        raise ValueError('invalid ARP table')
+    for line in lines[1:]:
+        fields = line.split()
+        if len(fields) != 6:
+            raise ValueError('invalid ARP entry')
+        if fields[0] == gateway and fields[5] == iface and int(fields[2], 16) & 2:
+            return _mac(fields[3])
+    return None
+
+
+def _machine_linux():
+    primary = '/etc/machine-id'
+    for path in (primary, '/var/lib/dbus/machine-id'):
+        if value := _optional(_text, path):
+            return value, 'linux:' + path
+    return None, 'linux:' + primary
+
+
+def _anchors_linux(diagnostics, collect):
+    collect(MACHINE, 'linux:/etc/machine-id', _machine_linux, source_selected=True)
+    collect(HARDWARE, 'linux:dmi', _dmi_linux)
+    collect(FILESYSTEM, 'linux:/dev/disk/by-uuid', lambda: ','.join(_optional(_items, '/dev/disk/by-uuid') or []) or None)
+    _route_anchors(diagnostics, collect, _route_linux, _arp_linux,
+                   lambda iface: _mac(_text(f'/sys/class/net/{iface}/address')) if iface else None,
+                   'linux:default_gateway_arp', 'linux:sysfs-default-nic')
+
+
+def _route_anchors(diagnostics, collect, route, arp, nic, arp_source, nic_source):
+    result = _observe(diagnostics, 'default_route', route)
+    if result['state'] == 'read_error':
+        error = diagnostics[-1]['error_class']
+
+        def unavailable(*_):
+            raise CollectorError(error)
+
+        arp = nic = unavailable
+    gateway, interface = result['value'] or (None, None)
+    collect(ARP, arp_source, arp, gateway, interface)
+    collect(NIC, nic_source, nic, interface)
+
+
+def _route_darwin():
+    # netstat -n never looks up network names; link# indicates an on-link route.
+    for line in _command(['netstat', '-rn', '-f', 'inet']).splitlines():
+        fields = line.split()
+        if fields and fields[0] == 'default':
+            if len(fields) < 4:
+                raise ValueError('invalid route')
+            gateway = None if fields[1].startswith('link#') else _ipv4(fields[1])
+            return gateway, fields[3]
+    return None, None
+
+
+def _arp_darwin(gateway, iface):
+    if gateway:
+        output = _command(['arp', '-an'])
+        value = _capture(r'\(' + re.escape(gateway) + r'\) at (\S+) on ' + re.escape(iface) + r'\b', output)
+        return _mac(value)
+    return None
+
+
+def _anchors_darwin(diagnostics, collect, ioreg):
+    for id_, prop in ((MACHINE, 'IOPlatformUUID'), (HARDWARE, 'IOPlatformSerialNumber')):
+        def property_value():
+            if ioreg['state'] == 'read_error':
+                raise CollectorError(next(d['error_class'] for d in diagnostics if d['collector_id'] == 'platform_ioreg'))
+            return _ioreg_property(ioreg['value'], prop)
+        collect(id_, 'ioreg:' + prop, property_value)
+    collect(FILESYSTEM, None)
+    _route_anchors(diagnostics, collect, _route_darwin, _arp_darwin,
+                   lambda iface: _mac(_capture(r'\bether\s+(\S+)', _command(['ifconfig', iface]))) if iface else None,
+                   'darwin:default_gateway_arp', 'darwin:ifconfig-default-nic')
+
+
+def _ioreg_property(output, prop):
+    return _capture(r'"' + re.escape(prop) + r'"\s*=\s*"([^"\r\n]+)"', output)
+
+
+def _wmic(kind, field):
+    value = _capture(r'^' + re.escape(field) + r'=([^\r\n]+)',
+                     _command(['wmic', *kind, 'get', field, '/value']))
+    return value.strip() if value else None
+
+
+def _hardware_windows():
+    try:
+        output = _ps("(Get-CimInstance -ClassName Win32_BIOS).SerialNumber; "
+                     "(Get-CimInstance -ClassName Win32_ComputerSystemProduct).UUID")
+        parts = output.splitlines()
+        if len(parts) != 2 or not all(part.strip() for part in parts):
+            raise CollectorError('parse_error')
+        return '|'.join(part.strip() for part in parts), 'windows:cim:bios+csproduct'
+    except (CollectorError, OSError, UnicodeError):
+        bios = _wmic(['bios'], 'SerialNumber')
+        uuid = _wmic(['csproduct'], 'UUID')
+        if not bios or not uuid:
+            raise CollectorError('parse_error') from None
+        return bios + '|' + uuid, 'windows:wmic:bios+csproduct'
+
+
+def _route_cim_windows():
+    output = _ps("$r=Get-NetRoute -AddressFamily IPv4 | Where-Object DestinationPrefix -eq '0.0.0.0/0' | "
+                 "Sort-Object @{Expression={$_.RouteMetric + $_.InterfaceMetric}} | Select-Object -First 1; "
+                 "if ($r) { $r.NextHop; $r.InterfaceIndex }")
+    if not output:
+        return None, None
+    fields = output.splitlines()
+    if len(fields) != 2:
+        raise ValueError('invalid route')
+    gateway, iface = fields
+    return (None if gateway == '0.0.0.0' else _ipv4(gateway)), int(iface)
+
+
+def _route_legacy_windows():
+    output = _command(['wmic', 'path', 'Win32_IP4RouteTable', 'where', "Destination='0.0.0.0' and Mask='0.0.0.0'",
+                       'get', 'InterfaceIndex,Metric1,NextHop', '/value'])
+    if not output or output == 'No Instance(s) Available.':
+        return None, None
+    routes = []
+    for block in re.split(r'\n\s*\n', output):
+        fields = dict(line.split('=', 1) for line in block.splitlines() if line.strip())
+        if not {'Metric1', 'NextHop', 'InterfaceIndex'} <= fields.keys():
+            raise ValueError('invalid legacy route')
+        routes.append((int(fields['Metric1']), _ipv4(fields['NextHop']), int(fields['InterfaceIndex'])))
+    _, gateway, iface = min(routes)
+    return (None if gateway == '0.0.0.0' else gateway), iface
+
+
+def _arp_legacy_windows(gateway, iface):
+    in_interface = False
+    for line in _command(['arp', '-a']).splitlines():
+        interface = _capture(r'---\s+(0x[0-9a-fA-F]+)', line)
+        if interface:
+            in_interface = int(interface, 16) == iface
+        fields = line.split()
+        if in_interface and len(fields) >= 2 and fields[0] == gateway:
+            return _mac(fields[1])
+    return None
+
+
+def _with_legacy_windows(modern, legacy):
+    try:
+        return modern()
+    except (CollectorError, OSError, ValueError):
+        return legacy()
+
+
+def _windows_mac(id_, gateway, iface):
+    if id_ == NIC:
+        return _mac(_ps(f'Get-NetAdapter -InterfaceIndex {iface:d} | Select-Object -ExpandProperty MacAddress'))
+    if gateway:
+        output = _ps(f"Get-NetNeighbor -InterfaceIndex {iface:d} -AddressFamily IPv4 | "
+                     f"Where-Object {{ $_.IPAddress -eq '{gateway}' -and $_.State -notin 'Incomplete','Unreachable' }} | "
+                     'Select-Object -First 1 -ExpandProperty LinkLayerAddress')
+        return _mac(output)
+    return None
+
+
+def _anchors_windows(collect, diagnostics):
+    def machine():
+        value = _capture(r'MachineGuid\s+REG_SZ\s+(\S+)', _command([
+            'reg', 'query', r'HKLM\SOFTWARE\Microsoft\Cryptography', '/v', 'MachineGuid']))
+        if not value:
+            raise ValueError('missing MachineGuid')
+        return value
+
+    collect(MACHINE, 'registry:MachineGuid', machine)
+    collect(HARDWARE, 'windows:cim:bios+csproduct', _hardware_windows, source_selected=True)
+    collect(FILESYSTEM, None)
+    route = _observe(diagnostics, 'default_route', _with_legacy_windows, _route_cim_windows, _route_legacy_windows)
+    error = diagnostics[-1]['error_class']
+    gateway, iface = route['value'] or (None, None)
+    for id_, source in ((NIC, 'windows:default-route-nic'), (ARP, 'windows:default_gateway_arp')):
+        def legacy():
+            if id_ == NIC:
+                return _mac(_wmic(['path', 'Win32_NetworkAdapter', 'where', f'InterfaceIndex={iface:d}'], 'MACAddress'))
+            return _arp_legacy_windows(gateway, iface) if gateway else None
+
+        def mac():
+            if error:
+                raise CollectorError(error)
+            if iface is None:
+                return None
+            return _with_legacy_windows(lambda: _windows_mac(id_, gateway, iface), legacy)
+
+        collect(id_, source, mac)
+
+
+def _config_dir(home):
+    custom = os.environ.get('CLAUDE_CONFIG_DIR')
+    return Path(custom).expanduser() if custom else home / '.claude'
+
+
+def _user_id(home, config):
+    source = 'claude_json:home'
+    raw = _optional(_text, home / '.claude.json')
+    if raw is None and config != home:
+        alternative = _optional(_text, config / '.claude.json')
+        if alternative is not None:
+            raw, source = alternative, 'claude_json:config_dir'
+    if raw is None:
+        return None, source
+    data = json.loads(raw)
+    if not isinstance(data, dict) or not isinstance(data.get('userID'), (str, type(None))):
+        raise ValueError('invalid user ID record')
+    return (data.get('userID') or '').strip() or None, source
+
+
+def _desktop_state(system, home):
+    if system == 'darwin':
+        paths = [home / 'Library/Application Support/Claude']
+    elif system == 'windows':
+        paths = [Path(os.environ[name]) / folder for name, folder in
+                 (('APPDATA', 'Claude'), ('LOCALAPPDATA', 'AnthropicClaude')) if os.environ.get(name)]
+    else:
+        paths = [home / '.config/Claude', home / '.local/share/Claude']
+    found = {name for path in paths for name in ('Local State', 'Cookies', 'Network') if _optional((path / name).stat)}
+    return ','.join(sorted(found)) or None
+
+
+def _timezone_locale(system):
+    now = dt.datetime.now().astimezone()
+    timezone = os.environ.get('TZ')
+    if not timezone and system == 'linux':
+        timezone = _optional(_text, '/etc/timezone')
+    # Keep the legacy digest input where the original implementation supplied the same facts.
+    if not timezone and system != 'windows':
+        link = _optional(os.readlink, '/etc/localtime') if Path('/etc/localtime').is_symlink() else None
+        if link and 'zoneinfo/' in link:
+            timezone = link.split('zoneinfo/', 1)[1]
+    install_lang = 'unavailable'
+    if system == 'darwin':
+        install_lang = _command(['defaults', 'read', '-g', 'AppleLocale']) or 'unavailable'
+    elif system == 'windows':
+        install_lang = _capture(r'InstallLanguage\s+REG_SZ\s+(\S+)', _command([
+            'reg', 'query', r'HKLM\SYSTEM\CurrentControlSet\Control\Nls\Language', '/v', 'InstallLanguage',
+        ])) or 'readable_unparsed'
+    offset = now.utcoffset().total_seconds()
+    hours = round(offset / 3600, 2) if offset else 0.0
+    return f'{timezone or "unknown"}|{hours}|{install_lang}'
+
+
+def _platform_ioreg(diagnostics):
+    return _observe(diagnostics, 'platform_ioreg', _command, ['ioreg', '-rd1', '-c', 'IOPlatformExpertDevice'])
+
+
+def _collect_anchors(rules, system, diagnostics, ioreg, home, config):
+    definitions = _definitions(rules)
+    anchors = {}
+
+    def collect(id_, source, collector=None, *args, source_selected=False):
+        obs = _observe(diagnostics, id_, collector, *args) if collector else _unsupported(diagnostics, id_)
+        if source_selected and obs['state'] == 'present':
+            obs['value'], source = obs['value']
+            if obs['value'] is None:
+                obs['state'] = 'absent'
+        spec = definitions[id_]
+        record = _anchor(obs, source)
+        anchors[id_] = dict(record, tier=spec['tier'], volatility=spec['volatility'])
+
+    if system == 'linux':
+        _anchors_linux(diagnostics, collect)
+    elif system == 'darwin':
+        _anchors_darwin(diagnostics, collect, ioreg)
+    elif system == 'windows':
+        _anchors_windows(collect, diagnostics)
+    collect('hostname', 'socket.gethostname', lambda: socket.gethostname() or None)
+    collect('timezone_and_locale', 'os:tz+locale', _timezone_locale, system)
+    collect(USER_ID, 'claude_json:home', _user_id, home, config, source_selected=True)
+    collect(DESKTOP, 'desktop:state-file-presence-only', _desktop_state, system, home)
+    for id_ in definitions.keys() - anchors.keys():
+        collect(id_, None)
+    return dict(schema=SNAPSHOT_V3, captured_at_utc=_now(), **_versions(rules), anchors=anchors,
+                collector_diagnostics=diagnostics)
+
+
+def collect_device_anchors(rules):
+    system, home, diagnostics = platform.system().lower(), Path.home(), []
+    ioreg = _platform_ioreg(diagnostics) if system == 'darwin' else None
+    return _collect_anchors(rules, system, diagnostics, ioreg, home, _config_dir(home))
+
+
+def _processes(system, tables):
+    if system == 'windows':
+        output = _ps('Get-Process | Select-Object -ExpandProperty ProcessName')
+    else:
+        output = _command(['ps', '-eo', 'comm='])
+    names = {os.path.basename(line.strip()).lower().removesuffix('.exe') for line in output.splitlines()}
+    groups = {}
+    for origin, categories in tables.items():
+        groups[origin] = {}
+        for category, patterns in categories.items():
+            # Some sample entries are explicit prefixes, e.g. frida- and remoting_.
+            count = sum(any(name == pattern or name.startswith(pattern if pattern.endswith(('-', '_')) else
+                        (pattern + '-', pattern + '_', pattern + '.', pattern + ' ')) for pattern in patterns)
+                        for name in names)
+            if count:
+                groups[origin][category] = count
+    return groups
+
+
+def _ports(system, spec):
+    if system == 'linux':
+        tables = (_text('/proc/net/tcp'), _optional(_text, '/proc/net/tcp6') or '')
+        ports = set()
+        for table in tables:
+            for row in table.splitlines()[1:]:
+                fields = row.split()
+                if len(fields) < 4 or ':' not in fields[1]:
+                    raise ValueError('invalid TCP table')
+                if fields[3] == '0A':
+                    ports.add(int(fields[1].rsplit(':', 1)[1], 16))
+    elif system == 'darwin':
+        output = _command(['netstat', '-an', '-p', 'tcp'])
+        ports = {int(row.split()[3].rsplit('.', 1)[1]) for row in output.splitlines() if row.endswith(' LISTEN')}
+    else:
+        ports = {int(port) for port in _ps('Get-NetTCPConnection | Where-Object State -eq Listen | '
+                                          'Select-Object -ExpandProperty LocalPort').splitlines()}
+    return {origin: {category: sorted(ports.intersection(numbers)) for category, numbers in spec[origin].items()}
+            for origin in ('reversed_sample', 'local_extension')}
+
+
+def _hosts(system, spec):
+    path = (Path(os.environ.get('SystemRoot', r'C:\Windows')) / 'System32/drivers/etc/hosts'
+            if system == 'windows' else '/etc/hosts')
+    content = _optional(_text, path)
+    if content is None:
+        return None
+    matches = {key: set() for key in spec}
+    for line in content.splitlines():
+        fields = line.partition('#')[0].lower().split()
+        if len(fields) < 2:
+            continue
+        address = ipaddress.ip_address(fields[0])
+        kind = 'loopback_or_sinkhole' if address.is_loopback or address.is_unspecified else 'custom_ip_mapping'
+        for group, domains in spec.items():
+            for domain in domains:
+                if any(h == domain or h.endswith('.' + domain) for h in (f.rstrip('.') for f in fields[1:])):
+                    matches[group].add((domain, kind))
+    return {group: len(hits) for group, hits in matches.items()}
+
+
+def _telemetry(config, spec):
+    def flags(environment):
+        result = {}
+        for key, record in spec.items():
+            raw = environment.get(key)
+            if raw is None:
+                continue
+            value = str(raw).strip()
+            result[key] = bool(value) if record.get('non_empty_enables') else value.lower() in record['truthy_values']
+        return result
+
+    raw = _optional(_text, config / 'settings.json')
+    settings = json.loads(raw) if raw is not None else {}
+    if not isinstance(settings, dict) or not isinstance(settings.get('env', {}), dict):
+        raise ValueError('invalid settings')
+    return {'shell': flags(os.environ), 'settings': flags(settings.get('env', {}))}
+
+
+def _virtualization(system, spec):
+    fields, containers, daemon_hits, kms = [], [], [], None
+    if system == 'linux':
+        fields = [_optional(_text, '/sys/class/dmi/id/' + field) or ''
+                  for field in ('product_name', 'sys_vendor', 'bios_vendor')]
+        proc = [_optional(_text, p) or '' for p in ('/proc/version', '/proc/1/cgroup', '/run/systemd/container')]
+        if _optional(Path('/.dockerenv').stat):
+            proc.append('docker')
+        if _optional(Path('/run/.containerenv').stat):
+            proc.append('podman')
+        proc.extend(k for k in ('FLATPAK_ID', 'SNAP') if k in os.environ)
+        containers = [c for c in spec['container_categories'] if c.lower() in ' '.join(proc).lower()]
+    elif system == 'darwin':
+        fields = [_command(['sysctl', '-n', 'hw.model'])]
+        names = _optional(_items, '/Library/LaunchDaemons') or []
+        daemon_hits = [k for k, patterns in spec['macos_launch_daemon_patterns'].items()
+                       if any(pattern in name.lower() for pattern in patterns for name in names)]
+    else:
+        fields = [_ps('Get-CimInstance Win32_ComputerSystem | ForEach-Object { $_.Manufacturer; $_.Model }')]
+        kms = _ps('(Get-CimInstance SoftwareLicensingService).KeyManagementServiceMachine')
+    text = ' '.join(fields).lower()
+    return {'hypervisor_vendors': [v for v in spec['hypervisor_vendors'] if v.lower() in text],
+            'local_hints': [h for h in spec['local_cloud_or_virt_hints'] if h in text],
+            'containers': containers, 'managed_mac': daemon_hits,
+            'kms_configured': bool(kms),
+            'kms_provider_labels': [p for p in spec['windows_kms_provider_labels'] if kms and p.lower() in kms.lower()]}
+
+
+def _dns(system, spec):
+    if system == 'linux':
+        addresses = re.findall(r'^\s*nameserver\s+(\S+)', _text('/etc/resolv.conf'), re.MULTILINE)
+    elif system == 'darwin':
+        addresses = re.findall(r'^\s*nameserver\[\d+\]\s*:\s*(\S+)', _command(['scutil', '--dns']), re.MULTILINE)
+    else:
+        addresses = _ps('Get-DnsClientServerAddress | ForEach-Object { $_.ServerAddresses }').splitlines()
+    known = {ipaddress.ip_address(a): cat for cat, values in spec['known_addresses'].items() for a in values}
+    result = {}
+    for addr in set(addresses):
+        ip = ipaddress.ip_address(addr.split('%', 1)[0])
+        category = known.get(ip) or ('loopback_stub' if ip.is_loopback else 'private_network' if ip.is_private
+                                     else 'other_public' if ip.is_global else 'unknown')
+        result[category] = result.get(category, 0) + 1
+    return result
+
+
+def _region_darwin(spec, ioreg):
+    def extract(output):
+        prop = spec['property']
+        value = _ioreg_property(output, prop)
+        if value is not None:
+            return value
+        hex_value = _capture(r'"' + re.escape(prop) + r'"\s*=\s*<([0-9a-fA-F]+)>', output)
+        return bytes.fromhex(hex_value).decode('ascii').strip('\0') if hex_value else None
+
+    value = extract(ioreg['value'] or '')
+    if value is None:
+        # Some models expose region-info on the product node of the device tree.
+        value = extract(_command(['ioreg', '-p', 'IODeviceTree', '-l', '-w', '0']))
+    return value or None
+
+
+def _number(value):
+    if value is None:
+        return None
+    if isinstance(value, bool) or not re.fullmatch(r'\d+', str(value)):
+        raise ValueError('invalid hardware counter')
+    return int(value)
+
+
+def _battery_record(on_battery, cycle, design, capacity):
+    cycles, design, capacity = map(_number, (cycle, design, capacity))
+    loss = round(max(0, 1 - capacity / design) * 100, 1) if design and capacity is not None else None
+    return dict(present=True, on_battery=on_battery, cycle_count=cycles, design_capacity=design,
+                full_charge_capacity=capacity, capacity_loss_percent=loss)
+
+
+def _battery_linux():
+    base = Path('/sys/class/power_supply')
+    result = []
+    for name in _optional(_items, base) or []:
+        unit = base / name
+        if _text(unit / 'type') != 'Battery':
+            continue
+        get = lambda key: _optional(_text, unit / key)
+        if get('present') == '0':
+            continue
+        design = get('energy_full_design')
+        capacity = get('energy_full')
+        if design is None and capacity is None:
+            design, capacity = get('charge_full_design'), get('charge_full')
+        status = get('status')
+        result.append(_battery_record(None if status in (None, 'Unknown') else status == 'Discharging',
+                                      get('cycle_count'), design, capacity))
+    return result or None
+
+
+def _battery_darwin():
+    output = _command(['ioreg', '-a', '-r', '-c', 'AppleSmartBattery'])
+    entries = plistlib.loads(output.encode()) if output else []
+    if not isinstance(entries, list) or any(not isinstance(b, dict) for b in entries):
+        raise ValueError('invalid battery catalog')
+    return [_battery_record(not b['ExternalConnected'] if isinstance(b.get('ExternalConnected'), bool) else None,
+                            b.get('CycleCount'), b.get('DesignCapacity'), b.get('AppleRawMaxCapacity', b.get('NominalChargeCapacity')))
+            for b in entries if b.get('BatteryInstalled', True)] or None
+
+
+def _battery_windows():
+    output = _ps(r"$b=@(Get-CimInstance Win32_Battery); if (!$b.Count) { return }; "
+                 r"$data=@{}; $classes=Get-CimClass -Namespace root/wmi -ClassName 'Battery*'; "
+                 r"foreach ($c in $classes.CimClassName) { if ($c -in 'BatteryCycleCount','BatteryStaticData','BatteryFullChargedCapacity') "
+                 r"{ $data[$c]=@(Get-CimInstance -Namespace root/wmi -ClassName $c) } }; "
+                 r"$data['Win32_Battery']=$b | Select-Object BatteryStatus; "
+                 r"$data | ConvertTo-Json -Depth 3 -Compress")
+    if not output:
+        return None
+    data = json.loads(output)
+    if not isinstance(data, dict) or not isinstance(data.get('Win32_Battery'), (dict, list)):
+        raise ValueError('invalid battery catalog')
+    entries = data['Win32_Battery']
+    if isinstance(entries, dict):
+        entries = [entries]
+    if any(not isinstance(entry, dict) for entry in entries):
+        raise ValueError('invalid battery entry')
+    if len(entries) != 1:
+        # Do not pair capacities from unrelated WMI instances on multi-battery systems.
+        return [_battery_record(None, None, None, None) for _ in entries] or None
+
+    def field(class_name, key):
+        rows = data.get(class_name, [])
+        if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
+            raise ValueError('invalid battery data')
+        return rows[0].get(key) if len(rows) == 1 else None
+
+    status = entries[0].get('BatteryStatus')
+    return [_battery_record(status == 1 if status not in (None, 2) else None,
+                            field('BatteryCycleCount', 'CycleCount'), field('BatteryStaticData', 'DesignedCapacity'),
+                            field('BatteryFullChargedCapacity', 'FullChargedCapacity'))]
+
+
+def _trusted_roots_darwin(scope):
+    argv = ['security', 'dump-trust-settings', *scope]
+    try:
+        result = subprocess.run(argv, capture_output=True, timeout=3.0, encoding='utf-8')
+    except FileNotFoundError:
+        raise CollectorError('command_missing') from None
+    except subprocess.TimeoutExpired:
+        raise CollectorError('timeout') from None
+    if result.returncode:
+        if 'No Trust Settings were found' in result.stderr:
+            return 0
+        error = 'permission_denied' if 'permission' in result.stderr.lower() else 'io_error'
+        raise CollectorError(error)
+    # Count trust-root entries, not all certificates installed in a keychain.
+    blocks = re.split(r'(?m)^\s*Cert \d+: ', result.stdout)[1:]
+    return sum(bool(re.search(r'kSecTrustSettingsResultTrust(?:As)?Root|Number of trust settings\s*:\s*0\b', block))
+               for block in blocks)
+
+
+def _roots(system):
+    # Count only selected locally managed stores and do not export certificate data.
+    if system == 'linux':
+        count = 0
+        for root in ('/usr/local/share/ca-certificates', '/etc/pki/ca-trust/source/anchors'):
+            for _, _, files in os.walk(root, onerror=_ignore_missing_dir):
+                count += sum(name.lower().endswith(('.crt', '.pem', '.cer')) for name in files)
+    elif system == 'darwin':
+        count = _trusted_roots_darwin(()) + _trusted_roots_darwin(('-d',))
+    else:
+        count = _number(_ps(r"@(Get-ChildItem 'HKLM:\SOFTWARE\Policies\Microsoft\SystemCertificates\Root\Certificates', "
+                            r"'HKCU:\SOFTWARE\Microsoft\SystemCertificates\Root\Certificates' -ErrorAction Continue "
+                            r"-ErrorVariable errors).Count; "
+                            r"if (@($errors | Where-Object {$_.CategoryInfo.Category -ne 'ObjectNotFound'}).Count) "
+                            r"{ if ($errors.CategoryInfo.Category -contains 'PermissionDenied') { exit 13 }; throw 'store read error' }",
+                            permission_status=13))
+    return {'custom_trusted_root_count': count}
+
+
+def _ignore_missing_dir(error):
+    if not isinstance(error, FileNotFoundError):
+        raise error
+
+
+def _network():
+    # Exactly one opt-in lookup. No egress identifier is passed to the sharing layer.
+    request = urllib.request.Request('https://ipinfo.io/json', headers={'User-Agent': 'CloudMirror'})
+    with urllib.request.urlopen(request, timeout=3.0) as reply:
+        data = json.loads(reply.read(65_536))
+    if not isinstance(data, dict) or not isinstance(data.get('ip'), str):
+        raise ValueError('invalid egress response')
+    ipaddress.ip_address(data['ip'])
+    return {'checked': True}
+
+
+def run_scan(rules, *, include_network=False):
+    system, home, diagnostics = platform.system().lower(), Path.home(), []
+    config = _config_dir(home)
+    ioreg = _platform_ioreg(diagnostics) if system == 'darwin' else None
+    snapshot = _collect_anchors(rules, system, diagnostics, ioreg, home, config)
+    spec = rules['vendors']['anthropic']['probes']
+    probes = {'ssh_environment': {'state': 'present', 'value': {key: key in os.environ for key in spec['ssh_environment']}}}
+    for id_, fn, args in (
+        ('process_patterns', _processes, (system, spec['process_patterns'])),
+        ('ports', _ports, (system, spec['ports'])),
+        ('hosts', _hosts, (system, spec['hosts'])),
+        ('telemetry_flags', _telemetry, (config, spec['telemetry_flags'])),
+        ('virtualization', _virtualization, (system, spec['virtualization'])),
+        ('dns_resolvers', _dns, (system, spec['dns_resolvers'])),
+        ('root_certificates', _roots, (system,)),
+        ('macos_region_info', _region_darwin, (spec['macos_region_info'], ioreg)),
+    ):
+        supported = system in SYSTEMS or id_ == 'telemetry_flags'
+        supported = supported and (id_ != 'macos_region_info' or system == 'darwin')
+        probes[id_] = _observe(diagnostics, id_, fn, *args) if supported else _unsupported(diagnostics, id_)
+    battery = {'linux': _battery_linux, 'darwin': _battery_darwin, 'windows': _battery_windows}.get(system)
+    probes['battery'] = _observe(diagnostics, 'battery', battery) if battery else _unsupported(diagnostics, 'battery')
+    if include_network:
+        probes['network'] = _observe(diagnostics, 'network', _network)
+    return dict(snapshot, probes=probes)
+
+
+_LEGACY_SOURCES = {
+    '/etc/machine-id': 'linux:/etc/machine-id',
+    '/var/lib/dbus/machine-id': 'linux:/var/lib/dbus/machine-id',
+    'dmi:product_uuid,board_serial,product_serial': 'linux:dmi',
+    'linux:/proc/net/arp(default-gw)': 'linux:default_gateway_arp',
+    'darwin:arp(default-gw)': 'darwin:default_gateway_arp',
+    'windows:arp(default-gw)': 'windows:default_gateway_arp',
+    'claude.json:userID': 'claude_json:legacy_v2',
+    'wmic:bios+csproduct': 'windows:wmic:legacy_v2',
+}
+
+
+def _normalized(record, version, spec):
+    if not isinstance(record, dict) or record.get('state') not in STATES or 'digest' not in record:
+        return None
+    state, digest = record['state'], record['digest']
+    source = record.get('source' if version == SNAPSHOT_V2 else 'source_id')
+    if state == 'present':
+        if not isinstance(digest, str) or not re.fullmatch(r'(?:sha256:)?[0-9a-fA-F]+', digest):
+            return None
+        if not isinstance(source, str) or not source.strip():
+            return None
+    elif digest is not None:
+        return None
+    if source is not None and not isinstance(source, str):
+        return None
+    if version == SNAPSHOT_V2 and source:
+        if re.fullmatch(r'/dev/disk/by-uuid(?:\s*\(\d+\))?', source):
+            source = 'linux:/dev/disk/by-uuid'
+        source = _LEGACY_SOURCES.get(source, source)
+    if version == SNAPSHOT_V3 and any(record.get(key) != spec[key] for key in ('tier', 'volatility')):
+        return None
+    return dict(state=state, digest=digest.removeprefix('sha256:').lower() if digest else None,
+                source_id=source, tier=spec['tier'], volatility=spec['volatility'])
+
+
+def _comparison(b, a):
+    if b is None or a is None:
+        return 'INCOMPARABLE', 'invalid_anchor_record'
+    bs, as_ = b['state'], a['state']
+    if bs not in ('present', 'absent') or as_ not in ('present', 'absent'):
+        return 'INCOMPARABLE', None
+    if bs == as_ == 'absent':
+        return 'INCOMPARABLE', None
+    if b['source_id'] != a['source_id']:
+        return 'INCOMPARABLE', None
+    ephemeral = a['volatility'] == 'ephemeral_cache'
+    if bs == 'present' and as_ == 'absent':
+        return ('INCOMPARABLE', 'not_observed') if ephemeral else ('CONFIRMED_REMOVED', None)
+    if bs == 'absent' and as_ == 'present':
+        return ('INCOMPARABLE', 'newly_observed_cache') if ephemeral else ('ADDED', None)
+    if b['digest'] == a['digest']:
+        return 'UNCHANGED', None
+    return 'CHANGED', None
+
+
+def capture_time(value):
+    if not isinstance(value, str) or not re.fullmatch(r'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?(?:Z|\+00:00)', value):
+        raise InputError('INVALID-SNAPSHOT-TIME')
+    try:
+        stamp = dt.datetime.fromisoformat(value.replace('Z', '+00:00'))
+    except ValueError:
+        raise InputError('INVALID-SNAPSHOT-TIME') from None
+    return stamp.isoformat(timespec='seconds').replace('+00:00', 'Z')
+
+
+def diff_snapshots(rules, before_path, *, after=None):
+    try:
+        before = json.loads(_text(before_path))
+    except (OSError, ValueError, RecursionError):
+        raise InputError('INVALID-SNAPSHOT-FILE') from None
+    if not isinstance(before, dict) or before.get('schema') not in (SNAPSHOT_V2, SNAPSHOT_V3):
+        raise InputError('INVALID-SNAPSHOT-SCHEMA')
+    if not isinstance(before.get('anchors'), dict):
+        raise InputError('INVALID-SNAPSHOT-ANCHORS')
+    before_stamp = capture_time(before.get('captured_at_utc'))
+    if after is None:
+        after = collect_device_anchors(rules)
+    after_stamp = capture_time(after.get('captured_at_utc'))
+    if before_stamp > after_stamp:
+        raise InputError('INVALID-SNAPSHOT-TIME-ORDER')
+    details = {}
+    missing = dict(state='missing', digest=None, source_id=None)
+    for id_, spec in _definitions(rules).items():
+        items = [_normalized(s['anchors'][id_], s['schema'], spec) if id_ in s['anchors'] else missing
+                 for s in (before, after)]
+        status, substatus = _comparison(*items)
+        details[id_] = dict(status=status, substatus=substatus, before=items[0], after=items[1])
+    return dict(before_captured_at=before_stamp, after_captured_at=after_stamp, details=details,
+                collector_diagnostics=after.get('collector_diagnostics', []))
+
+
+def invalid_anchor_error(diff):
+    if any(item['substatus'] == 'invalid_anchor_record' for item in diff['details'].values()):
+        return 'INVALID-SNAPSHOT-ANCHOR'
+    return None
