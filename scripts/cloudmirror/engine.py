@@ -14,6 +14,7 @@ import plistlib
 import re
 import socket
 import ssl
+import stat
 import subprocess
 import threading
 import time
@@ -26,7 +27,8 @@ from xml.parsers.expat import ExpatError
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import behavior_check
-from sync_docs_data import NETWORK_DIAGNOSTIC, PROFILES, SEMANTIC_DIAGNOSTIC, load_rules as load_bundle
+from sync_docs_data import (MODEL_FAMILIES, NETWORK_DIAGNOSTIC, PROFILES, SEMANTIC_DIAGNOSTIC,
+                            TOKEN_BILL_DIAGNOSTIC, load_rules as load_bundle)
 
 SNAPSHOT_V2 = 'cloud-mirror.snapshot.v2'
 SNAPSHOT_V3 = 'cloud-mirror.snapshot.v3'
@@ -1048,7 +1050,105 @@ def semantic_exposure(projects_dir, spec, diagnostics):
     return result
 
 
-def run_scan(rules, *, profile='friendly', offline=False, claude_dir=None):
+def _bill_row(line, cutoff, now):
+    row = json.loads(line)
+    if not isinstance(row, dict) or row.get('type') != 'assistant':
+        return None
+    msg = row.get('message')
+    if not isinstance(msg, dict) or not isinstance(usage := msg.get('usage'), dict):
+        return None
+    stamp, mid, request, model = row.get('timestamp'), msg.get('id'), row.get('requestId'), msg.get('model')
+    if not all(isinstance(value, str) and value for value in (stamp, mid, request, model)):
+        raise ValueError('incomplete assistant metadata')
+    when = dt.datetime.fromisoformat(stamp.removesuffix('Z') + '+00:00' if stamp.endswith('Z') else stamp)
+    if when.tzinfo is None:
+        raise ValueError('timestamp has no timezone')
+    if not cutoff <= when <= now:
+        return None
+    cache = usage.get('cache_creation')
+    cache = cache if isinstance(cache, dict) else {}
+    count = lambda value: value if type(value) is int and 0 <= value <= 2**53 - 1 else 0
+    create = count(usage.get('cache_creation_input_tokens'))
+    hour = count(cache.get('ephemeral_1h_input_tokens', usage.get('ephemeral_1h_input_tokens')))
+    short = count(cache.get('ephemeral_5m_input_tokens', usage.get('ephemeral_5m_input_tokens')))
+    counts = (count(usage.get('input_tokens')), count(usage.get('output_tokens')),
+              count(usage.get('cache_read_input_tokens')), max(short, create - hour), hour)
+    return (mid, request), (sum(counts), when, model, counts)
+
+
+def _bill_model(model, models):
+    # Use only known version prefixes, never borrow a rate from a different version.
+    model = re.sub(r'-\d{8}$', '', model.lower()).replace('.', '-')
+    match = re.fullmatch(r'(?:claude-)?(opus|sonnet|haiku|fable|mythos)-(\d+(?:-\d+)?)(?:-[a-z].*)?', model)
+    if not match:
+        return 'other', None
+    family, version = match.groups()
+    return family, models.get(f'claude-{family}-{version.removesuffix("-0")}')
+
+
+def estimate_token_bill(projects, spec, plan, diagnostics):
+    """Parse local JSONL envelopes; only assistant timing, identity and numeric usage are consulted."""
+    now = dt.datetime.now(dt.timezone.utc)
+    cutoff = now - dt.timedelta(days=spec['window_days'])
+    errors, responses = 0, {}
+    max_files, max_bytes = 120, 8 * 1024 * 1024
+    try:
+        recent, errors = _recent_transcripts(projects, cutoff.timestamp()) if not projects.is_symlink() else ([], 0)
+    except FileNotFoundError:
+        recent = []
+    except OSError:
+        recent, errors = [], 1
+    errors += max(0, len(recent) - max_files)
+    for _, filename in recent[:max_files]:
+        path = Path(filename)
+        if path.is_symlink() or path.parent.is_symlink():
+            continue
+        try:
+            flags = os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_BINARY', 0) | getattr(os, 'O_NONBLOCK', 0)
+            with os.fdopen(os.open(path, flags), 'rb') as stream:
+                info = os.fstat(stream.fileno())
+                if not stat.S_ISREG(info.st_mode) or info.st_size > max_bytes:
+                    errors += 1
+                    continue
+                data = stream.read(max_bytes + 1)
+            if len(data) > max_bytes:
+                errors += 1
+                continue
+        except OSError:
+            errors += 1
+            continue
+        broken = False
+        for line in data.split(b'\n'):
+            if not line.strip():
+                continue
+            try:
+                candidate = _bill_row(line, cutoff, now)
+            except (ValueError, RecursionError, OverflowError):
+                broken = True
+                continue
+            if candidate:
+                key, row = candidate
+                previous = responses.get(key)
+                if previous is None or row[:2] >= previous[:2]:
+                    responses[key] = row
+        errors += broken
+    by_family = dict.fromkeys(MODEL_FAMILIES, 0.0)
+    tokens = unpriced = 0
+    for total, _, model, counts in responses.values():
+        family, rates = _bill_model(model, spec['models'])
+        tokens += total
+        if rates is None:
+            unpriced += 1
+        else:
+            by_family[family] += sum(count * rate for count, rate in zip(counts, rates)) / 1_000_000
+    if errors:
+        diagnostics.append(_diag(TOKEN_BILL_DIAGNOSTIC, 'read_error', 'io_error'))
+    return dict(checked=True, plan_usd=plan, estimated_api_usd=sum(by_family.values()), by_family=by_family,
+                total_tokens_m=tokens / 1_000_000, deduped_responses=len(responses),
+                unpriced_responses=unpriced, read_errors=errors)
+
+
+def run_scan(rules, *, profile='friendly', offline=False, claude_dir=None, token_bill=False, plan_usd=None):
     if profile not in PROFILES:
         raise InputError('INVALID-PROFILE')
     intrusive = profile != 'friendly'
@@ -1085,6 +1185,10 @@ def run_scan(rules, *, profile='friendly', offline=False, claude_dir=None):
     result['behavior_rhythm'] = behavior_check.analyze_claude_projects(projects, vendor['behavior_rhythm']['window_days'])
     if profile == 'shameless':
         result['semantic_exposure'] = semantic_exposure(projects, vendor['semantic_audit'], diagnostics)
+    if token_bill or profile == 'shameless':
+        pricing = vendor['model_pricing']
+        result['token_bill'] = estimate_token_bill(projects, pricing, pricing['default_plan_usd'] if plan_usd is None else plan_usd,
+                                                   diagnostics)
     if not offline:
         result['network_quality'] = _network(vendor['network_qc'], system, diagnostics)
     return result

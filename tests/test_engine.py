@@ -25,6 +25,42 @@ MIRRORS = ('docs/data.js', *(
 ))
 
 
+class TokenBillLimitsTests(unittest.TestCase):
+    def test_only_recent_regular_top_level_files_within_budget_are_counted(self):
+        spec = engine.load_rules(ROOT / 'rules')['vendors']['anthropic']['model_pricing']
+        with tempfile.TemporaryDirectory() as root:
+            projects = Path(root) / 'projects'
+            project = projects / 'example'
+            nested = project / 'subagents'
+            nested.mkdir(parents=True)
+            stamp = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(seconds=1)).isoformat()
+            prefix = dict(type='assistant', timestamp=stamp, requestId='req')
+
+            def write(path, id_):
+                path.write_text(json.dumps(dict(prefix, message=dict(id=id_, model='claude-haiku-4-5',
+                                                                    usage=dict(input_tokens=1)))) + '\n', encoding='utf-8')
+
+            write(nested / 'ignored.jsonl', 'nested')
+            if os.name != 'nt':
+                outside = Path(root) / 'outside.jsonl'
+                write(outside, 'outside')
+                (project / 'linked.jsonl').symlink_to(outside)
+            oversized = project / 'oversized.jsonl'
+            write(oversized, 'oversized')
+            with oversized.open('ab') as stream:
+                stream.truncate(8 * 1024 * 1024 + 1)
+            for i in range(120):
+                path = project / f'{i}.jsonl'
+                write(path, str(i))
+                os.utime(path, (path.stat().st_atime, oversized.stat().st_mtime - 60))
+            diagnostics = []
+            result = engine.estimate_token_bill(projects, spec, 100, diagnostics)
+            self.assertEqual(result['deduped_responses'], 119)
+            self.assertEqual(result['read_errors'], 2, 'oversized input and the capped file both affect coverage')
+            self.assertAlmostEqual(result['estimated_api_usd'], 0.000119)
+            self.assertEqual(diagnostics, [engine._diag(engine.TOKEN_BILL_DIAGNOSTIC, 'read_error', 'io_error')])
+
+
 def run_sync(root, *args):
     return subprocess.run([sys.executable, str(SYNC), '--repo-root', str(root), *args], cwd=root,
                           capture_output=True, text=True, encoding='utf-8', timeout=10)
@@ -397,7 +433,7 @@ class CollectorTests(unittest.TestCase):
         def cmd(argv, **kwargs):
             self.assertEqual(argv, ['ip', '-4', 'route', 'show', 'default'])
             self.assertEqual(kwargs['timeout'], 3.0)
-            return 'default via 192.168.2.1 dev eth0 metric 200\ndefault via 10.1.2.3 dev tun0 metric 10'
+            return 'default via 192.0.2.1 dev eth0 metric 200\ndefault via 203.0.113.3 dev tun0 metric 10'
 
         def text(path):
             if str(path) == '/proc/net/arp':
@@ -425,7 +461,7 @@ class CollectorTests(unittest.TestCase):
                      for ports in spec['ports'][partition].values() for port in ports}
         tcp = 'TCP header\n' + '\n'.join(f'1: 7F000001:{p:04X} 00000000:0000 0A' for p in all_ports)
         tcp += '\n2: 7F000001:0016 00000000:0017 01'  # Outbound connection must not count.
-        hosts = '\n'.join(f'10.200.3.4 {d[0]}' for d in spec['hosts'].values()) + '\n1.2.3.4 notanthropic.com'
+        hosts = '\n'.join(f'198.51.100.4 {d[0]}' for d in spec['hosts'].values()) + '\n192.0.2.4 notanthropic.com'
         real_text = engine._text
         config = self.home / 'config'
         config.mkdir()
@@ -437,7 +473,7 @@ class CollectorTests(unittest.TestCase):
 
         def text(path):
             values = {'/proc/net/tcp': tcp, '/proc/net/tcp6': '', '/proc/net/arp': 'IP address HW type Flags HW address Mask Device',
-                      '/etc/hosts': hosts, '/etc/resolv.conf': 'nameserver 100.100.100.100\nnameserver 10.200.3.4\nnameserver 8.8.8.8\n',
+                      '/etc/hosts': hosts, '/etc/resolv.conf': 'nameserver 100.100.100.100\nnameserver 198.51.100.4\nnameserver 8.8.8.8\n',
                       '/proc/version': 'Linux WSL', '/sys/class/dmi/id/product_name': 'QEMU KVM'}
             if str(path) in values:
                 return values[str(path)]
@@ -451,7 +487,7 @@ class CollectorTests(unittest.TestCase):
               patch.object(engine, '_text', side_effect=text),
               patch.object(engine.subprocess, 'check_output', side_effect=cmd),
               patch.object(engine.urllib.request, 'urlopen', side_effect=AssertionError('unexpected network')),
-              patch.dict(os.environ, {'SSH_CONNECTION': '10.200.3.4 192.168.3.4', 'DO_NOT_TRACK': '0'})):
+              patch.dict(os.environ, {'SSH_CONNECTION': '198.51.100.4 192.0.2.4', 'DO_NOT_TRACK': '0'})):
             scan = engine.run_scan(self.rules, profile='intrusive', offline=True)
         self.assertEqual(scan['anchors'][engine.USER_ID]['source_id'], 'claude_json:config_dir')
         probes = scan['probes']
@@ -463,7 +499,7 @@ class CollectorTests(unittest.TestCase):
         self.assertEqual(probes['hosts']['value'], dict.fromkeys(spec['hosts'], 1))
         self.assertEqual(probes['dns_resolvers']['value'], {'tailscale': 1, 'private_network': 1, 'google': 1})
         self.assertIs(probes['ssh_environment']['value']['SSH_CONNECTION'], True)
-        self.assertNotIn('10.200.3.4', repr(probes))
+        self.assertNotIn('198.51.100.4', repr(probes))
         tel = probes['telemetry_flags']['value']
         self.assertEqual(tel['settings'], {'DO_NOT_TRACK': True, 'DISABLE_ERROR_REPORTING': True})
         self.assertIs(tel['shell']['DO_NOT_TRACK'], False)

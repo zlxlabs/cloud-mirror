@@ -3,101 +3,126 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>CloudMirror（云镜）· AI 客户端风控图解与本机自查</title>
-<meta name="description" content="三档分级自查（隐私友好型 / 隐私侵入型 / 臭不要脸型），30 秒看懂 AI 客户端风控规则，离线读取本机体检单并导出脱敏晒图卡。零外部依赖，可双击离线打开。">
+<title>CloudMirror 云镜 · 185 个监控字段，到底哪一条会让你炸号？</title>
+<meta name="description" content="185 是菜单，136 是离线实验，26 是一次实机点单。用 30 秒玩懂 Claude 风控，再把真正的本机自查交给你的 Agent。">
+<link rel="canonical" href="https://cloudmirror.zlxlabs.com/">
+<meta property="og:title" content="CloudMirror 云镜 · 185 → 136 → 26">
+<meta property="og:description" content="能查 ≠ 真查 ≠ 因此封号。你在 Dario 的算力自助餐厅吃回本了吗？">
+<meta property="og:url" content="https://cloudmirror.zlxlabs.com/">
+<meta property="og:image" content="https://cloudmirror.zlxlabs.com/og-card.png">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="CloudMirror 云镜 · Dario 的算力自助餐厅">
+<meta name="twitter:description" content="30 秒拿结账小票，再让你的 Agent 做一次本机自查。">
+<meta name="twitter:image" content="https://cloudmirror.zlxlabs.com/og-card.png">
 <link rel="stylesheet" href="styles.css">
+<script defer data-site="s_ur9yhdil" data-scroll-depth data-outbound-links data-url-privacy="standard" referrerpolicy="no-referrer" src="https://a7s.ai/js/a7s-privacy.js"></script>
+<script defer src="data.js"></script>
+<script defer src="landing.js"></script>
 </head>
-<body>
+<body class="landing">
 <a class="skip-link" href="#main">跳到正文</a>
-
-<header class="topbar">
-  <div class="brand">
-    <strong class="brand-name">CloudMirror（云镜）</strong>
-    <span id="badge-rules" class="badge badge-version">规则库</span>
-    <span id="badge-tool" class="badge badge-version">工具</span>
-    <a class="btn star-link" href="https://github.com/zlxlabs/cloud-mirror" target="_blank" rel="noopener noreferrer">
-      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l3 6.5 7 .9-5.2 5 1.3 7.1-6.1-3.5-6.1 3.5 1.3-7.1L2 9.4l7-.9z"/></svg> GitHub Star
-    </a>
-  </div>
-  <nav class="tabs" aria-label="视图切换">
-    <a class="tab is-active" data-view="simulator" href="#simulator" aria-current="page">① 30 秒互动沙盘</a>
-    <a class="tab" data-view="framework" href="#framework">② 博弈与端云图解</a>
-    <a class="tab" data-view="report" href="#report">③ 三档自查与晒图卡</a>
+<header class="landing-nav wrap">
+  <a class="landing-brand" href="#main"><span aria-hidden="true">云</span> CloudMirror 云镜</a>
+  <nav aria-label="页面导航">
+    <a href="#quiz">30 秒测试</a><a href="#agent-copy">给 Agent 自查</a><a href="#articles">读原文</a>
+    <a href="https://github.com/zlxlabs/cloud-mirror">GitHub ★ Star</a>
   </nav>
 </header>
-
-<div id="digest-banner" class="banner" role="alert" hidden></div>
-
 <main id="main" class="wrap">
-
-  <!-- View 1: public default. All rule text is rendered from docs/data.js by app.js. -->
-  <section id="simulator" class="view is-active" aria-labelledby="sim-title">
-    <p class="kicker">视角 1 · 公网互动沙盘</p>
-    <h1 id="sim-title">勾一勾你的日常用法，看风控官眼里你踩了哪几条规则</h1>
-    <p class="lead">开关只点亮公开证据说明，不模拟厂商评分、关联或封禁。每张卡都标着证据等级，以及这条探针是「已移除」还是「现行」。</p>
-    <div class="sim-grid">
-      <div class="panel panel-dashed">
-        <h2>勾选你当前的真实环境</h2>
-        <div data-slot="toggles" class="toggles"></div>
-        <div data-slot="presets" class="presets"></div>
-      </div>
-      <div class="panel panel-dashed">
-        <h2>实时点亮的规则与人话解读</h2>
-        <div data-slot="rules" class="rules"></div>
-        <div class="actions">
-          <button id="sim-export" type="button" class="btn btn-primary">生成这张沙盘结论图（脱敏 PNG）</button>
-          <p class="muted small">导出图只包含开关勾选与规则标题，不含任何本机信息。</p>
-        </div>
-      </div>
+  <section class="scene hero" aria-labelledby="hero-title">
+    <div class="hero-copy">
+      <p class="scene-index">云镜调查 / 01</p>
+      <h1 id="hero-title">全网都在骂 Claude 塞了 185 个木马，到底哪一条会让你明天<span>炸号？</span></h1>
+      <p class="hero-lead">真相有点反高潮：公开证据里，没有一条能单独判你死刑——但你可能正听着野路子改 hosts，亲手把自己送上枪口。<strong>12 月桌面测试已于 2026-12-27 停采，终端版 Claude Code 也不在范围里。</strong></p>
+      <div class="hero-links"><a href="#quiz">30 秒测测你在 Dario 自助餐的段位 ↓</a><a href="https://github.com/zlxlabs/cloud-mirror">先看源码（GitHub）</a></div>
+    </div>
+    <div id="agent-copy" class="paper agent-paper">
+      <p class="ticket-eyebrow">本机自查 / AGENT TICKET</p>
+      <h2>先选档，把活交给 Agent</h2>
+      <fieldset class="choices profile-choices">
+        <legend class="sr-only">本机自查的隐私档位</legend>
+        <label><input type="radio" name="agent-profile" value="friendly" checked><span><b>① 隐私友好型</b><small>默认 · 礼貌敲门版</small></span></label>
+        <label><input type="radio" name="agent-profile" value="intrusive"><span><b>② 隐私侵入型</b><small>按头对照版</small></span></label>
+        <label><input type="radio" name="agent-profile" value="shameless"><span><b>③ 臭不要脸型</b><small>反向审讯版</small></span></label>
+      </fieldset>
+      <ul id="agent-boundaries" class="boundaries"></ul>
+      <label class="sr-only" for="agent-prompt">完整 Agent 指令</label>
+      <textarea id="agent-prompt" class="copy-text" readonly rows="6"></textarea>
+      <button id="copy-agent" class="btn ticket-button" type="button">一键复制，发给你的 Claude Code / Codex / Cursor</button>
+      <p id="agent-feedback" class="small copy-feedback" role="status"></p>
+      <p class="small muted phone-tip">手机上可先发给微信文件传输助手，回电脑丢给 Agent。</p>
     </div>
   </section>
-
-  <!-- View 2: explainer, fully data-driven. -->
-  <section id="framework" class="view" aria-label="博弈与端云图解">
-    <p class="kicker">视角 2 · 科普图解</p>
-    <div data-slot="version-note" class="muted small"></div>
-  </section>
-
-  <!-- View 3: local report + share card. -->
-  <section id="report" class="view" aria-labelledby="report-title">
-    <p class="kicker">视角 3 · 本机验身与晒图卡</p>
-    <h1 id="report-title">三档自查单与脱敏晒图卡</h1>
-    <p class="lead">在浏览器里离线读取 <code>--scan</code> / <code>--diff</code> 报告：先选隐私友好型 / 隐私侵入型 / 臭不要脸型，再分层核对锚点、会话节奏与脱敏语义暴露面，导出一张可以放心发群的脱敏卡。</p>
-    <div data-slot="report-notices" class="notices"></div>
-    <div class="report-toolbar">
-      <span data-slot="version-note" class="muted small"></span>
-      <button id="report-reset" type="button" class="btn" hidden>清空当前报告</button>
+  <section class="scene" aria-labelledby="receipts-title">
+    <p class="scene-index">02 / 三张收据</p>
+    <h2 id="receipts-title">从菜单到实机，只剩这几道</h2>
+    <div class="receipt-grid">
+      <article class="paper receipt"><span>01 / 代码里</span><strong>185</strong><p>全套体检菜单。男女全套都在，一台电脑跑不全。</p></article>
+      <article class="paper receipt"><span>02 / 离线实验</span><strong>136</strong><p>把探针拉满，离线实验吐出来的字段数。</p></article>
+      <article class="paper receipt"><span>03 / 一次实机抓包</span><strong>26</strong><p>那次请求里，服务器真正点名查的项目。</p></article>
     </div>
-    <div data-slot="report-body"></div>
-    <div class="actions report-star">
-      <span class="muted small">如果云镜对你有帮助，欢迎在 GitHub 点 Star。</span>
-      <a class="btn star-link" href="https://github.com/zlxlabs/cloud-mirror" target="_blank" rel="noopener noreferrer">
-        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l3 6.5 7 .9-5.2 5 1.3 7.1-6.1-3.5-6.1 3.5 1.3-7.1L2 9.4l7-.9z"/></svg> GitHub Star
-      </a>
-    </div>
+    <p class="callout"><strong>能查 ≠ 真查 ≠ 因此封号。</strong>官方认账的另一个乌龙：网页、桌面端曾把聊天标题误传给第三方反欺诈服务。终端版没卷进这次误传。</p>
   </section>
-
+  <section id="quiz" class="scene" aria-labelledby="quiz-title">
+    <span id="simulator" class="anchor-alias"></span>
+    <p class="scene-index">03 / 今晚谁请客？</p>
+    <h2 id="quiz-title">Dario 的算力自助餐厅</h2>
+    <p>30 秒，先买票，再过五道场景。最后领一张结账小票，不用交账号，也不用填设备信息。</p>
+    <div id="quiz-stage" class="quiz-stage paper"></div>
+    <noscript>互动与结账小票需打开 JavaScript；下方文章与证据仍可阅读。</noscript>
+  </section>
+  <section id="framework" class="scene" aria-labelledby="table-title">
+    <p class="scene-index">04 / 自助餐牌桌</p>
+    <h2 id="table-title">自己吃一顿，和在门口摆摊卖外卖，不是一回事</h2>
+    <p class="callout">店家既想让你多来几次，也怕有人批量买票转卖、顺手抄走后厨菜谱。原文引述平台半年数据：封禁约 <b>1,140 万</b>账号，<b>39.8 万</b>次申诉，约 <b>4.2 万</b>次通过。这些不是你个人的封号概率。</p>
+    <div class="door-grid">
+      <article class="paper"><h3>手机 App</h3><b>传感器密得像贴身保镖</b><p>历史版本在获授权时可能误传位置。用不上就别装；装了就看权限和版本。</p></article>
+      <article class="paper"><h3>电脑桌面版</h3><b>浏览器穿上了系统级外套</b><p>能碰到的本机信息更多。185 项的故事发生在旧版；别把历史菜单当今天的点单。</p></article>
+      <article class="paper"><h3>网页版</h3><b>有玻璃门，也有门卫</b><p>浏览器隔着一层，网页拿不到进程表或硬件序列号；站点仍能看见访问出口和浏览器特征，标题误传也确实发生过。</p></article>
+      <article class="paper"><h3>Claude Code 终端版</h3><b>房门前最安静，不等于屋里没权限</b><p>公开样本里第三方反欺诈脚本 0 次命中。若跳过权限确认，它能在本机做更多事；别把两个问题混成一个。</p></article>
+    </div>
+    <h3 class="question-title">六个生活问题，不是六条封号按钮</h3>
+    <ol class="life-grid">
+      <li><b>电脑现在跑着什么？</b> 公司的接入工具，也可能和研究样本里某类程序长得像。</li>
+      <li><b>你动过域名的去向吗？</b> 开发者给自己的测试站改过指路牌，不等于在挡厂商。</li>
+      <li><b>换个号还能认出这台电脑吗？</b> 家里人共用一台电脑，自然会留下同一台机器的痕迹。</li>
+      <li><b>是自己买的电脑，还是机房开的？</b> 租云机开发很正常；一个云商特征不能证明倒卖。</li>
+      <li><b>界面改成英文，机器最初什么样？</b> 出差、留学或二手电脑都可能让语言、时区与地区不一致。</li>
+      <li><b>用了多久，是真人在用还是脚本在跑？</b> 夜猫子和夜间构建都有正常理由；时间分布不等于身份。</li>
+    </ol>
+    <aside id="report" class="paper offline-route">
+      <h3>想看真的本机账单？不要上传报告。</h3>
+      <p>把上面的指令交给你的 Agent，或在克隆后的仓库运行：</p>
+      <pre class="cli"><code>python3 scripts/client_check.py --scan --offline --token-bill --report-html cloudmirror-local.html</code></pre>
+      <p>双击生成的 HTML 看本机报告；只想看界面，可双击仓库里的 <code>docs/report.html</code>。</p>
+    </aside>
+  </section>
+  <section id="articles" class="scene" aria-labelledby="articles-title">
+    <p class="scene-index">05 / 读原文</p>
+    <h2 id="articles-title">小票背面，都是来龙去脉</h2>
+    <div class="door-grid article-grid">
+      <a class="paper" href="https://zj1123581321.com/"><strong>作者博客 ↗</strong><span>系列目录与后续更新</span></a>
+      <a class="paper" href="https://zj1123581321.com/posts/260328-claude-code-risk-model-philosophy/"><strong>01 · 风控模型的底层逻辑 ↗</strong><span>看懂平台在区分什么</span></a>
+      <a class="paper" href="https://zj1123581321.com/posts/260331-claude-code-telemetry-dont-disable/"><strong>02 · 别急着关遥测 ↗</strong><span>哪些说法靠证据，哪些靠脑补</span></a>
+      <a class="paper" href="https://zj1123581321.com/posts/261008-claude-code-high-cost-maintenance/"><strong>03 · 高成本订阅怎么维护 ↗</strong><span>把工具和备份安排好，再谈回本</span></a>
+    </div>
+    <p><a href="https://github.com/zlxlabs/cloud-mirror">给开源项目点个 GitHub Star ↗</a></p>
+    <details class="technical">
+      <summary>展开看技术依据（给较真的你）</summary>
+      <p>185：旧版桌面 Umber Finch WASM 跨平台字段；136：离线实验 153 次查询后的输出字段；26：单次实机请求点名项。不把重复的 Windows 包装层字段加进总数。</p>
+      <p>A＝官方公开材料；B＝可核实代码或逆向；C＝有限实验、估算或抓包；D＝推断。样本不等于覆盖所有版本。</p>
+      <ul id="technical-rules"></ul>
+      <p id="technical-version"></p>
+      <a href="https://symbolic.software/blog/2026-12-29-umber-finch/">读逆向原报告 ↗</a>
+    </details>
+  </section>
 </main>
-
-<footer class="footer wrap">
-  <p data-slot="version-note" class="muted small"></p>
-  <p class="muted small">本页零外部依赖，可离线打开；所有规则文本来自同一份规则库数据。</p>
-</footer>
-
-<div id="toast" class="toast" role="status" aria-live="polite"></div>
-
-<div id="wechat-overlay" class="overlay" role="dialog" aria-modal="true" aria-label="晒图卡预览">
-  <div class="overlay-box">
-    <p><strong>微信里长按图片 → 保存到手机 → 转发</strong></p>
-    <p class="muted small">图片已在本地生成，关闭本层不会上传任何内容。</p>
-    <img id="wechat-image" alt="CloudMirror 脱敏晒图卡预览">
-    <button id="wechat-close" type="button" class="btn">关闭</button>
-  </div>
-</div>
-
-<!-- Report mount point used by scripts/cloudmirror/output.py. -->
-<script id="cloudmirror-report-data" type="application/json"></script>
-<script src="data.js"></script>
-<script src="app.js"></script>
+<footer class="wrap landing-footer">本公开页含无 Cookie 匿名访问统计（A7s）；通过脚本生成的本机离线报告零统计、零外网请求。</footer>
+<dialog id="receipt-dialog" aria-label="结账小票预览">
+  <form method="dialog"><button class="btn">关闭</button></form>
+  <p>微信里长按图片 → 保存到手机</p>
+  <img id="receipt-image" alt="Dario 自助餐结账小票">
+</dialog>
 </body>
 </html>

@@ -4,10 +4,11 @@
 
 ## 未发布
 
-- 三档分级自查：`--scan` 新增 `--profile {friendly,intrusive,shameless}`（默认 `friendly` 隐私友好型：只看时区语言、遥测开关、出口网络体检与会话文件 mtime 节奏）；`intrusive` 隐私侵入型加完整端侧探针并支持 `--snapshot` / `--diff`；`shameless` 臭不要脸型再加纯本地脱敏语义暴露面（6 个白名单类别计数、中文占比档位与浓度提示，`--claude-dir` 可指定 projects 目录）。前两档绝不打开 `.jsonl` 正文，第三档绝不输出原文、匹配词、文件名或项目名；读取失败计入 `read_errors` 并以 `SEMANTIC-AUDIT-DEGRADED` 提示。
+- 三档分级自查：`--scan` 新增 `--profile {friendly,intrusive,shameless}`（默认 `friendly` 隐私友好型：只看时区语言、遥测开关、出口网络体检与会话文件 mtime 节奏）；`intrusive` 隐私侵入型加完整端侧探针并支持 `--snapshot` / `--diff`；`shameless` 臭不要脸型再加纯本地脱敏语义暴露面（6 个白名单类别计数、中文占比档位与浓度提示，`--claude-dir` 可指定 projects 目录）。前两档默认不开 `.jsonl`，第三档绝不输出原文、匹配词、文件名或项目名；读取失败计入 `read_errors` 并以 `SEMANTIC-AUDIT-DEGRADED` 提示。
 - 默认联网收口：`--scan` 未传 `--offline` 时执行 5 项匿名无鉴权出口网络体检，`--offline` 显式 0 联网并与 `--network` 互斥（`--network` 保留兼容）；`--snapshot` / `--diff` 始终 0 联网。
 - 强制双栈与代理旁路对比改打中立公共边缘 `cloudflare.com`，Claude 四域名只走常规通道且零 Cookie / 零 Token / 零设备标识。
-- 报告契约 `cloud-mirror.scan.v3` 新增 `profile`、`behavior_rhythm` 与第三档专属 `semantic_exposure`；网页与 PNG / Markdown 分享卡同步渲染档位徽章、会话节奏卡与脱敏语义卡，并在浏览器内二次白名单脱敏。
+- 独立公网故事页与零联网离线报告模板；公网接入 A7s 与自定义域名，提供 Agent 指令和 Dario 自助餐小票。离线页默认导出发群安全版通行证，复制失败保留手动选择文本。
+- 新增本地 `--token-bill` 与 `--plan-usd`：仅用助理用量元数据估算 API 等值、支持按订阅月费重算；第三档自动启用。
 - `README.md` 顶部新增「一行现成命令贴给你的 Agent」与三档对照表；`SKILL.md` 改写为「先选三档 → 按档执行 → 按 A/B/C/D 证据等级解读 → 礼貌邀请点 Star」流程，并补齐第三档 Agent 本地语义反推剧本与硬性禁止项。
 
 - 显式 `--network` 探测四个 Claude 核心域名（`claude.ai`、`api.anthropic.com`、`platform.claude.com`、`console.anthropic.com`）的 `/` 和 `/cdn-cgi/trace`，核对地区/时区、IPv4/IPv6、代理与直连分流，并从 `https://ipinfo.io/json`（备源 `https://ipwho.is/`）取得公开 ASN/机房特征。双栈及直连探测绕过终端代理；该版本默认扫描不联网（现已改为默认联网，见「未发布」）。

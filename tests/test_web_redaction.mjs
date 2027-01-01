@@ -12,6 +12,7 @@ import path from 'node:path';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const require = createRequire(import.meta.url);
+const { agentPrompt, receiptModel, scenes } = require(path.join(ROOT, 'docs/landing.js'));
 const rules = require(path.join(ROOT, 'docs/data.js'));
 const {
   evaluateSimulator, validateReportInput, sanitizeReportForShare, buildShareCardModel, renderShareMarkdown, MAX_REPORT_BYTES,
@@ -58,19 +59,32 @@ function withCanaries(base) {
   return report;
 }
 
-test('docs/index.html stays a classic, offline page', () => {
-  const html = read('docs/index.html');
+test('public and offline templates have separate active assets', () => {
+  const landing = read('docs/index.html');
+  const analytics = '<script defer data-site="s_ur9yhdil" data-scroll-depth data-outbound-links data-url-privacy="standard" referrerpolicy="no-referrer" src="https://a7s.ai/js/a7s-privacy.js"></script>';
+  assert.equal(landing.split('https://a7s.ai/js/a7s-privacy.js').length - 1, 1);
+  assert.ok(landing.match(/<head>[\s\S]*?<\/head>/)[0].includes(analytics));
+  assert.doesNotMatch(landing, /integrity=|src="app.js"|type="file"|cloudmirror-report-data/);
+  assert.match(landing, /<link rel="canonical" href="https:\/\/cloudmirror\.zlxlabs\.com\/">/);
+  assert.match(landing, /property="og:image" content="https:\/\/cloudmirror\.zlxlabs\.com\/og-card\.png"/);
+  assert.match(landing, /name="twitter:card" content="summary_large_image"/);
+  assert.equal(read('docs/CNAME'), 'cloudmirror.zlxlabs.com\n');
+  const og = readFileSync(path.join(ROOT, 'docs/og-card.png'));
+  assert.equal(og.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
+  assert.deepEqual([og.readUInt32BE(16), og.readUInt32BE(20)], [1200, 630]);
+  assert.ok(og.length < 60_000);
+  for (const article of ['', 'posts/260328-claude-code-risk-model-philosophy/', 'posts/260331-claude-code-telemetry-dont-disable/', 'posts/261008-claude-code-high-cost-maintenance/']) {
+    assert.ok(landing.includes(`href="https://zj1123581321.com/${article}"`), article);
+  }
+  const html = read('docs/report.html');
   const css = read('docs/styles.css');
   const js = read('docs/app.js');
-  assert.equal(html.includes('type="module"'), false);
-  const starLinks = [...html.matchAll(/<a class="btn star-link" href="https:\/\/github\.com\/zlxlabs\/cloud-mirror" target="_blank" rel="noopener noreferrer">\s*<svg[^>]*>/g)];
-  assert.equal(starLinks.length, 2, 'only the header and report Star anchors may point offsite');
-  assert.deepEqual([...html.matchAll(/https?:\/\//g)].map((match) => match.index),
-    starLinks.map((match) => match.index + match[0].indexOf('https://')));
+  assert.doesNotMatch(html, /type="module"|og:|id="simulator"|landing\.js/);
+  for (const asset of [html, read('docs/data.js'), js]) assert.doesNotMatch(asset, /https?:\/\/|a7s\.ai/);
   assert.equal(/https?:\/\//.test(css), false, 'styles.css must not reference external URLs');
   assert.equal(/@import|url\(/.test(css), false, 'styles.css must not load remote assets');
-  assert.equal(/<link[^>]+rel="stylesheet"[^>]*https?:/.test(html), false);
   assert.equal(/\bfetch\(|XMLHttpRequest|https?:\/\//.test(js), false, 'app.js must not issue network requests');
+  assert.doesNotMatch(js + read('docs/landing.js'), /\binnerHTML\b/);
   assert.equal(/^\s*(import|export)\s/m.test(js), false, 'app.js must not be an ES module');
   assert.ok(html.indexOf('<script src="data.js"></script>') < html.indexOf('<script src="app.js"></script>'), 'data.js loads first');
   assert.match(html, /<script id="cloudmirror-report-data" type="application\/json"><\/script>/);
@@ -79,9 +93,62 @@ test('docs/index.html stays a classic, offline page', () => {
 });
 
 test('front-end assets stay within the size budget', () => {
-  const total = ['docs/index.html', 'docs/styles.css', 'docs/app.js', 'docs/data.js']
+  const offline = ['docs/report.html', 'docs/styles.css', 'docs/app.js', 'docs/data.js']
     .reduce((sum, rel) => sum + readFileSync(path.join(ROOT, rel)).length, 0);
-  assert.ok(total < 135_000, `assets total ${total} bytes`);
+  const publicOnly = ['docs/index.html', 'docs/landing.js', 'docs/CNAME'].reduce((sum, rel) => sum + Buffer.byteLength(read(rel)), 0);
+  assert.ok(offline < 135_000, `offline assets total ${offline} bytes`);
+  assert.ok(offline + publicOnly < 180_000, `public + offline assets total ${offline + publicOnly} bytes`);
+});
+
+test('public scenarios are independent of the environment and prices feed every quadrant', () => {
+  const { model_pricing: { plans }, buffet_quadrants: quadrants } = rules.vendors.anthropic;
+  assert.equal(scenes.length, 5);
+  assert.ok(scenes.every((scene) => scene.fact && scene.evidence && scene.choices.length === 3 && scene.quips.length === 3));
+  for (const id of ['friendly', 'intrusive', 'shameless']) {
+    const text = agentPrompt(id);
+    assert.match(text, new RegExp(`--scan --offline --no-star-prompt --profile ${id} --report-html cloudmirror-local.html`));
+    assert.match(text, /不要上传/);
+  }
+  assert.match(agentPrompt('shameless'), /不要自行打开聊天记录/);
+  for (const [name, usd] of Object.entries(plans)) {
+    for (const [meal, action, key, title] of [
+      [0, 1, 'check_under', 'Dario 天使投资人'], [1, 1, 'check_over', '剑下干饭人'],
+      [0, 0, 'steady_under', 'Dario 最爱 VIP'], [2, 0, 'steady_over', '把 Dario 吃破产宗师'],
+    ]) {
+      const receipt = receiptModel(plans, quadrants, name, [meal, 0, 0, action, 0]);
+      assert.equal(receipt.key, key);
+      assert.equal(receipt.title, title);
+      assert.equal(receipt.ticket, `${name} $${usd}/月`);
+      assert.ok(receipt.subtitle.includes(`$${usd}`));
+      assert.ok(receipt.shares.every((share) => share.includes(receipt.ticket) && share.includes(title) && share.includes(receipt.quote)));
+    }
+  }
+});
+
+test('default report card exposes only a coarse pass, and incomplete measurements stay unknown', () => {
+  const raw = withCanaries(examples.scan);
+  raw.token_bill = { ...raw.token_bill, roi_multiple: 999, model: CANARIES[2], by_family: { opus: 130, [CANARIES[1]]: 66 } };
+  const clean = sanitizeReportForShare(raw, 'scan', rules);
+  assert.equal(clean.tokenBill.plan, 200);
+  assert.deepEqual(clean.tokenBill.family, { opus: 130, sonnet: 0, haiku: 0, fable: 0, mythos: 0, other: 0 });
+  assertNoCanary(JSON.stringify(clean), 'usage projection');
+  const markdown = (report) => renderShareMarkdown(buildShareCardModel({ type: 'report', kind: 'scan', report }, rules));
+  assert.match(markdown(raw), /后厨验身通行证/);
+  assert.match(markdown(raw), /月费 \$200 · 估算回本 0\.9×/);
+  assert.match(markdown(raw), /Dario 天使投资人/);
+  assert.doesNotMatch(markdown(raw), /clash|SJC|claude\.ai|\bUS\b|2027-01-01|语义暴露|活跃/);
+  assertNoCanary(markdown(raw), 'default pass');
+  raw.observations = [];
+  for (const [state, expected] of [['ok', 'clear'], ['read_error', 'failed'], ['unsupported', 'failed'], ['ignored', 'uncollected']]) {
+    raw.collector_diagnostics = [{ collector_id: 'process_patterns', state }];
+    assert.equal(sanitizeReportForShare(raw, 'scan', rules).processState, expected);
+  }
+  assert.match(markdown({ ...raw, network_quality: null }), /资料不足，不盖章/);
+  raw.token_bill.unpriced_responses = 4;
+  assert.match(markdown(raw), /资料不足，不盖章/);
+  for (const value of [0, -1, '100', Infinity]) {
+    assert.equal(sanitizeReportForShare({ ...raw, token_bill: { ...raw.token_bill, plan_usd: value } }, 'scan', rules).tokenBill, null);
+  }
 });
 
 test('network share rebuilds the checked scan projection from generated rule data', () => {
@@ -108,7 +175,7 @@ test('network share rebuilds the checked scan projection from generated rule dat
   assert.equal(clean.ipv6_country, null);
   assert.equal(clean.network_type_hint, 'unknown');
   assertNoCanary(JSON.stringify(clean), 'network projection');
-  const share = buildShareCardModel({ type: 'report', ...parsed }, rules);
+  const share = buildShareCardModel({ type: 'report', ...parsed, detailed: true }, rules);
   const markdown = renderShareMarkdown(share);
   for (const marker of ['网络出口体检', 'claude.ai', 'SJC', '跨国分裂', '时区', 'IPv6', '代理与直连', '网络类型', 'ipqc.cc/claude', 'WebRTC']) {
     assert.ok(markdown.includes(marker), marker);
@@ -186,9 +253,9 @@ test('unredacted or digest-bearing raw JSON is whitelisted before it reaches the
     assert.deepEqual(Object.keys(clean.anchors[0]).sort(), ['id', 'label', 'status', 'substatus', 'tier']);
     assert.equal(clean.unknownAnchors, 0);
 
-    const model = buildShareCardModel({ type: 'report', kind, report: raw }, rules);
+    const model = buildShareCardModel({ type: 'report', kind, report: raw, detailed: true }, rules);
     assertNoCanary(JSON.stringify(model), 'card model');
-    assert.equal(model.warning, '含本地截断哈希，禁止直接对外转发');
+    assert.equal(model.warning, '含环境信息，请勿发群 · 含本地截断哈希，禁止直接对外转发');
     const md = renderShareMarkdown(model);
     assertNoCanary(md, 'markdown card');
     assert.match(md, /含本地截断哈希，禁止直接对外转发/);
@@ -200,7 +267,7 @@ test('unredacted or digest-bearing raw JSON is whitelisted before it reaches the
   assert.equal(clean.hits[1].category, null, 'unknown category is dropped');
   assert.equal(clean.toolVersion, '1.0.0');
   assert.equal(clean.date, '2027-01-01');
-  const model = renderShareMarkdown(buildShareCardModel({ type: 'report', kind: 'scan', report: withCanaries(examples.scan) }, rules));
+  const model = renderShareMarkdown(buildShareCardModel({ type: 'report', kind: 'scan', report: withCanaries(examples.scan), detailed: true }, rules));
   assert.match(model, /R1 本机程序与监听端口（clash） ×2/);
   assert.match(model, /R2 本机解析覆盖与信任环境 ×3/);
   assert.match(model, /读取失败 1 项/);
@@ -239,7 +306,7 @@ test('three profiles, session rhythm and semantic exposure are whitelisted in pa
     const clean = sanitizeReportForShare(raw, 'scan', rules);
     assert.equal(clean.profile, profile);
     assert.equal(clean.profileLabel, label);
-    assert.equal(clean.uncollected, profile === 'friendly');
+    assert.equal(clean.processState, 'seen', 'the imported report contains this R1 sample observation');
     assert.equal(clean.behaviorRhythm.found, true);
     assert.equal(clean.behaviorRhythm.recentFiles, 4);
     assert.equal(clean.behaviorRhythm.nightShare, 0.5);
@@ -255,7 +322,7 @@ test('three profiles, session rhythm and semantic exposure are whitelisted in pa
       assert.deepEqual(clean.semanticExposure.hits.map((hit) => hit.count), [0, 0, 3, 2, 0, 0]);
       assert.equal(clean.semanticExposure.readErrors, 1);
     }
-    const model = buildShareCardModel({ type: 'report', ...parsed }, rules);
+    const model = buildShareCardModel({ type: 'report', ...parsed, detailed: true }, rules);
     const markdown = renderShareMarkdown(model);
     for (const text of [JSON.stringify(clean), JSON.stringify(model), markdown]) {
       for (const needle of [...CANARIES, ...SEMANTIC_CANARIES]) assert.equal(text.includes(needle), false, `${profile} leaks ${needle}`);
@@ -278,7 +345,7 @@ test('three profiles, session rhythm and semantic exposure are whitelisted in pa
   assert.equal(cleanLegacy.profile, null);
   assert.equal(cleanLegacy.behaviorRhythm, null);
   assert.equal(cleanLegacy.semanticExposure, null);
-  assert.equal(cleanLegacy.uncollected, false);
+  assert.notEqual(cleanLegacy.processState, 'clear', 'missing state does not imply a negative result');
   const legacyMarkdown = renderShareMarkdown(buildShareCardModel({ type: 'report', kind: 'scan', report: JSON.parse(JSON.stringify(legacy)) }, rules));
   assert.doesNotMatch(legacyMarkdown, /本地会话时间节奏|脱敏语义暴露面|档位 /);
 });
@@ -289,7 +356,7 @@ test('each digest marker independently warns without adding digests to exports',
   ]) {
     const raw = { ...examples.scan, ...marker, local_digests: { hostname: { digest: CANARIES[4] } } };
     assert.equal(validateReportInput(JSON.stringify(raw)).hasDigests, true);
-    const card = buildShareCardModel({ type: 'report', kind: 'scan', report: raw }, rules);
+    const card = buildShareCardModel({ type: 'report', kind: 'scan', report: raw, detailed: true }, rules);
     assert.match(card.warning, /禁止直接对外转发/);
     assertNoCanary(JSON.stringify(card), 'digest-bearing card');
   }
@@ -333,6 +400,7 @@ test('real CLI scan, snapshot and diff publish the expected browser payloads', {
     const embedded = html.match(/<script id="cloudmirror-report-data" type="application\/json">([^<]+)<\/script>/);
     assert.ok(embedded, 'report must reach the real page mount point');
     assert.deepEqual(JSON.parse(embedded[1]), JSON.parse(stdout));
+    assert.doesNotMatch(html, /https?:\/\/|a7s\.ai/);
     const card = buildShareCardModel({ type: 'report', kind, report: result.report }, rules);
     for (const text of [stdout, html, JSON.stringify(card), renderShareMarkdown(card)]) {
       assertNoCanary(text, kind);
@@ -344,7 +412,7 @@ test('real CLI scan, snapshot and diff publish the expected browser payloads', {
   assert.equal(local.report.redaction_mode, 'local_digests');
   assert.equal(local.report.local_digests.claude_json_user_id.before_digest, digest);
   assert.equal(local.hasDigests, true);
-  const model = buildShareCardModel({ type: 'report', kind: 'diff', report: local.report }, rules);
+  const model = buildShareCardModel({ type: 'report', kind: 'diff', report: local.report, detailed: true }, rules);
   assert.match(model.warning, /禁止直接对外转发/);
   assert.ok(!JSON.stringify(model).includes(digest));
 });
@@ -358,7 +426,7 @@ test('untrusted values in whitelisted slots are rejected or neutralised', () => 
   raw.unobservable_server_boundary = { state: 'not_observable', blindspot_ids: ['/home/canaryuser', 'mobile_state'] };
   raw.anchor_observations.push({ anchor_id: '/home/canaryuser', state: 'present' });
   const clean = sanitizeReportForShare(raw, 'scan', rules);
-  const model = buildShareCardModel({ type: 'report', kind: 'scan', report: raw }, rules);
+  const model = buildShareCardModel({ type: 'report', kind: 'scan', report: raw, detailed: true }, rules);
   assertNoCanary(JSON.stringify(clean), 'sanitized report');
   assertNoCanary(JSON.stringify(model), 'card model');
   assert.equal(clean.toolVersion, null);

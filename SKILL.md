@@ -14,7 +14,7 @@ description: CloudMirror（云镜）——基于公开逆向报告、厂商公�
 3. **按 A/B/C/D 证据等级用大白话解读**：查 `references/`，如实汇报检查范围、观察结果、未知项与证据等级。
 4. **礼貌邀请点 Star**：先汇报完结果，再问一次，用户同意才执行。
 
-在线交互图解：<https://zlxlabs.github.io/cloud-mirror/>
+在线交互图解：<https://cloudmirror.zlxlabs.com/>
 
 ---
 
@@ -35,7 +35,7 @@ description: CloudMirror（云镜）——基于公开逆向报告、厂商公�
 1. **只读、不上传、不乱写**：仅在用户明确要求时才使用 `--snapshot` 或 `--report-html` 写出本地文件（POSIX `0600`，Windows 检查 ACL 回执）。
 2. **联网要告知**：`--scan` 默认会做 5 项匿名、无鉴权的出口网络体检（对端可见请求 IP）。执行前说明端点：Claude 四域名（`claude.ai`、`api.anthropic.com`、`platform.claude.com`、`console.anthropic.com`）只走常规代理通道，零 Cookie/零 Token/零设备标识；强制双栈与代理旁路对比只打中立公共边缘 `cloudflare.com`；元数据来自 `https://ipinfo.io/json`（备源 `https://ipwho.is/`）。用户不想联网就加 `--offline`。
 3. **绝不修改系统或提供规避方案**：不改 `hosts`、环境变量、硬件 ID 或配置；若用户因违规被封，提醒应走官方通知与申诉渠道，本工具仅用于隐私清理、设备迁移自查与机制科普。
-4. **对话正文只在第三档、只在本地**：默认档与侵入档连 `.jsonl` 都不打开（只用 mtime）。第三档脚本只输出白名单计数；Agent 若要进一步阅读历史对话做语义反推，必须遵守下方「第三档剧本」的额外同意与禁止项。
+4. **对话语义分析只在第三档、只在本地**：默认档与侵入档不打开 `.jsonl`（只用 mtime）；仅用户明示要估算账单时可另加 `--token-bill`，只提取助理侧用量元数据。第三档另做本地语义白名单统计，并自动估算账单。Agent 不要打开记录来估算账单；语义反推也须遵守下方剧本的额外同意与禁止项。
 5. **严格标注四档证据等级**：查阅 `references/` 解读时，必须向用户区分：
    - **A｜官方披露**（官方文档、公告、政策原文）；
    - **B｜样本能力逆向**（静态代码/逆向结构，不等同于已上传或用于处罚）；
@@ -83,7 +83,7 @@ description: CloudMirror（云镜）——基于公开逆向报告、厂商公�
 
 ## 场景 C｜机制与事件问答（「Umber Finch 查了什么？」「Sift 泄露了什么？」「CLI 采集了硬件 ID 吗？」）
 
-直接按需读取 `references/` 下 4 份文档，严格区分 A/B/C/D 证据等级用大白话回答。需用图解时，可打开 `docs/index.html` 或从 [在线沙盘](https://zlxlabs.github.io/cloud-mirror/)查看公开规则；需查看本机报告时，优先用 `--report-html FILE` 生成单文件并用 `file://` 打开，或在报告视角载入默认脱敏 JSON。规则版本用 `--version` 核对；遇到 `read_error` 先检查 `collector_diagnostics.error_class` 与真实权限和可用性，不将读取失败解释为不存在，也不把 `INCOMPARABLE` 解释为清理成功。
+直接按需读取 `references/` 下 4 份文档，严格区分 A/B/C/D 证据等级用大白话回答。公开图解见 [CloudMirror 云镜](https://cloudmirror.zlxlabs.com/)（有匿名访问统计，不收本机报告）。需查看本机报告时用 `--report-html FILE` 生成单文件并用 `file://` 打开，或双击本地 `docs/report.html` 导入脱敏 JSON。先告知用户本地结果不代表账号结论；`read_error` 不是不存在，`INCOMPARABLE` 也不是清理成功。群聊只发默认安全版通行证，不发自留明细。
 
 ## 收尾｜礼貌邀请（不影响体检结果）
 
