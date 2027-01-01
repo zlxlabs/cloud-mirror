@@ -194,7 +194,7 @@ class SyncProcessTests(unittest.TestCase):
             path = self.root / name
             path.write_bytes(path.read_bytes().replace(b'\n', b'\r\n'))
         self.run_ok('--check')
-        target = self.root / MIRRORS[1]
+        target = self.root / MIRRORS[0]
         target.write_bytes(target.read_bytes() + b'X')
         self.run_red(message='RULES-STALE-OUTPUT')
 
