@@ -15,6 +15,27 @@
 - 浏览器 WebRTC / STUN 出口泄露（需浏览器主动测试与 STUN 服务）
 <!-- cloudmirror:sync:network:end -->
 
+## 三档分级自查：先选档，再采集
+
+<!-- cloudmirror:sync:profiles:start -->
+| 档位 | 命令 | 看什么 | 隐私边界 |
+| --- | --- | --- | --- |
+| **隐私友好型**（默认） | `python3 scripts/client_check.py --scan` | 时区语言、遥测开关、出口网络体检（`--offline` 关闭）、会话文件修改时间节奏 | 默认档：只看时区语言与官方遥测开关、出口网络体检（`--offline` 可关）与本地会话文件的修改时间节奏。不采集进程、端口、`hosts`、网卡/网关 MAC、硬件机器码，也绝不打开对话正文。 |
+| **隐私侵入型** | `python3 scripts/client_check.py --scan --profile intrusive` | 进程、端口、`hosts`、MAC、硬件机器码、电池、客户端残留 | 包含隐私友好型全部内容，再加上完整的端侧探针：进程、监听端口、`hosts`、网卡与路由器网关 MAC、硬件机器码、电池与客户端配置残留。支持 `--snapshot` / `--diff` 前后比对，仍然绝不打开对话正文。 |
+| **臭不要脸型** | `python3 scripts/client_check.py --scan --profile shameless` | 进程、端口、`hosts`、MAC、硬件机器码、电池、客户端残留、本地对话的脱敏语义统计 | 只有显式选择本档才会读取本地 `projects/` 下最近 30 天的 `.jsonl` 用户消息，并且只输出封闭白名单维度的计数与浓度提示：绝不输出原句、匹配词原文、文件名或项目目录名。 |
+
+**【D】** 纯本地、有界的脱敏统计：仅在臭不要脸型下抽样用户消息，按封闭类别计数。关键词命中只说明话题出现过，不证明身份、所在地或违规，也不是服务端判定；本地脚本不上传、不保存任何对话内容。
+
+| 白名单类别 | 统计什么 | 证据等级 |
+| --- | --- | --- |
+| `cn_region_city_refs` | 国内地名/地区提及 | **【D】** |
+| `cn_currency_payment_refs` | 人民币/本土支付与财务 | **【D】** |
+| `cn_dev_cloud_ecosystem` | 本土云/开发生态 | **【D】** |
+| `cn_remote_proxy_terms` | 代理/节点/翻墙相关 | **【D】** |
+| `cn_work_culture_refs` | 本土职场/工作文化 | **【D】** |
+| `cjk_code_comments` | 代码里的中文注释 | **【D】** |
+<!-- cloudmirror:sync:profiles:end -->
+
 本地观察不换算成「IP 纯净度」总分。可按需到 `ipqc.cc/claude` 交叉核验；在线测站同样会看到访问出口。
 
 ## 一、概念划界：两处执行、三类信号（不把不同维度混为一谈）

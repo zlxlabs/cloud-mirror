@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>CloudMirror（云镜）· AI 客户端风控图解与本机自查</title>
-<meta name="description" content="30 秒看懂 AI 客户端风控规则，离线读取本机体检单并导出脱敏晒图卡。零外部依赖，可双击离线打开。">
+<meta name="description" content="三档分级自查（隐私友好型 / 隐私侵入型 / 臭不要脸型），30 秒看懂 AI 客户端风控规则，离线读取本机体检单并导出脱敏晒图卡。零外部依赖，可双击离线打开。">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -22,7 +22,7 @@
   <nav class="tabs" aria-label="视图切换">
     <a class="tab is-active" data-view="simulator" href="#simulator" aria-current="page">① 30 秒互动沙盘</a>
     <a class="tab" data-view="framework" href="#framework">② 博弈与端云图解</a>
-    <a class="tab" data-view="report" href="#report">③ 本机验身与晒图卡</a>
+    <a class="tab" data-view="report" href="#report">③ 三档自查与晒图卡</a>
   </nav>
 </header>
 
@@ -61,8 +61,8 @@
   <!-- View 3: local report + share card. -->
   <section id="report" class="view" aria-labelledby="report-title">
     <p class="kicker">视角 3 · 本机验身与晒图卡</p>
-    <h1 id="report-title">本机验身单与脱敏晒图卡</h1>
-    <p class="lead">在浏览器里离线读取 <code>--scan</code> / <code>--diff</code> 报告，分层核对锚点，再导出一张可以放心发群的脱敏卡。</p>
+    <h1 id="report-title">三档自查单与脱敏晒图卡</h1>
+    <p class="lead">在浏览器里离线读取 <code>--scan</code> / <code>--diff</code> 报告：先选隐私友好型 / 隐私侵入型 / 臭不要脸型，再分层核对锚点、会话节奏与脱敏语义暴露面，导出一张可以放心发群的脱敏卡。</p>
     <div data-slot="report-notices" class="notices"></div>
     <div class="report-toolbar">
       <span data-slot="version-note" class="muted small"></span>

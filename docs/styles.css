@@ -75,6 +75,14 @@ li { margin: 0 0 6px; }
 }
 .badge-version { background: #fff; }
 .badge-date { background: #fff; }
+.badge-profile.profile-friendly { color: var(--green); background: var(--green-bg); border-color: var(--green-bd); }
+.badge-profile.profile-intrusive { color: var(--amber); background: var(--amber-bg); border-color: var(--amber-bd); }
+.badge-profile.profile-shameless { color: var(--red); background: var(--red-bg); border-color: var(--red-bd); }
+.anchor.is-uncollected { opacity: 0.7; }
+.rhythm .bars { display: flex; align-items: flex-end; gap: 3px; height: 56px; margin: 10px 0 8px; border-bottom: 1px solid var(--line); }
+.rhythm .bar { flex: 1 1 0; min-height: 2px; background: var(--blue); }
+.rhythm .bar.is-empty { background: var(--gray-bd); }
+.rhythm .bar.is-night { background: var(--amber); }
 .badges { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 8px; }
 .badge-ev.ev-A { color: var(--green); background: var(--green-bg); border-color: var(--green-bd); }
 .badge-ev.ev-B { color: var(--blue); background: var(--blue-bg); border-color: rgba(31, 79, 216, 0.35); }

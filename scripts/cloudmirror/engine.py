@@ -25,7 +25,8 @@ from pathlib import Path
 from xml.parsers.expat import ExpatError
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from sync_docs_data import NETWORK_DIAGNOSTIC, load_rules as load_bundle
+import behavior_check
+from sync_docs_data import NETWORK_DIAGNOSTIC, PROFILES, SEMANTIC_DIAGNOSTIC, load_rules as load_bundle
 
 SNAPSHOT_V2 = 'cloud-mirror.snapshot.v2'
 SNAPSHOT_V3 = 'cloud-mirror.snapshot.v3'
@@ -40,6 +41,10 @@ HARDWARE = 'hardware_dmi_serial'
 FILESYSTEM = 'filesystem_uuids'
 USER_ID = 'claude_json_user_id'
 DESKTOP = 'claude_desktop_state_dir'
+# The privacy-friendly profile observes only these two collectors; everything else stays untouched.
+FRIENDLY_ANCHORS = frozenset({'timezone_and_locale'})
+FRIENDLY_PROBES = frozenset({'telemetry_flags'})
+CJK = re.compile('[\u4e00-\u9fff]')
 
 
 class InputError(ValueError):
@@ -217,16 +222,18 @@ def _machine_linux():
     return None, 'linux:' + primary
 
 
-def _anchors_linux(diagnostics, collect):
+def _anchors_linux(diagnostics, collect, wanted):
     collect(MACHINE, 'linux:/etc/machine-id', _machine_linux, source_selected=True)
     collect(HARDWARE, 'linux:dmi', _dmi_linux)
     collect(FILESYSTEM, 'linux:/dev/disk/by-uuid', lambda: ','.join(_optional(_items, '/dev/disk/by-uuid') or []) or None)
     _route_anchors(diagnostics, collect, _route_linux, _arp_linux,
                    lambda iface: _mac(_text(f'/sys/class/net/{iface}/address')) if iface else None,
-                   'linux:default_gateway_arp', 'linux:sysfs-default-nic')
+                   'linux:default_gateway_arp', 'linux:sysfs-default-nic', wanted)
 
 
-def _route_anchors(diagnostics, collect, route, arp, nic, arp_source, nic_source):
+def _route_anchors(diagnostics, collect, route, arp, nic, arp_source, nic_source, wanted):
+    if not any(wanted(id_) for id_ in (ARP, NIC)):
+        return  # no routed anchor is requested: do not even look up the default route
     result = _observe(diagnostics, 'default_route', route)
     if result['state'] == 'read_error':
         error = diagnostics[-1]['error_class']
@@ -260,7 +267,7 @@ def _arp_darwin(gateway, iface):
     return None
 
 
-def _anchors_darwin(diagnostics, collect, ioreg):
+def _anchors_darwin(diagnostics, collect, ioreg, wanted):
     for id_, prop in ((MACHINE, 'IOPlatformUUID'), (HARDWARE, 'IOPlatformSerialNumber')):
         def property_value():
             if ioreg['state'] == 'read_error':
@@ -270,7 +277,7 @@ def _anchors_darwin(diagnostics, collect, ioreg):
     collect(FILESYSTEM, None)
     _route_anchors(diagnostics, collect, _route_darwin, _arp_darwin,
                    lambda iface: _mac(_capture(r'\bether\s+(\S+)', _command(['ifconfig', iface]))) if iface else None,
-                   'darwin:default_gateway_arp', 'darwin:ifconfig-default-nic')
+                   'darwin:default_gateway_arp', 'darwin:ifconfig-default-nic', wanted)
 
 
 def _ioreg_property(output, prop):
@@ -359,7 +366,7 @@ def _windows_mac(id_, gateway, iface):
     return None
 
 
-def _anchors_windows(collect, diagnostics):
+def _anchors_windows(collect, diagnostics, wanted):
     def machine():
         value = _capture(r'MachineGuid\s+REG_SZ\s+(\S+)', _command([
             'reg', 'query', r'HKLM\SOFTWARE\Microsoft\Cryptography', '/v', 'MachineGuid']))
@@ -370,8 +377,10 @@ def _anchors_windows(collect, diagnostics):
     collect(MACHINE, 'registry:MachineGuid', machine)
     collect(HARDWARE, 'windows:cim:bios+csproduct', _hardware_windows, source_selected=True)
     collect(FILESYSTEM, None)
-    route = _observe(diagnostics, 'default_route', _with_legacy_windows, _route_cim_windows, _route_legacy_windows)
-    error = diagnostics[-1]['error_class']
+    route, error = {'value': None}, None
+    if any(wanted(id_) for id_ in (ARP, NIC)):
+        route = _observe(diagnostics, 'default_route', _with_legacy_windows, _route_cim_windows, _route_legacy_windows)
+        error = diagnostics[-1]['error_class']
     gateway, iface = route['value'] or (None, None)
     for id_, source in ((NIC, 'windows:default-route-nic'), (ARP, 'windows:default_gateway_arp')):
         def legacy():
@@ -452,11 +461,13 @@ def _platform_ioreg(diagnostics):
     return _observe(diagnostics, 'platform_ioreg', _command, ['ioreg', '-rd1', '-c', 'IOPlatformExpertDevice'])
 
 
-def _collect_anchors(rules, system, diagnostics, ioreg, home, config):
+def _collect_anchors(rules, system, diagnostics, ioreg, home, config, ids=None):
     definitions = _definitions(rules)
     anchors = {}
 
     def collect(id_, source, collector=None, *args, source_selected=False):
+        if ids is not None and id_ not in ids:
+            return
         obs = _observe(diagnostics, id_, collector, *args) if collector else _unsupported(diagnostics, id_)
         if source_selected and obs['state'] == 'present':
             obs['value'], source = obs['value']
@@ -466,12 +477,13 @@ def _collect_anchors(rules, system, diagnostics, ioreg, home, config):
         record = _anchor(obs, source)
         anchors[id_] = dict(record, tier=spec['tier'], volatility=spec['volatility'])
 
+    wanted = (lambda id_: True) if ids is None else ids.__contains__
     if system == 'linux':
-        _anchors_linux(diagnostics, collect)
+        _anchors_linux(diagnostics, collect, wanted)
     elif system == 'darwin':
-        _anchors_darwin(diagnostics, collect, ioreg)
+        _anchors_darwin(diagnostics, collect, ioreg, wanted)
     elif system == 'windows':
-        _anchors_windows(collect, diagnostics)
+        _anchors_windows(collect, diagnostics, wanted)
     collect('hostname', 'socket.gethostname', lambda: socket.gethostname() or None)
     collect('timezone_and_locale', 'os:tz+locale', _timezone_locale, system)
     collect(USER_ID, 'claude_json:home', _user_id, home, config, source_selected=True)
@@ -912,11 +924,12 @@ def _network(spec, system, diagnostics):
     route = ('country_mismatch' if mismatch else 'consistent' if len(countries) == len(domains)
              else 'partial' if countries else 'unavailable')
 
-    host = spec['domains'][0]
+    # Forced-family and proxy-bypass probes go to a neutral edge, never to a Claude sign-in domain.
+    host = spec['neutral_edge']
     v4, c4, _ = _edge_trace(host, family=socket.AF_INET)
     v6, c6, _ = _edge_trace(host, family=socket.AF_INET6)
-    degraded.extend(state for state in (v4, v6) if state != 'observed')
-    proxied_country = domains[host]['country'] if proxy_for(host) else None
+    proxied_state, proxied_country, _ = _edge_trace(host, proxy_for(host))
+    degraded.extend(state for state in (v4, v6, proxied_state) if state != 'observed')
     dual = ('country_mismatch' if c6 and (c4 not in (None, c6) or proxied_country not in (None, c6))
             else 'consistent' if c4 and c6 else 'ipv4_only' if c4 else 'ipv6_only' if c6 else 'unknown')
     split, direct = 'direct_only', None
@@ -926,7 +939,7 @@ def _network(spec, system, diagnostics):
             degraded.append(state)
         split = ('direct_unreachable' if state in ('timeout', 'network_error') else 'unknown' if not direct or not proxied_country
                  else 'proxied_same_country' if direct == proxied_country else 'proxied_split_country')
-    elif any(proxy_for(name) for name in domains):
+    elif any(proxy_for(name) for name in (*domains, host)):
         split = 'unknown'
 
     meta_country, timezone, network_type, meta_degraded = _network_metadata(proxy_for, edge_country, spec['network_types'])
@@ -941,13 +954,113 @@ def _network(spec, system, diagnostics):
                 proxy_env_set=proxy_env_set, direct_country=direct, proxy_route_consistency=split, network_type_hint=network_type)
 
 
-def run_scan(rules, *, include_network=False):
+def _user_texts(record):
+    """Yield user-authored text of one transcript record; tool results and other roles are not user prose."""
+    if not isinstance(record, dict) or record.get('type') != 'user':
+        return
+    message = record.get('message')
+    if not isinstance(message, dict) or message.get('role') != 'user':
+        return
+    content = message.get('content')
+    if isinstance(content, str):
+        yield content
+    elif isinstance(content, list):
+        for block in content:
+            if isinstance(block, dict) and block.get('type') == 'text' and isinstance(block.get('text'), str):
+                yield block['text']
+
+
+def _recent_transcripts(projects_dir, cutoff):
+    """Return (mtime, path) of recent top-level .jsonl files plus unreadable entries; symlinks are skipped."""
+    recent, unreadable = [], 0
+    with os.scandir(projects_dir) as projects:
+        for project in projects:
+            if not project.is_dir(follow_symlinks=False):
+                continue
+            try:
+                with os.scandir(project.path) as items:
+                    for item in items:
+                        if not item.name.endswith('.jsonl') or not item.is_file(follow_symlinks=False):
+                            continue
+                        mtime = item.stat(follow_symlinks=False).st_mtime
+                        if mtime >= cutoff:
+                            recent.append((mtime, item.path))
+            except OSError:
+                unreadable += 1
+    return sorted(recent, reverse=True), unreadable
+
+
+def semantic_exposure(projects_dir, spec, diagnostics):
+    """Count whitelisted category hits over sampled user messages. No transcript text leaves this function."""
+    categories = [(c['id'], [t.casefold() for t in c['terms']], [re.compile(p) for p in c['patterns']])
+                  for c in spec['categories']]
+    hits = dict.fromkeys((c[0] for c in categories), 0)
+    result = dict(checked=True, window_days=spec['window_days'], sampled_files=0, sampled_user_messages=0,
+                  skipped_files=0, read_errors=0, category_hits=hits)
+    cutoff = (dt.datetime.now().astimezone() - dt.timedelta(days=spec['window_days'])).timestamp()
+    try:
+        recent, unreadable = _recent_transcripts(projects_dir, cutoff)
+    except OSError:
+        recent, unreadable = [], 0  # no readable projects directory means no samples, not an exposure claim
+    selected = recent[:spec['max_files']]
+    result['skipped_files'] = max(len(recent) - len(selected), 0) + unreadable
+    cjk = 0
+    for _, path in selected:
+        if result['sampled_user_messages'] >= spec['max_messages']:
+            result['skipped_files'] += 1
+            continue
+        result['sampled_files'] += 1
+        try:
+            with open(path, 'rb') as stream:
+                text = stream.read(spec['max_file_bytes']).decode('utf-8')
+        except (OSError, UnicodeError):
+            result['read_errors'] += 1
+            continue
+        broken = False
+        for line in text.splitlines():
+            if not line.strip() or result['sampled_user_messages'] >= spec['max_messages']:
+                continue
+            try:
+                record = json.loads(line)
+            except ValueError:
+                broken = True
+                continue
+            for block in _user_texts(record):
+                if result['sampled_user_messages'] >= spec['max_messages']:
+                    break
+                result['sampled_user_messages'] += 1
+                folded = block.casefold()
+                cjk += bool(CJK.search(block))
+                for id_, terms, patterns in categories:
+                    hits[id_] += any(term in folded for term in terms) or any(p.search(block) for p in patterns)
+        result['read_errors'] += broken
+    messages = result['sampled_user_messages']
+    ratio = result['cjk_message_ratio'] = round(cjk / messages, 2) if messages else 0.0
+    thresholds = spec['cjk_band_thresholds']
+    result['cjk_ratio_band'] = ('none' if not cjk else 'low' if ratio < thresholds['medium_from']
+                                else 'medium' if ratio < thresholds['high_from'] else 'high')
+    touched = sum(1 for count in hits.values() if count)
+    result['exposure_level_hint'] = ('no_samples' if not messages else 'minimal' if not touched and result['cjk_ratio_band'] in ('none', 'low')
+                                     else 'strong' if touched >= 4 or (result['cjk_ratio_band'] == 'high' and touched >= 3)
+                                     else 'moderate')
+    if result['read_errors']:
+        diagnostics.append(_diag(SEMANTIC_DIAGNOSTIC, 'read_error', 'io_error'))
+    return result
+
+
+def run_scan(rules, *, profile='friendly', offline=False, claude_dir=None):
+    if profile not in PROFILES:
+        raise InputError('INVALID-PROFILE')
+    intrusive = profile != 'friendly'
     system, home, diagnostics = platform.system().lower(), Path.home(), []
     config = _config_dir(home)
-    ioreg = _platform_ioreg(diagnostics) if system == 'darwin' else None
-    snapshot = _collect_anchors(rules, system, diagnostics, ioreg, home, config)
+    ioreg = _platform_ioreg(diagnostics) if system == 'darwin' and intrusive else None
+    snapshot = _collect_anchors(rules, system, diagnostics, ioreg, home, config,
+                                None if intrusive else FRIENDLY_ANCHORS)
     spec = rules['vendors']['anthropic']['probes']
-    probes = {'ssh_environment': {'state': 'present', 'value': {key: key in os.environ for key in spec['ssh_environment']}}}
+    probes = {}
+    if intrusive:
+        probes['ssh_environment'] = {'state': 'present', 'value': {key: key in os.environ for key in spec['ssh_environment']}}
     for id_, fn, args in (
         ('process_patterns', _processes, (system, spec['process_patterns'])),
         ('ports', _ports, (system, spec['ports'])),
@@ -958,14 +1071,22 @@ def run_scan(rules, *, include_network=False):
         ('root_certificates', _roots, (system,)),
         ('macos_region_info', _region_darwin, (spec['macos_region_info'], ioreg)),
     ):
+        if not (intrusive or id_ in FRIENDLY_PROBES):
+            continue
         supported = system in SYSTEMS or id_ == 'telemetry_flags'
         supported = supported and (id_ != 'macos_region_info' or system == 'darwin')
         probes[id_] = _observe(diagnostics, id_, fn, *args) if supported else _unsupported(diagnostics, id_)
-    battery = {'linux': _battery_linux, 'darwin': _battery_darwin, 'windows': _battery_windows}.get(system)
-    probes['battery'] = _observe(diagnostics, 'battery', battery) if battery else _unsupported(diagnostics, 'battery')
-    result = dict(snapshot, probes=probes)
-    if include_network:
-        result['network_quality'] = _network(rules['vendors']['anthropic']['network_qc'], system, diagnostics)
+    if intrusive:
+        battery = {'linux': _battery_linux, 'darwin': _battery_darwin, 'windows': _battery_windows}.get(system)
+        probes['battery'] = _observe(diagnostics, 'battery', battery) if battery else _unsupported(diagnostics, 'battery')
+    result = dict(snapshot, profile=profile, probes=probes)
+    vendor = rules['vendors']['anthropic']
+    projects = Path(claude_dir).expanduser() if claude_dir else config / 'projects'
+    result['behavior_rhythm'] = behavior_check.analyze_claude_projects(projects, vendor['behavior_rhythm']['window_days'])
+    if profile == 'shameless':
+        result['semantic_exposure'] = semantic_exposure(projects, vendor['semantic_audit'], diagnostics)
+    if not offline:
+        result['network_quality'] = _network(vendor['network_qc'], system, diagnostics)
     return result
 
 

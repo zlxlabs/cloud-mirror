@@ -9,7 +9,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from sync_docs_data import NETWORK_DIAGNOSTIC, project_network_quality
+from sync_docs_data import (NETWORK_DIAGNOSTIC, PROFILES, SEMANTIC_DIAGNOSTIC, project_behavior_rhythm,
+                            project_network_quality, project_semantic_exposure)
 
 from .engine import ARP, ERRORS, STATES, TIERS, InputError, capture_time
 
@@ -25,6 +26,8 @@ def _report(raw, rules, kind, include_digests):
     allowed = anchors.keys() | {'process_patterns'}
     if kind == 'scan' and isinstance(raw.get('network_quality'), dict) and raw['network_quality'].get('checked') is True:
         allowed |= {NETWORK_DIAGNOSTIC}
+    if kind == 'scan' and raw.get('profile') == 'shameless':
+        allowed |= {SEMANTIC_DIAGNOSTIC}
     diagnostics = []
     for item in raw.get('collector_diagnostics', []):
         id_, state, error = (item.get(key) for key in ('collector_id', 'state', 'error_class'))
@@ -73,6 +76,11 @@ def redact_scan(scan, rules, *, include_digests=False):
     report = _report(scan, rules, 'scan', include_digests)
     report['scanned_at_utc'] = capture_time(scan['captured_at_utc'])
     vendor = rules['vendors']['anthropic']
+    profile = scan.get('profile')
+    report['profile'] = profile if profile in PROFILES else 'friendly'
+    report['behavior_rhythm'] = project_behavior_rhythm(scan.get('behavior_rhythm'), vendor['behavior_rhythm'])
+    if report['profile'] == 'shameless':
+        report['semantic_exposure'] = project_semantic_exposure(scan.get('semantic_exposure'), vendor['semantic_audit'])
     if quality := project_network_quality(scan.get('network_quality'), vendor['network_qc']):
         report['network_quality'] = quality
     evidence = next(rule['evidence_level'] for rule in vendor['rules'] if rule['id'] == 'R1')
@@ -93,7 +101,7 @@ def redact_diff(diff, rules, *, include_digests=False):
     return report
 
 
-def render_redacted_card(report):
+def render_redacted_card(report, rules):
     """Render the public projection, never the scan/snapshot's raw text."""
     counts = {status: sum(tier.get(status, 0) for tier in report['anchor_summary'].values())
               for status in (*STATES, *STATUSES)}
@@ -103,8 +111,18 @@ def render_redacted_card(report):
              *(f'{status}: {counts[status]}' for status in (STATUSES if is_diff else STATES)),
              f'Sample process categories: {len(report["observations"])}',
              'Server-side linkage and decisions are not observable.']
+    if (profile := report.get('profile')) in PROFILES:
+        lines.append(f'Profile: {profile}')
+    if rhythm := report.get('behavior_rhythm'):
+        lines.extend((f"Session rhythm (mtime only): {rhythm['recent_updated_files']} files / {rhythm['active_days_with_mtime']} days"
+                      if rhythm['found'] else 'Session rhythm (mtime only): projects directory not found',
+                      f"Night 01-05 share: {rhythm['night_share']:.0%} | top-3 project share: {rhythm['top3_project_file_share']:.0%}"))
+    if exposure := report.get('semantic_exposure'):
+        lines.append(f"Semantic exposure (local counts only): {exposure['exposure_level_hint']} | CJK band {exposure['cjk_ratio_band']}")
+        lines.append('Category hits: ' + ', '.join(f'{key} {count}' for key, count in exposure['category_hits'].items()))
+        lines.append(f"Sampled {exposure['sampled_files']} files / {exposure['sampled_user_messages']} messages | read errors {exposure['read_errors']}")
     if network := report.get('network_quality'):
-        lines.append('Network quality (opt-in; no reputation score)')
+        lines.append('Network quality (no reputation score)')
         for host, row in network['domains'].items():
             lines.append(f"{host} {row['http_state']} {row['latency']} {row['country'] or '-'} {row['colo'] or '-'}")
         lines.extend((f"Domain route: {network['domain_route_consistent']}",

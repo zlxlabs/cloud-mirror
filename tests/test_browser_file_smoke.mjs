@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { EventEmitter, on, once } from 'node:events';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -68,6 +68,9 @@ test('BROWSER-FILE-SMOKE-FAILED: real CLI reports and docs render and export off
   const dir = mkdtempSync(path.join(os.tmpdir(), 'cloudmirror-file-smoke-'));
   const scanPath = path.join(dir, 'scan.html');
   const networkPath = path.join(dir, 'network.html');
+  const intrusivePath = path.join(dir, 'intrusive.html');
+  const shamelessPath = path.join(dir, 'shameless.html');
+  const projectsDir = path.join(dir, '.claude', 'projects');
   const diffPath = path.join(dir, 'local-diff.html');
   const snapshotPath = path.join(dir, 'before.json');
   const jsonPath = path.join(dir, 'scan.json');
@@ -75,8 +78,10 @@ test('BROWSER-FILE-SMOKE-FAILED: real CLI reports and docs render and export off
   const rawId = 'CANARY-CLOUDMIRROR-BROWSER';
   const digest = createHash('sha256').update(rawId).digest('hex').slice(0, 16);
   const proxyCanary = 'http://canaryuser:canarypass@proxy.example:8080';
+  const transcriptCanaries = ['CANARY_SECRET_PROMPT_TEXT', 'CANARY-PROJECT-DIR', 'CANARY-TRANSCRIPT.jsonl', 'CANARY_MATCHED_TERM',
+    '198.51.100.77', '这是中文注释'];
   const canaries = [rawId, '/private/canary-browser', 'CANARYHOST', '203.0.113.77', digest, '</script><img onerror=alert(1)>',
-    '198.51.100.42', '2001:db8::42', proxyCanary, 'canaryuser', 'canarypass', 'RAW_CANARY_ORG'];
+    '198.51.100.42', '2001:db8::42', proxyCanary, 'canaryuser', 'canarypass', 'RAW_CANARY_ORG', ...transcriptCanaries];
   const noCanaries = (text) => {
     for (const value of canaries) assert.ok(!text.includes(value), `browser payload leaks ${value}`);
   };
@@ -90,10 +95,32 @@ test('BROWSER-FILE-SMOKE-FAILED: real CLI reports and docs render and export off
 
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   writeFileSync(path.join(dir, '.claude.json'), JSON.stringify({ userID: rawId }));
-  const stdout = cli('--scan', '--report-html', scanPath);
+  const stdout = cli('--scan', '--offline', '--report-html', scanPath);
   const scan = JSON.parse(stdout);
+  assert.equal(scan.profile, 'friendly');
+  assert.equal(scan.semantic_exposure, undefined);
   writeFileSync(jsonPath, stdout);
   noCanaries(readFileSync(scanPath, 'utf8'));
+  assert.equal(JSON.parse(cli('--scan', '--offline', '--profile', 'intrusive', '--report-html', intrusivePath)).profile, 'intrusive');
+  const projectDir = path.join(projectsDir, transcriptCanaries[1]);
+  mkdirSync(projectDir, { recursive: true });
+  writeFileSync(path.join(projectDir, transcriptCanaries[2]), [
+    { type: 'user', message: { role: 'user', content: `部署到阿里云 ${transcriptCanaries[0]} </script><img onerror=alert(1)> ${transcriptCanaries[4]}` } },
+    { type: 'assistant', message: { role: 'assistant', content: '阿里云 不应计入' } },
+    { type: 'user', message: { role: 'user', content: [{ type: 'text', text: `// ${transcriptCanaries[5]}` }] } },
+    { type: 'user', message: { role: 'user', content: 'plain english' } },
+    'not json',
+  ].map((record) => (typeof record === 'string' ? record : JSON.stringify(record))).join('\n') + '\n');
+  writeFileSync(path.join(projectDir, 'broken.jsonl'), Buffer.from([0xff, 0xfe, 0x00, 0x62]));
+  const shamelessStdout = execFileSync('python3', [cliPath, '--scan', '--offline', '--profile', 'shameless', '--claude-dir', projectsDir,
+    '--report-html', shamelessPath], cliOptions);
+  const shameless = JSON.parse(shamelessStdout);
+  assert.equal(shameless.semantic_exposure.sampled_user_messages, 3);
+  assert.equal(shameless.semantic_exposure.category_hits.cn_dev_cloud_ecosystem, 1);
+  assert.equal(shameless.semantic_exposure.category_hits.cjk_code_comments, 1);
+  assert.equal(shameless.semantic_exposure.read_errors, 2);
+  noCanaries(shamelessStdout);
+  noCanaries(readFileSync(shamelessPath, 'utf8').replace(/阿里云/g, ''));
   const networkStdout = execFileSync('python3', ['-c', `
 import os, runpy, socket, sys
 from pathlib import Path
@@ -201,6 +228,12 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     assert.equal(await js(`document.querySelector('#badge-rules').textContent`), `规则库 v${scan.rules_version}`);
     assert.equal(await js(`document.querySelector('#badge-tool').textContent`), `工具 ≥ v${scan.tool_version}`);
     assert.equal(await js(`document.querySelector('#digest-banner').hidden`), true);
+    assert.equal(await js(`document.querySelector('.badge-profile').textContent`), '档位：隐私友好型');
+    assert.equal(await js(`document.querySelectorAll('.semantic').length`), 0);
+    assert.equal(await js(`document.querySelectorAll('.rhythm .bar').length`), 0, 'no projects directory: no histogram');
+    assert.match(await js(`document.querySelector('.rhythm').innerText`), /未找到本地 projects 目录/);
+    assert.match(await js(`document.querySelector('.anchor-layers').innerText`), /本档未采集/);
+    assert.match(await js(`document.querySelector('.hit-list').innerText`), /本档未采集/);
     assert.equal(await tab('framework'), '#framework');
     assert.equal(await activeView(), 'framework');
     assert.ok(await js(`document.querySelectorAll('#framework h2').length`) > 1);
@@ -218,6 +251,35 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     assert.ok(preview > 0, 'PNG preview must load under the strict CSP');
     assert.deepEqual(await js('cspViolations'), []);
     noUnexpectedRequests(fileUrl(scanPath));
+
+    await open(fileUrl(intrusivePath));
+    assert.equal(await activeView(), 'report');
+    assert.equal(await js(`document.querySelector('.badge-profile').textContent`), '档位：隐私侵入型');
+    assert.equal(await js(`document.querySelectorAll('.semantic').length`), 0);
+    assert.equal(await js(`document.querySelector('.anchor-layers').innerText.includes('本档未采集')`), false);
+    assert.deepEqual(await js('cspViolations'), []);
+
+    await open(fileUrl(shamelessPath));
+    assert.equal(await activeView(), 'report');
+    assert.equal(await js(`document.querySelector('.badge-profile').textContent`), '档位：臭不要脸型');
+    const semanticText = await js(`document.querySelector('.semantic').innerText`);
+    for (const text of ['脱敏语义暴露面', '本土云/开发生态', '代码里的中文注释', '×1', '读取失败 2', '抽样 2 个文件 / 3 条用户消息', '绝不含原句']) {
+      assert.ok(semanticText.includes(text), text);
+    }
+    assert.equal(await js(`document.querySelector('.rhythm').innerText.includes('有修改的会话文件 2 个')`), true);
+    const shamelessShare = await js(`(async () => {
+      document.querySelectorAll('.share-actions button')[2].click();
+      document.querySelectorAll('.share-actions button')[1].click();
+      const image = document.querySelector('#wechat-image');
+      await image.decode();
+      return { markdown: window.copiedMarkdown, drawn: cardText.join(' '), body: document.body.innerText };
+    })()`);
+    for (const text of [shamelessShare.markdown, shamelessShare.drawn, shamelessShare.body]) {
+      for (const marker of ['档位 臭不要脸型', '本地会话时间节奏', '脱敏语义暴露面', '本土云/开发生态 ×1']) assert.ok(text.includes(marker), marker);
+      noCanaries(text);
+    }
+    assert.deepEqual(await js('cspViolations'), []);
+    noUnexpectedRequests(fileUrl(shamelessPath));
 
     await open(fileUrl(networkPath));
     assert.equal(await activeView(), 'report');

@@ -5,6 +5,19 @@
     "rules_version": "2027.01.1",
     "redaction_mode": "strict_whitelist",
     "scanned_at_utc": "2027-01-01T01:00:00Z",
+    "profile": "shameless",
+    "behavior_rhythm": {
+      "checked": true, "found": true, "window_days": 30, "recent_updated_files": 42, "active_days_with_mtime": 19,
+      "distinct_project_buckets": 6, "skipped_entries": 0, "night_share": 0.31, "hour_buckets_per_active_day": 3.4,
+      "top3_project_file_share": 0.643,
+      "hour_histogram": [0, 0, 1, 2, 1, 0, 0, 0, 0, 1, 2, 2, 3, 2, 2, 3, 3, 4, 5, 4, 3, 2, 1, 1]
+    },
+    "semantic_exposure": {
+      "checked": true, "window_days": 30, "sampled_files": 7, "sampled_user_messages": 212, "skipped_files": 3, "read_errors": 1,
+      "cjk_message_ratio": 0.74, "cjk_ratio_band": "medium",
+      "category_hits": {"cn_region_city_refs": 38, "cn_currency_payment_refs": 9, "cn_dev_cloud_ecosystem": 51, "cn_remote_proxy_terms": 17, "cn_work_culture_refs": 22, "cjk_code_comments": 64},
+      "exposure_level_hint": "moderate"
+    },
     "network_quality": {
       "checked": true,
       "domains": {
@@ -33,6 +46,7 @@
         "state": "read_error",
         "error_class": "permission_denied"
       },
+      {"collector_id": "SEMANTIC-AUDIT-DEGRADED", "state": "read_error", "error_class": "io_error"},
       {
         "collector_id": "process_patterns",
         "state": "ok",
