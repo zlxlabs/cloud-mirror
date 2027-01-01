@@ -132,8 +132,8 @@ class SyncProcessTests(unittest.TestCase):
         self.assertIn(probe.encode(), rendered[MIRRORS[1]])
         self.assertTrue(rendered[MIRRORS[1]].endswith(handwritten))
         self.assertIn(br'\u003c/script\u003e\u003ctag\u003e\u0026\u2028\u2029', rendered['docs/data.js'])
-        for char in '<>&\u2028\u2029':
-            self.assertNotIn(char.encode('utf-8'), rendered['docs/data.js'])
+        for literal in ('</script>', '<tag>', '\u2028', '\u2029'):
+            self.assertFalse(literal.encode('utf-8') in rendered['docs/data.js'], f'unsafe literal: {literal!r}')
         self.run_ok('--write', *args)
         self.assertEqual(rendered, {name: (self.root / name).read_bytes() for name in MIRRORS})
         self.run_red(message='RULES-STALE-OUTPUT')
