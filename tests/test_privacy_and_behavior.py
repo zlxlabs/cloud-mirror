@@ -193,6 +193,9 @@ class PrivacyTests(unittest.TestCase):
         shutil.copytree(ROOT / 'scripts', app / 'scripts', ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
         shutil.copytree(ROOT / 'rules', app / 'rules')
         shutil.copytree(self.assets, app / 'docs')
+        if os.name == 'nt':
+            # Windows powershell.exe creates %USERPROFILE%\AppData\Roaming on startup if absent.
+            (home / 'AppData/Roaming').mkdir(parents=True, exist_ok=True)
         baseline = set(self.root.rglob('*'))
         env = dict(os.environ, HOME=str(home), USERPROFILE=str(home), CLAUDE_CONFIG_DIR=str(home / '.claude'),
                    SSH_CONNECTION=IP, COMPUTERNAME=HOST, USER=USER)
