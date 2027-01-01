@@ -11,6 +11,7 @@
   var DIFF_SCHEMA = 'cloud-mirror.diff.v3';
   var ERROR_INVALID_REPORT = 'INVALID-REPORT-PAYLOAD';
   var REPO_LABEL = 'cloudmirror.zlxlabs.com';
+  var QUADRANT_ORDER = ['steady_under', 'steady_over', 'check_under', 'check_over'];
 
   var TIERS = ['app_soft', 'os_hard', 'hw_hard', 'lan_anchor'];
   var TIER_LABEL = { app_soft: '应用软标', os_hard: '系统硬标', hw_hard: '硬件硬标', lan_anchor: '局域网标' };
@@ -301,8 +302,8 @@
 
   const BILL_FAMILIES = ['opus', 'sonnet', 'haiku', 'fable', 'mythos', 'other'];
   const COURAGE = {
-    friendly: '礼貌敲门章 · 够用就好', intrusive: '按头对照章 · 我也查了门口',
-    shameless: '反向审讯章 · 我让 Agent 翻我老底，它看完改口叫我老师——这档我敢开，你敢吗？',
+    friendly: '隐私友好型 · 只看基本项', intrusive: '隐私侵入型 · 端侧探针全查',
+    shameless: '臭不要脸型 · 含本地脱敏计数',
   };
 
   function sanitizeTokenBill(raw, pricing) {
@@ -478,17 +479,22 @@
     const done = clean.anchors.filter((item) => clean.kind === 'scan' ? ['present', 'absent'].includes(item.status) : item.status !== 'INCOMPARABLE');
     const sections = [{ heading: clean.profileLabel || (clean.kind === 'diff' ? '快照比对' : '档位未记录'),
       lines: [`完成核查 ${done.length} 项 · 不带环境明细`] }];
-    if (bill) sections.push({ heading: '月费 $' + plan + ' · 估算回本 ' + bill.ratio,
-      lines: [bill.partial ? '有未计价或未读样本；仅按已计价部分算。' : '按本地可读样本的 API 等值估算。'] });
+    if (bill) {
+      const usage = clean.tokenBill;
+      sections.push({ heading: '近 ' + usage.window + ' 天估算 $' + usage.usd.toFixed(2) + ' · 月费 $' + plan + ' · 回本 ' + bill.ratio,
+        lines: [bill.partial ? '有未计价或未读样本；仅按已计价部分算。' : '按本地可读样本的 API 等值估算。'] });
+    }
     if (clean.profile) sections.push({ heading: COURAGE[clean.profile],
       lines: clean.profile === 'shameless' ? ['我查完了。Dario，轮到你了。'] : [] });
     return {
-      title: 'Dario 自助餐 · 后厨验身通行证',
+      title: 'CLAUDE 订阅体检小票 · 本机实测版',
       subtitle: verified ? '【LOCAL VERIFIED · 本机实测钢印】' : '离线载入 · 来源未经核验',
       sections,
       quadrants: anthro.buffet_quadrants,
       quadrant: bill?.quadrant,
-      footer: ['只证明这份本地报告做过哪些核查，不代表账号安全、封禁或退款判定。', REPO_LABEL],
+      qr: anthro.share_qr,
+      footer: ['只证明这份本地报告做过哪些核查，不代表账号安全、封禁或退款判定。', REPO_LABEL,
+        'Dario = Claude 母公司 Anthropic CEO'],
     };
   }
 
@@ -568,7 +574,8 @@
       section.lines.forEach(function (line) { out.push('- ' + line); });
       out.push('');
     });
-    if (model.quadrants) out.push('象限印章：' + (model.quadrants[model.quadrant] || '资料不足，不盖章'), '');
+    if (model.quadrants) out.push('象限印章：' + (model.quadrants[model.quadrant] || '资料不足，不盖章'),
+      '上：环境清爽 · 下：环境显眼 ｜ 左：没吃回月费 · 右：吃回月费', '');
     model.footer.forEach(function (line) { out.push('> ' + line); });
     return out.join('\n');
   }
@@ -612,16 +619,20 @@
     if (model.quadrants) {
       push('象限印章 · ' + (model.quadrants[model.quadrant] || '资料不足，暂不盖章'),
         { size: 17, weight: 700, color: '#a52e1c', gapBefore: 18 });
-      Object.entries(model.quadrants).forEach(([key, title], index) => {
-        blocks.push({ text: (key === model.quadrant ? '印 · ' : '') + title, cell: index,
+      QUADRANT_ORDER.forEach((key, index) => {
+        blocks.push({ text: (key === model.quadrant ? '印 · ' : '') + model.quadrants[key], cell: index,
           style: { size: 17, weight: 700, color: key === model.quadrant ? '#fff9ed' : '#25221c', gapBefore: 0 } });
       });
     }
     model.footer.forEach(function (line, index) {
       push(line, { size: 13, weight: 400, color: '#737373', gapBefore: index === 0 ? 26 : 6, rule: index === 0 });
     });
+    if (model.qr) blocks.push({ qr: true, style: { gapBefore: 14, height: 96, color: '#1a1a1a', size: 13 } });
     var height = CARD_PAD;
-    blocks.forEach(function (block) { if (block.cell === undefined || block.cell % 2) height += (block.style.gapBefore || 0) + CARD_LINE; });
+    blocks.forEach(function (block) {
+      if (block.qr) { height += block.style.gapBefore + block.style.height; return; }
+      if (block.cell === undefined || block.cell % 2) height += (block.style.gapBefore || 0) + CARD_LINE;
+    });
     height += CARD_PAD;
     return { canvas: canvas, context: context, blocks: blocks, height: Math.ceil(height), font: font };
   }
@@ -652,6 +663,22 @@
       context.font = layout.font(block.style.size, block.style.weight);
       context.fillStyle = block.style.color || '#1a1a1a';
       context.textBaseline = 'top';
+      if (block.qr) {
+        var side = block.style.height, module = side / (model.qr.size + 4);
+        context.fillStyle = '#ffffff';
+        context.fillRect(CARD_PAD, y, side, side);
+        context.fillStyle = '#000000';
+        model.qr.rows.forEach(function (row, r) {
+          for (var c = 0; c < row.length; c += 1) if (row[c] === '1') {
+            context.fillRect(CARD_PAD + (c + 2) * module, y + (r + 2) * module, Math.ceil(module), Math.ceil(module));
+          }
+        });
+        context.fillStyle = block.style.color;
+        context.fillText('扫码打开 ' + REPO_LABEL + ' 自测', CARD_PAD + side + 16, y + 20);
+        context.fillText('Dario = Claude 母公司 Anthropic CEO', CARD_PAD + side + 16, y + 48);
+        y += side;
+        return;
+      }
       if (block.cell !== undefined) {
         const width = (CARD_WIDTH - CARD_PAD * 2) / 2;
         const x = CARD_PAD + block.cell % 2 * width;
@@ -857,8 +884,8 @@
       model = detailed ? reportShareModel(clean, rules) : safePass(clean, anthro, plan, verified);
       if (bill) ratioText.textContent = '月费 $' + plan + ' · ' + metrics.ratio + (metrics.partial ? '（已计价部分）' : '');
       const grid = model.quadrants && el(doc, 'div', { className: 'quadrant-grid' },
-        Object.entries(model.quadrants).map(([key, name]) => el(doc, 'div', {
-          className: key === model.quadrant ? 'stamped' : null, text: (key === model.quadrant ? '印 · ' : '') + name,
+        QUADRANT_ORDER.map((key) => el(doc, 'div', {
+          className: key === model.quadrant ? 'stamped' : null, text: (key === model.quadrant ? '印 · ' : '') + model.quadrants[key],
         })));
       shareCard.replaceChildren(...[
         el(doc, 'div', { className: 'share-card-head' }, [el(doc, 'strong', { text: model.title }), el(doc, 'span', { className: 'stamp-text', text: model.subtitle })]),
@@ -866,7 +893,7 @@
         ...model.sections.map((section) => el(doc, 'div', { className: 'share-section' }, [
           el(doc, 'strong', { text: section.heading }), ...section.lines.map((line) => el(doc, 'p', { text: line })),
         ])),
-        model.quadrants ? el(doc, 'p', { className: 'small muted', text: model.quadrant ? '横：是否吃回月费 · 纵：本机和出口观察' : '本机、出口或用量资料不足，不盖象限章。' }) : null,
+        model.quadrants ? el(doc, 'p', { className: 'small muted', text: model.quadrant ? '上：环境清爽 · 下：环境显眼 ｜ 左：没吃回月费 · 右：吃回月费' : '本机、出口或用量资料不足，不盖象限章。' }) : null,
         grid,
         el(doc, 'div', { className: 'share-footer' }, model.footer.map((line) => el(doc, 'p', { text: line }))),
       ].filter(Boolean));
@@ -925,7 +952,7 @@
       updateCard();
     });
     body.appendChild(el(doc, 'div', { className: 'share-grid' }, [shareCard, el(doc, 'div', { className: 'share-side' }, [
-      el(doc, 'h3', { text: '后厨验身通行证' }),
+      el(doc, 'h3', { text: 'CLAUDE 订阅体检小票' }),
       el(doc, 'p', { className: 'muted', text: '默认发群安全版：没有国家、机房、进程、时间或会话明细。自留版不要外发。' }),
       detailsToggle, shareActions, shareStatus, shareText,
     ])]));

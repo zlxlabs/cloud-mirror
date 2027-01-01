@@ -345,9 +345,18 @@ def _validate_profiles(vendor):
                 _require(False, f'{id_}.patterns', 'RULES-INVALID')
 
 
+def _validate_share_qr(qr):
+    _closed(qr, 'share_qr', note=str, size=int, rows=list)
+    size = qr['size']
+    _require(21 <= size <= 41 and size % 4 == 1, 'share_qr.size: expected an odd QR version 1–5 size', 'RULES-INVALID')
+    _require(all(isinstance(row, str) and len(row) == size and set(row) <= {'0', '1'} for row in qr['rows'])
+             and len(qr['rows']) == size, 'share_qr.rows: expected a square 0/1 matrix', 'RULES-INVALID')
+
+
 def _validate_anthropic(vendor):
     _validate_pricing(vendor.get('model_pricing'))
     _closed(vendor.get('buffet_quadrants'), 'buffet_quadrants', check_under=str, check_over=str, steady_under=str, steady_over=str)
+    _validate_share_qr(vendor.get('share_qr'))
     _shape(vendor, 'anthropic', probes=dict, rules=list, anchors=list, out_of_band_blindspots=list, simulator=dict,
            timeline=list, surfaces=list, signal_framework=list, network_qc=dict, profiles=dict, behavior_rhythm=dict,
            semantic_audit=dict)

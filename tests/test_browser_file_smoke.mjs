@@ -17,7 +17,7 @@ function chromeSession(bin, profile, signal) {
   const events = new EventEmitter();
   const chrome = spawn(bin, [
     '--headless=new', '--no-first-run', '--disable-background-networking', '--disable-component-update',
-    '--disable-sync', '--remote-debugging-pipe', `--user-data-dir=${profile}`, 'about:blank',
+    '--disable-sync', '--allow-file-access-from-files', '--remote-debugging-pipe', `--user-data-dir=${profile}`, 'about:blank',
   ], { stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'], signal });
   let lastId = 0;
   let sessionId;
@@ -181,7 +181,7 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     const errors = [];
     const requests = [];
     events.on('Runtime.consoleAPICalled', (event) => { if (event.type === 'error') errors.push(event.type); });
-    events.on('Runtime.exceptionThrown', ({ exceptionDetails }) => errors.push(exceptionDetails.text));
+    events.on('Runtime.exceptionThrown', ({ exceptionDetails }) => errors.push(exceptionDetails.exception?.description || exceptionDetails.text));
     events.on('Log.entryAdded', ({ entry }) => { if (entry.level === 'error') errors.push(entry.text); });
     events.on('Audits.issueAdded', ({ issue }) => {
       if (issue.code === 'ContentSecurityPolicyIssue') errors.push(issue.code);
@@ -201,6 +201,12 @@ runpy.run_path(sys.argv[0], run_name='__main__')
       CanvasRenderingContext2D.prototype.fillText = function (text, ...args) {
         window.cardText.push(text);
         return fillText.call(this, text, ...args);
+      };
+      const drawImage = CanvasRenderingContext2D.prototype.drawImage;
+      window.drawnImages = [];
+      CanvasRenderingContext2D.prototype.drawImage = function (image, ...args) {
+        window.drawnImages.push([image.currentSrc || image.src, image.naturalWidth, ...args]);
+        return drawImage.call(this, image, ...args);
       };
     ` });
     const js = async (expression) => {
@@ -233,7 +239,7 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     assert.equal(await js('location.hash'), '#report');
     assert.equal(await reportHeading(), '本机体检单');
     assert.equal(await js(`document.querySelectorAll('.network-qc').length`), 0);
-    assert.match(await js(`document.querySelector('.share-card').innerText`), /后厨验身通行证[\s\S]*LOCAL VERIFIED/);
+    assert.match(await js(`document.querySelector('.share-card').innerText`), /CLAUDE 订阅体检小票 · 本机实测版[\s\S]*LOCAL VERIFIED/);
     assert.equal(await js(`document.querySelector('.technical').open`), false);
     assert.deepEqual(await js(`Array.from(document.querySelectorAll('.technical .badge-version'), node => node.textContent)`),
       [`工具 ${scan.tool_version}`, `规则库 ${scan.rules_version}`]);
@@ -283,7 +289,7 @@ runpy.run_path(sys.argv[0], run_name='__main__')
       return { markdown: window.copiedMarkdown, drawn: cardText.join(' '), body: document.body.innerText };
     })()`);
     for (const text of [shamelessShare.markdown, shamelessShare.drawn]) {
-      for (const marker of ['臭不要脸型', 'LOCAL VERIFIED', '后厨验身通行证', '0.9×', '我查完了。Dario，轮到你了']) assert.ok(text.includes(marker), marker);
+      for (const marker of ['臭不要脸型', 'LOCAL VERIFIED', '订阅体检小票', '0.9×', '我查完了。Dario，轮到你了', 'Dario = Claude 母公司 Anthropic CEO']) assert.ok(text.includes(marker), marker);
       assert.doesNotMatch(text, /本地会话时间节奏|脱敏语义暴露面|本土云\/开发生态/);
       noCanaries(text);
     }
@@ -299,7 +305,7 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     assert.deepEqual(await js(`['Ultra', 'Pro', 'Max'].map(name => {
       [...document.querySelectorAll('.plan-pills button')].find(node => node.textContent.startsWith(name)).click();
       return [document.querySelector('.bill-ratio').textContent, document.querySelector('.stamped').textContent];
-    })`), [['月费 $200 · 0.9×', '印 · Dario 天使投资人'], ['月费 $20 · 9.0×', '印 · 剑下干饭人'], ['月费 $100 · 1.8×', '印 · 剑下干饭人']]);
+    })`), [['月费 $200 · 0.9×', '印 · Dario 天使投资人'], ['月费 $20 · 9.0×', '印 · 顶风干饭人'], ['月费 $100 · 1.8×', '印 · 顶风干饭人']]);
     await js(`document.querySelector('.technical').open = true`);
     const networkText = await js(`document.querySelector('.network-qc').innerText`);
     for (const text of ['claude.ai', '401', 'HKG', '时区', 'IPv4', 'IPv6', '跨国分裂', '机房', '权威 DNS', 'WebRTC', 'ipqc.cc/claude']) {
@@ -416,24 +422,50 @@ runpy.run_path(sys.argv[0], run_name='__main__')
         : send('Fetch.failRequest', { requestId, errorReason: 'Aborted' });
       reply.catch((error) => errors.push(error.message));
     });
-    await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+    const assets = ['data.js', 'landing.js', 'styles.css', 'landing.css'].map((asset) => new URL(asset, publicUrl).href);
+    const memes = ['steady_under', 'steady_over', 'check_under', 'check_over'].map((key) => new URL(`memes/${key}.webp`, publicUrl).href);
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
     await open(publicUrl);
-    assert.equal(await js('document.querySelectorAll("main > section").length'), 5);
-    assert.deepEqual(await js(`['quiz', 'simulator', 'framework', 'report'].map(id => !!document.getElementById(id))`), [true, true, true, true]);
-    assert.equal(await js('document.querySelectorAll("input[type=file], #cloudmirror-report-data").length'), 0);
-    assert.equal(await js('document.documentElement.scrollWidth'), 390);
-    assert.equal(await js(`document.querySelector('#articles details').open`), false);
-    assert.deepEqual(await js(`(async () => {
-      const results = [];
-      for (const input of document.querySelectorAll('input[name=agent-profile]')) {
-        input.click();
-        document.querySelector('#copy-agent').click();
-        await Promise.resolve();
-        results.push([input.value, window.copiedMarkdown, document.querySelector('#agent-feedback').textContent]);
-      }
-      return results;
-    })()`).then((results) => results.map(([id, copy, status]) => [id, copy.includes('--profile ' + id), status])),
-    [['friendly', true, '已复制'], ['intrusive', true, '已复制'], ['shameless', true, '已复制']]);
+    assert.equal(await js('document.querySelectorAll("main > section").length'), 6);
+    assert.deepEqual(await js(`['quiz', 'simulator', 'agent-copy', 'lab', 'framework', 'report'].map(id => !!document.getElementById(id))`), [true, true, true, true, true, true]);
+    assert.equal(await js(`document.querySelectorAll("input[type=file], #cloudmirror-report-data").length`), 0);
+    const fits = () => js(`[document.documentElement.scrollWidth, document.body.scrollWidth].every(width => width <= document.documentElement.clientWidth)`);
+    assert.equal(await fits(), true, 'desktop: no horizontal overflow');
+    const promptOf = async (script) => js(`(async () => {
+      ${script}
+      await Promise.resolve();
+      return [document.querySelector('#agent-prompt').value, document.querySelector('#opt-bill').disabled, document.querySelector('#opt-bill').checked];
+    })()`);
+    const agentRuns = [];
+    const click = (selector) => `document.querySelector(${JSON.stringify(selector)}).click();`;
+    const pickPlan = (value) => `const select = document.querySelector('#bill-plan'); select.value = "${value}"; select.dispatchEvent(new Event("change"));`;
+    for (const [id, script] of [
+      ['friendly', ''], ['bill', click('#opt-bill')], ['bill-20', pickPlan(20)], ['network', click('#opt-network')],
+      ['intrusive', click('input[value=intrusive]')], ['shameless', click('input[value=shameless]')],
+      ['shameless-offline', click('#opt-network') + click('#opt-bill')], ['friendly-again', click('input[value=friendly]')],
+    ]) {
+      const [text, locked, bill] = await promptOf(script);
+      agentRuns.push({ id, text, locked, bill });
+      assert.match(text, /不要推断封号概率/);
+    }
+    const [offline, billOn, bill20, network, intrusive, shameless, shamelessOffline, again] = agentRuns;
+    assert.match(offline.text, /--scan --offline --no-star-prompt --profile friendly --report-html cloudmirror-local\.html。\n/);
+    assert.doesNotMatch(offline.text, /--token-bill|ipinfo/);
+    assert.deepEqual([offline.locked, offline.bill], [false, false]);
+    assert.match(billOn.text, /--scan --offline --no-star-prompt --profile friendly --token-bill --plan-usd 200 --report-html cloudmirror-local\.html。\n/);
+    assert.match(billOn.text, /\$200 月费/);
+    assert.match(bill20.text, /--token-bill --plan-usd 20 --report-html/);
+    assert.match(bill20.text, /\$20 月费/);
+    assert.match(network.text, /--scan --no-star-prompt --profile friendly --token-bill --plan-usd 20 --report-html/);
+    assert.match(network.text, /ipinfo\.io/);
+    assert.doesNotMatch(network.text, /--offline/);
+    assert.match(intrusive.text, /--profile intrusive/);
+    assert.deepEqual([shameless.locked, shameless.bill], [true, true], 'shameless locks the bill checkbox on');
+    assert.match(shameless.text, /--token-bill --plan-usd 20 --report-html/);
+    assert.match(shameless.text, /不要自行打开聊天记录/);
+    assert.match(shamelessOffline.text, /--scan --offline --no-star-prompt --profile shameless --token-bill --plan-usd 20 --report-html/);
+    assert.deepEqual([again.locked, again.bill], [false, true], 'switching back keeps the bill choice but unlocks it');
+    await promptOf(click('#opt-bill'));
     assert.deepEqual(await js(`(async () => {
       navigator.clipboard.writeText = () => Promise.reject(new Error('denied'));
       document.execCommand = () => false;
@@ -448,41 +480,134 @@ runpy.run_path(sys.argv[0], run_name='__main__')
       await Promise.resolve();
       return document.querySelector('#agent-feedback').textContent;
     })()`), '已复制');
-    const play = (plan, meal, action) => js(`(async () => {
+    assert.match(await js(`document.querySelector('#opt-network-note').textContent`), /默认不勾.*--offline/);
+    assert.match(await js(`document.querySelector('#opt-bill-note').textContent`), /默认不勾：不加账单开关/);
+    assert.equal(await js(`document.querySelector('#bill-plan-note').textContent`), '随账单开关一起生效');
+
+    // One-screen self-check: plan, usage, entry and five environment toggles render all four quadrants.
+    const play = (plan, usage, env) => js(`(async () => {
       const stage = document.querySelector('#quiz-stage');
-      stage.querySelectorAll('.quiz-options button')[${plan}].click();
-      for (const choice of [${meal}, 1, 2, ${action}, 2]) {
-        stage.querySelectorAll('.quiz-options button')[choice].click();
-        if (!stage.querySelector('.quiz-feedback details') || !stage.querySelector('.quiz-feedback strong').textContent.includes('Dario')) throw new Error('No feedback');
-        stage.querySelector('.quiz-next').click();
-      }
-      const [download, preview, ...share] = stage.querySelectorAll('.hero-links > *');
-      preview.click();
-      const image = document.querySelector('#receipt-image');
-      await image.decode();
-      const out = [stage.dataset.quadrant, stage.querySelector('h3').textContent, image.naturalWidth, image.naturalHeight,
-        download.href === image.src, stage.querySelector('.ticket-eyebrow').textContent];
+      const blocks = () => stage.querySelectorAll('.quiz-block .quiz-options');
+      const choose = (block, index) => blocks()[block].children[index].click();
+      choose(0, ${plan}); choose(1, ${usage});
+      for (const pressed of [...blocks()[3].querySelectorAll('[aria-pressed=true]')]) pressed.click();
+      for (const index of ${JSON.stringify(env)}) choose(3, index);
+      await new Promise(resolve => setTimeout(resolve, 300));
+      const read = () => {
+        const image = stage.querySelector('.receipt-preview img');
+        const thumb = stage.querySelector('.meme-thumb');
+        const download = stage.querySelector('.quiz-actions a');
+        return [stage.dataset.quadrant, stage.querySelector('.quiz-result h3').textContent, image.naturalWidth, image.naturalHeight,
+          download.href === image.src, download.download, thumb.currentSrc.split('/').pop(), thumb.naturalWidth,
+          [...stage.querySelectorAll('.quadrant-grid > div')].map(node => node.textContent),
+          stage.querySelector('.ticket-eyebrow').textContent, stage.querySelector('.env-readout').textContent];
+      };
+      const first = read();
+      const shares = [];
+      navigator.clipboard.writeText = (text) => { shares.push(text); return Promise.resolve(); };
+      for (const button of stage.querySelectorAll('.quiz-actions button')) if (button.textContent.startsWith('复制')) button.click();
+      stage.querySelector('.quiz-actions button:nth-child(2)').click();
+      const dialogOpen = document.querySelector('#receipt-dialog').open;
+      const dialogImage = document.querySelector('#receipt-image').src === stage.querySelector('.receipt-preview img').src;
       document.querySelector('#receipt-dialog').close();
-      navigator.clipboard.writeText = (text) => { window.copiedMarkdown = text; return Promise.resolve(); };
-      for (const button of share) {
-        button.click();
-        await Promise.resolve();
-        out.push(window.copiedMarkdown);
-      }
-      stage.querySelector(':scope > button:last-child').click();
-      return out;
+      return { first, shares, dialogOpen, dialogImage };
     })()`);
-    for (const [plan, usd, meal, action, key, title] of [
-      [0, 20, 0, 1, 'check_under', 'Dario 天使投资人'], [1, 100, 1, 1, 'check_over', '剑下干饭人'],
-      [2, 200, 0, 0, 'steady_under', 'Dario 最爱 VIP'], [0, 20, 2, 0, 'steady_over', '把 Dario 吃破产宗师'],
-    ]) {
-      const [actualKey, actualTitle, width, height, samePng, ticket, ...share] = await play(plan, meal, action);
-      assert.deepEqual([actualKey, actualTitle, width, height, samePng], [key, title, 1080, 1440, true]);
-      assert.ok([ticket, ...share].every((line) => line.includes(`$${usd}/月`)));
-      assert.ok(share.every((line) => line.includes(title)));
+    const QUADRANTS = [
+      [0, 0, [], 'steady_under', 'Dario 最爱 VIP', 'Pro $20/月'],
+      [1, 1, [], 'steady_over', '把 Dario 吃破产宗师', 'Max $100/月'],
+      [2, 0, [0], 'steady_under', 'Dario 最爱 VIP', 'Ultra $200/月'],
+      [0, 0, [0, 1], 'check_under', 'Dario 天使投资人', 'Pro $20/月'],
+      [1, 1, [0, 2, 4], 'check_over', '顶风干饭人', 'Max $100/月'],
+    ];
+    const pngs = new Set();
+    for (const [plan, usage, env, key, title, ticket] of QUADRANTS) {
+      const { first, shares, dialogOpen, dialogImage } = await play(plan, usage, env);
+      const [actualKey, actualTitle, width, height, samePng, filename, meme, memeWidth, cells, eyebrow, readout] = first;
+      assert.deepEqual([actualKey, actualTitle, width, height, samePng, filename, meme, memeWidth], [key, title, 1080, 1440, true, 'cloudmirror-receipt.png', `${key}.webp`, 420]);
+      pngs.add(await js(`document.querySelector('.receipt-preview img').src`));
+      assert.deepEqual(cells.slice(0, 2), ['左：没吃回月费 →', '← 右：吃回月费']);
+      assert.deepEqual(cells.slice(2, 6).map((text) => text.replace('印 · ', '')), ['Dario 最爱 VIP', '把 Dario 吃破产宗师', 'Dario 天使投资人', '顶风干饭人']);
+      assert.equal(cells.filter((text) => text.startsWith('印 · ')).length, 1);
+      assert.equal(cells.find((text) => text.startsWith('印 · ')), `印 · ${title}`);
+      assert.ok(eyebrow.includes(ticket) && eyebrow.includes(`命中 ${env.length} 类`));
+      assert.ok(readout.includes(env.length ? `点亮了 ${env.length} 类` : "没有勾选任何环境项"));
+      assert.equal([dialogOpen, dialogImage].every(Boolean), true, 'long-press preview shows the same PNG');
+      for (const share of shares) {
+        assert.ok(share.includes(ticket) && share.includes(title), 'share text carries the ticket and title');
+      }
+      const drawn = await js(`cardText.splice(0).join(' | ')`);
+      assert.ok(drawn.includes(title) && drawn.includes(ticket) && drawn.includes(`命中 ${env.length} 类`), 'receipt prints title, ticket and lit count');
+      assert.ok(drawn.includes('CLAUDE 订阅体检小票') && drawn.includes('Dario = Claude 母公司 Anthropic CEO') && drawn.includes('cloudmirror.zlxlabs.com'));
+      for (const leak of ['代理、转发或开发调试工具', 'hosts 覆盖或自定义根证书', '容器、虚拟机或托管机器', '语言、地区或设备状态有变化', '独立网关或有自定义 DNS']) {
+        assert.equal(drawn.includes(leak), false, `receipt must not print the chosen items: ${leak}`);
+      }
+      const images = await js(`drawnImages.splice(0)`);
+      assert.ok(images.some(([src, w, x, y, dw, dh]) => src.endsWith(`${key}.webp`) && w === 420 && [x, y, dw, dh].join() === '90,290,360,360'), `meme ${key} painted at 360×360`);
     }
+    assert.equal(pngs.size, QUADRANTS.length, 'every plan/quadrant combination paints its own receipt');
+    assert.equal(await js(`document.querySelector('#quiz-stage').dataset.quadrant`), 'check_over');
+    assert.match(await js(`document.querySelector('#quiz-stage .env-readout').textContent`), /样本示例：clash/);
+    assert.equal(await js(`location.hash`), '');
+
+    // Four-tab evidence lab: checks, dictionary, client comparison, counts and timeline.
+    const lab = async (id) => {
+      await js(`document.querySelector('[data-tab="${id}"]').click()`);
+      return js(`[...document.querySelectorAll('.lab-panel')].filter(node => !node.hidden).map(node => node.id)`);
+    };
+    assert.deepEqual(await lab('checks'), ['lab-checks']);
+    assert.equal(await js(`document.querySelectorAll('#rule-cards .rule-card').length`), 6);
+    assert.deepEqual(await js(`[...document.querySelectorAll('#rule-cards .rule-card')].map(node => node.dataset.rule)`), ['R1', 'R2', 'R3', 'R4', 'R5', 'R6']);
+    assert.ok((await js(`document.querySelector('#rule-cards').textContent`)).includes('正常反例：'));
+    assert.match(await js(`document.querySelector('#rule-version').textContent`), /规则库 v/);
+    assert.deepEqual(await lab('dict'), ['lab-dict']);
+    assert.equal(await js(`document.querySelectorAll('#dict-filters button').length`), 9);
+    const search = async (value) => js(`(async () => {
+      const input = document.querySelector('#dict-search');
+      input.value = ${JSON.stringify(value)};
+      input.dispatchEvent(new Event('input'));
+      await new Promise(resolve => setTimeout(resolve, 0));
+      return [...document.querySelectorAll('#dict-results .dict-item')].map(node => [node.dataset.key, node.className, node.textContent]);
+    })()`);
+    const clash = await search('clash');
+    assert.ok(clash.some(([key, , text]) => key === 'clash' && text.includes('样本') && text.includes('7890')), 'clash hits the reversed sample with its port');
+    assert.ok(clash.some(([key, , text]) => key === 'proxy_and_vpn' && text.includes('本地扩展')), 'clash also hits the local extension');
+    const oneApi = await search('one-api');
+    assert.deepEqual(oneApi.map(([key]) => key), ['api_relay']);
+    assert.ok(oneApi[0][2].includes('样本') && oneApi[0][2].includes('8317'));
+    assert.equal((await search('zzz-nothing')).length, 0);
+    assert.equal(await js(`document.querySelector('#dict-results .dict-empty').textContent`), '没有匹配的软件或端口。');
+    await js(`const input = document.querySelector('#dict-search'); input.value = ''; input.dispatchEvent(new Event('input')); document.querySelector('#dict-filters button:nth-child(2)').click()`);
+    assert.deepEqual(await js(`[...document.querySelectorAll('#dict-results .dict-item')].map(node => node.dataset.key).sort()`),
+      ['clash', 'proxifier', 'proxy_and_vpn', 'shadowsocks', 'sing_box', 'socks', 'squid', 'tunnel', 'v2ray']);
+    assert.equal(await js(`[...document.querySelectorAll('#dict-filters button')].filter(node => node.getAttribute('aria-pressed') === 'true').length`), 1);
+    assert.deepEqual(await lab('clients'), ['lab-clients']);
+    assert.equal(await js(`document.querySelectorAll('#client-table tbody tr').length`), 4);
+    assert.deepEqual(await js(`[...document.querySelectorAll('#client-table tbody tr td:first-child')].map(node => node.textContent)`), ['Claude 桌面版', '网页版', '手机 App', 'Claude Code 终端']);
+    assert.deepEqual(await lab('counts'), ['lab-counts']);
+    assert.deepEqual(await js(`[...document.querySelectorAll('#timeline li')].map(node => node.dataset.event)`), ['sift_titles', 'sift_mobile_location', 'desktop_test', 'public_audits', 'sift_disclosure']);
+    assert.match(await js(`document.querySelector('#lab-counts').textContent`), /185[\s\S]*136[\s\S]*26/);
+    assert.equal(await js(`document.querySelector('#lab-counts a[href^="https://symbolic.software/"]').textContent.includes('Umber Finch')`), true);
+    await js(`document.querySelector('#tab-checks').focus()`);
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 });
+    assert.equal(await js(`document.activeElement.dataset.tab`), 'dict');
+    assert.deepEqual(await lab('checks'), ['lab-checks']);
+
     assert.equal(requests.filter((url) => url === landingAnalytics).length, 1);
-    noUnexpectedRequests(publicUrl, landingAnalytics, ...['data.js', 'landing.js', 'styles.css'].map((asset) => new URL(asset, publicUrl).href));
+    assert.ok(memes.every((url) => requests.includes(url)), 'all four memes load');
+    noUnexpectedRequests(publicUrl, landingAnalytics, ...assets, ...memes);
+    assert.deepEqual(errors, []);
+
+    await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+    await open(publicUrl);
+    assert.equal(await fits(), true, 'mobile: no horizontal overflow');
+    assert.ok(await js(`document.documentElement.scrollHeight > 1000`));
+    await play(2, 1, [0, 1, 2]);
+    assert.equal(await js(`document.querySelector('#quiz-stage').dataset.quadrant`), 'check_over');
+    await lab('clients');
+    assert.equal(await fits(), true, 'client table does not overflow at 390px');
+    await lab('dict');
+    assert.equal(await fits(), true);
     assert.deepEqual(errors, []);
   } finally {
     await browser.dispose();

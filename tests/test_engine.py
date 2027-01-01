@@ -217,6 +217,25 @@ class SyncProcessTests(unittest.TestCase):
         self.change_json('anthropic.json', lambda d: d['rules'][0].pop('scope_note'))
         self.run_red(message='anthropic.rules.scope_note')
 
+    def test_share_qr_must_be_a_closed_square_module_matrix(self):
+        path = self.root / 'rules/anthropic.json'
+        original = path.read_bytes()
+        good = read_json(path)['share_qr']
+        self.assertEqual((good['size'], len(good['rows'])), (29, 29))
+        self.assertIn('"size":29,"rows":["' + good['rows'][0] + '"', (self.root / 'docs/data.js').read_text(encoding='utf-8'))
+        for name, change, message in (
+            ('short_row', lambda d: d['share_qr']['rows'].__setitem__(3, '101'), 'share_qr.rows'),
+            ('non_binary', lambda d: d['share_qr']['rows'].__setitem__(0, '2' * 29), 'share_qr.rows'),
+            ('missing_rows', lambda d: d['share_qr'].pop('rows'), 'share_qr.rows'),
+            ('extra_url', lambda d: d['share_qr'].update(url='https://example.invalid'), 'share_qr: unknown field'),
+            ('even_size', lambda d: d['share_qr'].update(size=28), 'share_qr.size'),
+        ):
+            with self.subTest(name):
+                path.write_bytes(original)
+                self.change_json('anthropic.json', change)
+                self.run_red(message=message)
+        path.write_bytes(original)
+
     def test_invalid_json(self):
         path = self.root / 'rules/openai.json'
         for raw in ('{"not closed":', '{"probes": null, "probes": null}', '{"number": NaN}'):
