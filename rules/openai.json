@@ -1,0 +1,41 @@
+{
+  "vendor_id": "openai",
+  "label": "OpenAI",
+  "probes": null,
+  "policies": [
+    {
+      "id": "supported_regions",
+      "title": "支持地区",
+      "date": "2026-12-28 ~ 12-31",
+      "evidence_level": "A",
+      "probe_status": "active_policy",
+      "summary": "ChatGPT 和 OpenAI API 应从帮助中心列表中的支持地区使用；从非支持地区访问或提供访问可能导致账号被阻止或暂停。",
+      "sources": [
+        "https://help.openai.com/en/articles/7947663-chatgpt-and-openai-api-supported-countries-and-territories"
+      ]
+    },
+    {
+      "id": "travel",
+      "title": "旅行访问",
+      "date": "2026-12-28 ~ 12-31",
+      "evidence_level": "A",
+      "probe_status": "active_policy",
+      "summary": "即使账号在支持地区创建，前往非支持地区旅行时也可能无法登录或访问 ChatGPT / API。",
+      "sources": [
+        "https://help.openai.com/en/articles/9131992-chatgpt-and-api-services-in-unsupported-countries-and-territories"
+      ]
+    },
+    {
+      "id": "payment",
+      "title": "支付方式",
+      "date": "2026-12-28 ~ 12-31",
+      "evidence_level": "A",
+      "probe_status": "active_policy",
+      "summary": "付款卡须由支持地区的银行签发；使用支持名单以外的支付方式，官方原文为 “will result in you being blocked from using our services”。",
+      "sources": [
+        "https://help.openai.com/en/articles/9131992-chatgpt-and-api-services-in-unsupported-countries-and-territories",
+        "https://help.openai.com/en/articles/7232916-why-was-my-credit-card-declined"
+      ]
+    }
+  ]
+}

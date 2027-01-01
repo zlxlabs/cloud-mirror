@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "rules_version": "2027.01.1",
+  "tool_min_version": "1.0.0",
+  "updated_at": "2027-01-01",
+  "vendors": [
+    {
+      "id": "anthropic",
+      "path": "anthropic.json"
+    },
+    {
+      "id": "openai",
+      "path": "openai.json"
+    }
+  ]
+}

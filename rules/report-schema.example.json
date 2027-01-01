@@ -1,0 +1,186 @@
+{
+  "scan": {
+    "schema": "cloud-mirror.scan.v3",
+    "tool_version": "1.0.0",
+    "rules_version": "2027.01.1",
+    "redaction_mode": "strict_whitelist",
+    "scanned_at_utc": "2027-01-01T01:00:00Z",
+    "collector_diagnostics": [
+      {
+        "collector_id": "hardware_dmi_serial",
+        "state": "read_error",
+        "error_class": "permission_denied"
+      },
+      {
+        "collector_id": "process_patterns",
+        "state": "ok",
+        "error_class": null
+      }
+    ],
+    "unobservable_server_boundary": {
+      "state": "not_observable",
+      "blindspot_ids": [
+        "mobile_state",
+        "browser_state",
+        "service_records",
+        "server_linkage"
+      ]
+    },
+    "anchor_summary": {
+      "app_soft": {
+        "present": 2
+      },
+      "os_hard": {
+        "present": 4
+      },
+      "hw_hard": {
+        "read_error": 1,
+        "present": 1
+      },
+      "lan_anchor": {
+        "present": 1
+      }
+    },
+    "anchor_observations": [
+      {
+        "anchor_id": "os_machine_id",
+        "state": "present"
+      },
+      {
+        "anchor_id": "hardware_dmi_serial",
+        "state": "read_error"
+      },
+      {
+        "anchor_id": "filesystem_uuids",
+        "state": "present"
+      },
+      {
+        "anchor_id": "default_gateway_router_mac",
+        "state": "present"
+      },
+      {
+        "anchor_id": "default_route_nic_mac",
+        "state": "present"
+      },
+      {
+        "anchor_id": "claude_json_user_id",
+        "state": "present"
+      },
+      {
+        "anchor_id": "claude_desktop_state_dir",
+        "state": "present"
+      },
+      {
+        "anchor_id": "hostname",
+        "state": "present"
+      },
+      {
+        "anchor_id": "timezone_and_locale",
+        "state": "present"
+      }
+    ],
+    "observations": [
+      {
+        "rule_id": "R1",
+        "kind": "process_pattern",
+        "category": "clash",
+        "count": 1,
+        "evidence_level": "B"
+      }
+    ]
+  },
+  "diff": {
+    "schema": "cloud-mirror.diff.v3",
+    "tool_version": "1.0.0",
+    "rules_version": "2027.01.1",
+    "redaction_mode": "strict_whitelist",
+    "before_captured_at": "2027-01-01T00:00:00Z",
+    "after_captured_at": "2027-01-01T01:00:00Z",
+    "collector_diagnostics": [
+      {
+        "collector_id": "hardware_dmi_serial",
+        "state": "read_error",
+        "error_class": "permission_denied"
+      },
+      {
+        "collector_id": "default_gateway_router_mac",
+        "state": "ok",
+        "error_class": null
+      }
+    ],
+    "unobservable_server_boundary": {
+      "state": "not_observable",
+      "blindspot_ids": [
+        "mobile_state",
+        "browser_state",
+        "service_records",
+        "server_linkage"
+      ]
+    },
+    "anchor_summary": {
+      "app_soft": {
+        "CHANGED": 1,
+        "CONFIRMED_REMOVED": 1
+      },
+      "os_hard": {
+        "UNCHANGED": 3,
+        "ADDED": 1
+      },
+      "hw_hard": {
+        "INCOMPARABLE": 1,
+        "UNCHANGED": 1
+      },
+      "lan_anchor": {
+        "INCOMPARABLE": 1
+      }
+    },
+    "anchor_observations": [
+      {
+        "anchor_id": "os_machine_id",
+        "status": "UNCHANGED",
+        "substatus": null
+      },
+      {
+        "anchor_id": "hardware_dmi_serial",
+        "status": "INCOMPARABLE",
+        "substatus": null
+      },
+      {
+        "anchor_id": "filesystem_uuids",
+        "status": "ADDED",
+        "substatus": null
+      },
+      {
+        "anchor_id": "default_gateway_router_mac",
+        "status": "INCOMPARABLE",
+        "substatus": "not_observed"
+      },
+      {
+        "anchor_id": "default_route_nic_mac",
+        "status": "UNCHANGED",
+        "substatus": null
+      },
+      {
+        "anchor_id": "claude_json_user_id",
+        "status": "CHANGED",
+        "substatus": null
+      },
+      {
+        "anchor_id": "claude_desktop_state_dir",
+        "status": "CONFIRMED_REMOVED",
+        "substatus": null
+      },
+      {
+        "anchor_id": "hostname",
+        "status": "UNCHANGED",
+        "substatus": null
+      },
+      {
+        "anchor_id": "timezone_and_locale",
+        "status": "UNCHANGED",
+        "substatus": null
+      }
+    ],
+    "observations": []
+  }
+}
