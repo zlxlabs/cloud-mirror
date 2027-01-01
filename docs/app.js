@@ -228,6 +228,31 @@
     return typeof value === 'number' && isFinite(value) && value >= 0 ? Math.min(Math.floor(value), 9999) : 0;
   }
 
+  function sanitizeNetwork(raw, spec) {
+    if (!isPlainObject(raw) || raw.checked !== true) return null;
+    var project = function (row, enums, codes) {
+      row = isPlainObject(row) ? row : {};
+      var safe = {};
+      Object.keys(enums).forEach(function (key) {
+        safe[key] = enums[key].includes(row[key]) ? row[key] : enums[key][0];
+      });
+      Object.keys(codes).forEach(function (key) {
+        var value = row[key];
+        safe[key] = typeof value === 'string' && value.length === codes[key] && !/[^A-Z]/.test(value) ? value : null;
+      });
+      return safe;
+    };
+    var safe = project(raw, spec.summary_states, { egress_country: 2, direct_country: 2, ipv4_country: 2, ipv6_country: 2 });
+    safe.checked = true;
+    safe.proxy_env_set = raw.proxy_env_set === true;
+    var domains = isPlainObject(raw.domains) ? raw.domains : {};
+    safe.domains = {};
+    spec.domains.forEach(function (host) {
+      safe.domains[host] = project(domains[host], spec.domain_states, { country: 2, colo: 3 });
+    });
+    return safe;
+  }
+
   function sanitizeReportForShare(report, kind, rules) {
     var anthro = rules.vendors.anthropic;
     var anchorsById = new Map(anthro.anchors.map(function (anchor) { return [anchor.id, anchor]; }));
@@ -288,6 +313,7 @@
       summary: summary,
       hits: hits,
       blindspotIds: blindspotIds,
+      networkQuality: kind === 'scan' ? sanitizeNetwork(report.network_quality, anthro.network_qc) : null,
       readErrors: observations.filter(function (item) { return item[stateKey] === 'read_error'; }).length,
     };
   }
@@ -296,6 +322,41 @@
     return DIFF_STATUSES.concat(SCAN_STATES).filter(function (key) { return counts[key]; })
       .map(function (key) { return (DIFF_STATUS_LABEL[key] || SCAN_STATE_LABEL[key]) + ' ' + counts[key] + ' 项'; })
       .join('，');
+  }
+
+  var NETWORK_TITLE = '网络出口体检（显式联网实测）';
+  var NETWORK_BOUNDARY = '本地不可测网络边界';
+  var NETWORK_CROSSCHECK = '可自行在 ipqc.cc/claude 交叉核验；该站会看到访问出口。';
+  var NETWORK_STATES = {
+    ok_2xx_3xx: '2xx / 3xx', auth_401: '401 需认证', blocked_403: '403 拒绝', rate_limited_429: '429 限流',
+    server_5xx: '5xx 服务端错误', other_http: '其他 HTTP 响应', timeout: '超时', network_error: '网络错误',
+    lt_500ms: '< 500 ms', '500ms_to_2s': '500 ms – < 2 s', gte_2s: '≥ 2 s',
+    unavailable: '无国家码', consistent: '国家码一致', country_mismatch: '跨国分裂', partial: '仅部分可比',
+    supported: '在支持地区清单', unsupported: '不在支持地区清单', unknown: '未知',
+    aligned: '当前 UTC 偏移一致', offset_diff: '当前 UTC 偏移不同', cross_region_diff: 'IANA 时区大区不同',
+    observed: '已测到', no_country: '未获国家码', ipv4_only: '仅观测到 IPv4', ipv6_only: '仅观测到 IPv6',
+    direct_only: '本次未经终端 HTTP 代理', proxied_same_country: '代理与直连同国',
+    proxied_split_country: '代理与直连跨国', direct_unreachable: '直连失败',
+    hosting_datacenter: '云商 / 机房特征', cdn_or_tunnel: 'CDN / 隧道特征', isp_or_residential_unverified: '未匹配机房特征（未验证家宽）',
+  };
+
+  function networkSummary(q) {
+    var name = function (value) { return NETWORK_STATES[value] || value; };
+    var withCountry = function (state, code) { return name(state) + (code ? '（' + code + '）' : ''); };
+    return [
+      '域名出口：' + name(q.domain_route_consistent),
+      '出口地区：' + withCountry(q.region_support, q.egress_country) + ' · 时区：' + name(q.timezone_alignment),
+      'IPv4 ' + withCountry(q.ipv4_state, q.ipv4_country) + ' · IPv6 ' + withCountry(q.ipv6_state, q.ipv6_country) + ' · ' + name(q.dual_stack_consistency),
+      '代理变量：' + (q.proxy_env_set ? '已设置' : '未设置') + ' · ' + name(q.proxy_route_consistency) + (q.direct_country ? '（直连 ' + q.direct_country + '）' : ''),
+      '网络类型（公开粗参考）：' + name(q.network_type_hint),
+    ];
+  }
+
+  function networkRows(q) {
+    return Object.keys(q.domains).map(function (host) {
+      var row = q.domains[host];
+      return [host, NETWORK_STATES[row.http_state] || row.http_state, NETWORK_STATES[row.latency] || row.latency, row.country || '—', row.colo || '—'];
+    });
   }
 
   function reportShareModel(clean, rules) {
@@ -331,6 +392,12 @@
         ? clean.hits.map(function (hit) { return hit.ruleId + ' ' + hit.title + (hit.category ? '（' + hit.category + '）' : '') + ' ×' + hit.count; })
         : ['未命中任何已记录规则'],
     });
+    if (clean.networkQuality) {
+      sections.push({ heading: NETWORK_TITLE, lines: networkRows(clean.networkQuality).map(function (row) { return row.join(' · '); })
+        .concat(networkSummary(clean.networkQuality)) });
+      sections.push({ heading: NETWORK_BOUNDARY, lines: anthro.network_qc.blindspots.map(function (spot) { return spot.label; })
+        .concat(anthro.network_qc.network_types.scope_note, NETWORK_CROSSCHECK) });
+    }
     if (clean.blindspotIds.length) {
       sections.push({
         heading: '端外盲区（本机不可见）',
@@ -657,6 +724,32 @@
     return wrap;
   }
 
+  function renderNetwork(doc, quality, spec) {
+    return el(doc, 'section', { className: 'panel network-qc' }, [
+      el(doc, 'h3', { text: NETWORK_TITLE }),
+      el(doc, 'div', { className: 'table-wrap' }, [el(doc, 'table', { className: 'net-matrix' }, [
+        el(doc, 'thead', {}, [el(doc, 'tr', {}, ['核心域名', 'HTTP 档位', '耗时', '国家码', '边缘节点'].map(function (label) {
+          return el(doc, 'th', { scope: 'col', text: label });
+        }))]),
+        el(doc, 'tbody', {}, networkRows(quality).map(function (row) {
+          return el(doc, 'tr', {}, row.map(function (cell, index) {
+            return el(doc, index === 0 ? 'th' : 'td', { scope: index === 0 ? 'row' : null, text: cell });
+          }));
+        })),
+      ])]),
+      el(doc, 'ul', { className: 'network-summary' }, networkSummary(quality).map(function (line) {
+        return el(doc, 'li', {}, [badge(doc, 'badge-status', line)]);
+      })),
+      el(doc, 'p', { className: 'muted small', text: spec.region_policy.scope_note + ' 双栈探测绕过终端 HTTP 代理；也会提示代理与直连 IPv6 的跨国差异。' }),
+      el(doc, 'aside', { className: 'boundary' }, [
+        el(doc, 'h4', { text: NETWORK_BOUNDARY }),
+        el(doc, 'p', { className: 'muted', text: spec.network_types.scope_note }),
+        el(doc, 'ul', {}, spec.blindspots.map(function (spot) { return el(doc, 'li', { text: spot.label }); })),
+        el(doc, 'p', { className: 'muted', text: NETWORK_CROSSCHECK }),
+      ]),
+    ]);
+  }
+
   function renderReport(doc, view, result, rules, actions) {
     var body = view.querySelector('[data-slot="report-body"]');
     var notices = view.querySelector('[data-slot="report-notices"]');
@@ -692,7 +785,7 @@
     var labels = new Map(anthro.out_of_band_blindspots.map(function (spot) { return [spot.id, spot]; }));
     var hits = new Map(clean.hits.map(function (hit) { return [hit.ruleId, hit]; }));
     var shareActions = el(doc, 'div', { className: 'share-actions' });
-    var model = buildShareCardModel({ type: 'report', kind: result.kind, report: result.report }, rules);
+    var model = reportShareModel(clean, rules);
     var exportButton = function (label, handler) {
       return el(doc, 'button', {
         type: 'button', className: 'btn btn-primary', text: label,
@@ -719,6 +812,7 @@
     ]));
     body.appendChild(el(doc, 'h3', { className: 'block-title', text: result.kind === 'diff' ? '分层锚点对比' : '本机持久锚点' }));
     body.appendChild(renderAnchors(doc, result, rules));
+    if (clean.networkQuality) body.appendChild(renderNetwork(doc, clean.networkQuality, anthro.network_qc));
     if (result.kind === 'diff') {
       body.appendChild(el(doc, 'details', { className: 'legend' }, [
         el(doc, 'summary', { text: '五态徽章含义（点开）' }),

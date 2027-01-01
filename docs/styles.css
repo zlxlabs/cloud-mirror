@@ -121,6 +121,15 @@ li { margin: 0 0 6px; }
   border: 1.5px solid var(--line-strong); background: #fff; color: var(--fg); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; text-decoration: none;
 }
 .btn:hover { background: var(--gray-bg); }
+.star-link { gap: 6px; }
+.report-star { padding-block: 12px; border-top: 1px solid var(--line); }
+.network-qc { margin: 16px 0; }
+.network-qc .table-wrap { overflow-x: auto; }
+.net-matrix { border-collapse: collapse; width: 100%; text-align: left; margin: 8px 0; }
+.net-matrix th, .net-matrix td { border-bottom: 1px solid var(--line); padding: 5px 8px; }
+.network-summary { display: flex; flex-wrap: wrap; gap: 4px 8px; list-style: none; padding: 0; margin: 8px 0; }
+.network-summary .badge { white-space: normal; }
+.network-qc .boundary { margin: 10px 0 0; }
 .btn-primary { background: var(--line-strong); color: #fff; }
 .btn-primary:hover { background: #000; }
 .btn.is-active { background: var(--blue-bg); border-color: var(--blue); color: var(--blue); }

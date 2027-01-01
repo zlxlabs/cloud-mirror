@@ -1,4 +1,5 @@
 import hashlib
+import io
 import json
 import os
 import re
@@ -10,12 +11,13 @@ import tempfile
 import unittest
 from contextlib import nullcontext
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(ROOT / 'scripts'))
 import behavior_check
+import client_check
 from cloudmirror import engine, output
 
 USER = 'private-user-CANARY'
@@ -42,9 +44,10 @@ class PrivacyTests(unittest.TestCase):
         for value in (USER, HOST, IP, PATH, RAW, DIGEST, ATTACK):
             self.assertNotIn(value, text)
 
-    def assert_contract(self, report, kind):
+    def assert_contract(self, report, kind, *, network=False):
         example = self.examples[kind]
-        self.assertEqual(report.keys(), example.keys())
+        keys = example.keys() if network else example.keys() - {'network_quality'}
+        self.assertEqual(report.keys(), keys)
         self.assertEqual(report['schema'], example['schema'])
         self.assertEqual(report['redaction_mode'], example['redaction_mode'])
         self.assertEqual(report['unobservable_server_boundary'], example['unobservable_server_boundary'])
@@ -69,7 +72,8 @@ class PrivacyTests(unittest.TestCase):
         self.assertTrue(report['collector_diagnostics'])
         for diag in report['collector_diagnostics']:
             self.assertEqual(diag.keys(), example['collector_diagnostics'][0].keys())
-            self.assertIn(diag['collector_id'], catalog.keys() | {'process_patterns'})
+            self.assertIn(diag['collector_id'], catalog.keys() | {'process_patterns'} |
+                          ({engine.NETWORK_DIAGNOSTIC} if network else set()))
             self.assertIn(diag['state'], ('ok', 'read_error', 'unsupported'))
             if diag['state'] == 'read_error':
                 self.assertIn(diag['error_class'], engine.ERRORS)
@@ -240,10 +244,17 @@ sys.path.insert(0, str(Path(sys.argv[0]).parent))
 sys.addaudithook(check)
 runpy.run_path(sys.argv[0], run_name='__main__')
 '''
-        offline = subprocess.run([sys.executable, '-c', guard, str(app / 'scripts/client_check.py'), '--scan'],
-                                 cwd=cwd, env=env, capture_output=True, encoding='utf-8', timeout=90)
-        self.assertEqual(offline.returncode, 0, offline.stderr)
-        self.assert_contract(json.loads(offline.stdout), 'scan')
+        def offline_cli(*args):
+            child = subprocess.run([sys.executable, '-c', guard, str(app / 'scripts/client_check.py'), *args],
+                                   cwd=cwd, env=env, capture_output=True, encoding='utf-8', timeout=90)
+            self.assertEqual(child.returncode, 0, child.stderr)
+            self.assertNotIn('[Y/n]', child.stderr)
+            return json.loads(child.stdout)
+
+        self.assert_contract(offline_cli('--scan'), 'scan')
+        offline_cli('--snapshot', 'audit.json')
+        self.assert_contract(offline_cli('--diff', 'audit.json'), 'diff')
+        (cwd / 'audit.json').unlink()
         self.assertEqual(set(self.root.rglob('*')), baseline)
         self.assertEqual(json.loads(cli('--scan', '--include-digests').stdout)['local_digests']['claude_json_user_id']['digest'], DIGEST)
 
@@ -297,6 +308,63 @@ runpy.run_path(sys.argv[0], run_name='__main__')
         self.assertIn('HTML-ASSET-UNREADABLE: app.js', child.stderr)
         self.assertFalse((cwd / 'missing.html').exists())
 
+    def test_real_cli_network_payloads_redact_injected_fields(self):
+        canaries = ('198.51.100.42', '2001:db8::42', 'http://canaryuser:canarypass@proxy.example:8080',
+                    'canaryuser', 'canarypass', 'RAW_CANARY_ORG', ATTACK)
+        script = '''
+import json, runpy, sys
+from pathlib import Path
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(sys.argv[1]).parent))
+from cloudmirror import engine
+canaries = json.loads(sys.argv[2])
+sys.argv = [sys.argv[1], *sys.argv[3:]]
+
+def no_network(event, _):
+    if event.startswith('socket.'):
+        raise AssertionError(event)
+
+sys.addaudithook(no_network)
+
+def tainted(spec, system, diagnostics):
+    diagnostics.append(engine._diag('NETWORK-QC-DEGRADED', 'read_error', canaries[5]))
+    return dict(checked=True, domains={
+        spec['domains'][0]: dict(http_state='blocked_403', country='US', colo='SJC', latency='lt_500ms', raw=canaries[-1]),
+        spec['domains'][1]: dict(http_state=canaries[-1], country=canaries[0], colo=canaries[1], proxy=canaries[2]),
+        canaries[1]: {'ip': canaries[0]},
+    }, egress_country=canaries[0], ipv6_country=canaries[1], proxy_env_set=canaries[2],
+       proxy_route_consistency=canaries[2], network_type_hint=canaries[5], response=' '.join(canaries))
+
+engine._network = tainted
+runpy.run_path(sys.argv[0], run_name='__main__')
+'''
+        report_path = self.root / 'network.html'
+
+        def cli(*args):
+            child = subprocess.run([sys.executable, '-c', script, str(ROOT / 'scripts/client_check.py'),
+                                    json.dumps(canaries), '--scan', '--network', *args], capture_output=True, encoding='utf-8', timeout=90)
+            self.assertEqual(child.returncode, 0, child.stderr)
+            self.assertIn('NETWORK-QC-DEGRADED', child.stderr)
+            self.assertNotIn('[Y/n]', child.stderr)
+            self.assertFalse(any(value in child.stdout or value in child.stderr for value in canaries))
+            return child.stdout
+
+        report = json.loads(cli('--report-html', str(report_path)))
+        self.assert_contract(report, 'scan', network=True)
+        network = report['network_quality']
+        self.assertEqual(network.keys(), self.examples['scan']['network_quality'].keys())
+        self.assertEqual(set(network['domains']), set(self.rules['vendors']['anthropic']['network_qc']['domains']))
+        self.assertEqual(network['domains']['claude.ai'], dict(country='US', colo='SJC', http_state='blocked_403', latency='lt_500ms'))
+        self.assertEqual(network['domains']['api.anthropic.com'], dict(country=None, colo=None, http_state='network_error', latency='unknown'))
+        self.assertIs(network['proxy_env_set'], False)
+        self.assertIsNone(network['ipv6_country'])
+        self.assertEqual(network['network_type_hint'], 'unknown')
+        self.assertIn('claude.ai blocked_403 lt_500ms US SJC', cli('--card'))
+        document = report_path.read_text(encoding='utf-8')
+        self.assertFalse(any(value in document for value in canaries))
+        self.assertEqual(json.loads(re.search(r'id="cloudmirror-report-data" type="application/json">(.*?)</script>',
+                                               document, re.S)[1]), report)
+
     def test_rules_cli_fails_fast_without_hardcoded_fallback(self):
         rules = self.root / 'rules'
         shutil.copytree(ROOT / 'rules', rules)
@@ -329,6 +397,72 @@ runpy.run_path(sys.argv[0], run_name='__main__')
         updated['vendors'][0]['path'] = '../anthropic.json'
         manifest.write_text(json.dumps(updated), encoding='utf-8')
         run(2, 'RULES-PATH')
+
+
+class StarPromptTests(unittest.TestCase):
+    def cli(self, answer='\n', *, tty=(True, True, True), argv=('--scan',), env=None, gh='fake-gh', gh_result=0):
+        stdin, stdout, stderr = io.StringIO(), io.StringIO(), io.StringIO()
+        for stream, interactive in zip((stdin, stdout, stderr), tty):
+            stream.isatty = lambda interactive=interactive: interactive
+        payload = {'schema': 'cloud-mirror.scan.v3'}
+
+        def read():
+            self.assertEqual(json.loads(stdout.getvalue()), payload, 'stdout must be complete before asking')
+            self.assertIn('[Y/n]', stderr.getvalue())
+            run.assert_not_called()
+            browser.assert_not_called()
+            if isinstance(answer, BaseException):
+                raise answer
+            return answer
+
+        stdin.readline = Mock(side_effect=read)
+        error = gh_result if isinstance(gh_result, BaseException) else None
+        with (patch.dict(os.environ, env or {}, clear=True),
+              patch.object(sys, 'argv', ['client_check.py', *argv]), patch.object(sys, 'stdin', stdin),
+              patch.object(sys, 'stdout', stdout), patch.object(sys, 'stderr', stderr),
+              patch.object(engine, 'run_scan'), patch.object(output, 'redact_scan', return_value=payload),
+              patch.object(client_check.shutil, 'which', return_value=gh) as which,
+              patch.object(client_check.subprocess, 'run', return_value=Mock(returncode=gh_result), side_effect=error) as run,
+              patch.object(client_check.webbrowser, 'open') as browser):
+            self.assertEqual(client_check.main(), 0)
+        self.assertEqual(json.loads(stdout.getvalue()), payload)
+        return stderr.getvalue(), stdin.readline, which, run, browser
+
+    def test_star_silent_for_each_non_tty_and_opt_out(self):
+        cases = [{'tty': tuple(j != i for j in range(3))} for i in range(3)]
+        cases += [{'argv': ('--scan', '--no-star-prompt')}, {'env': {'CI': ''}}, {'env': {'CLOUDMIRROR_NO_STAR_PROMPT': '1'}}]
+        for case in cases:
+            with self.subTest(case=case):
+                text, *calls = self.cli(**case)
+                self.assertEqual(text, '')
+                for spy in calls:
+                    spy.assert_not_called()
+
+    def test_star_confirm_enter_exact_gh_command_and_no_browser(self):
+        text, read, which, run, browser = self.cli()
+        self.assertIn('感谢', text)
+        read.assert_called_once_with()
+        which.assert_called_once_with('gh')
+        run.assert_called_once_with(['fake-gh', 'api', '-X', 'PUT', '/user/starred/zlxlabs/cloud-mirror'],
+                                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=8)
+        browser.assert_not_called()
+
+    def test_star_confirm_gh_failure_timeout_or_absence_opens_browser(self):
+        for case in ({'gh_result': 1}, {'gh_result': subprocess.TimeoutExpired('gh', 8)}, {'gh': None}):
+            with self.subTest(case=case):
+                text, _, _, run, browser = self.cli('yes\n', **case)
+                browser.assert_called_once_with('https://github.com/zlxlabs/cloud-mirror')
+                self.assertIn('https://github.com/zlxlabs/cloud-mirror', text)
+                self.assertEqual(run.call_count, int('gh' not in case))
+
+    def test_star_no_eof_or_interrupt_never_calls_external_tools(self):
+        for answer in ('n\n', '', KeyboardInterrupt()):
+            with self.subTest(answer=answer):
+                text, read, _, run, browser = self.cli(answer)
+                self.assertTrue(text.endswith('[Y/n] '))
+                read.assert_called_once_with()
+                run.assert_not_called()
+                browser.assert_not_called()
 
 
 class BehaviorTests(unittest.TestCase):

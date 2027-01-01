@@ -154,9 +154,76 @@ def _validate_probes(probes):
         _strings(probes[key]['fields'], key)
 
 
+NETWORK_DIAGNOSTIC = 'NETWORK-QC-DEGRADED'
+
+
+def project_network_quality(raw, spec):
+    """Rebuild the scan-only contract (also used to validate the published example)."""
+    if not isinstance(raw, dict) or raw.get('checked') is not True:
+        return None
+
+    def record(value, enums, **codes):
+        value = value if isinstance(value, dict) else {}
+        result = {key: value[key] if value.get(key) in allowed else allowed[0] for key, allowed in enums.items()}
+        for key, width in codes.items():
+            code = value.get(key)
+            result[key] = code if isinstance(code, str) and re.fullmatch(r'[A-Z]{%d}' % width, code) else None
+        return result
+
+    domains = raw.get('domains')
+    domains = domains if isinstance(domains, dict) else {}
+    return dict(record(raw, spec['summary_states'], egress_country=2, direct_country=2, ipv4_country=2, ipv6_country=2),
+                checked=True, proxy_env_set=raw.get('proxy_env_set') is True,
+                domains={host: record(domains.get(host), spec['domain_states'], country=2, colo=3)
+                         for host in spec['domains']})
+
+
+def _validate_network(spec):
+    _closed(spec, 'network_qc', domains=list, region_policy=dict, network_types=dict, blindspots=list,
+            domain_states=dict, summary_states=dict)
+    _strings(spec['domains'], 'network_qc.domains')
+    _require(len(spec['domains']) == 4 and all(re.fullmatch(r'[a-z0-9-]+(?:\.[a-z0-9-]+)+', host)
+             for host in spec['domains']), 'network_qc.domains')
+    policy = spec['region_policy']
+    _closed(policy, 'region_policy', evidence_level=str, checked_on=str, source=str, scope_note=str,
+            supported=list, unsupported=list, restricted=list)
+    _require(policy['evidence_level'] == 'A' and policy['source'] == 'https://www.anthropic.com/supported-countries', 'region_policy')
+    try:
+        date.fromisoformat(policy['checked_on'])
+    except ValueError:
+        _require(False, 'region_policy.checked_on')
+    countries = []
+    for key in ('supported', 'unsupported', 'restricted'):
+        _strings(policy[key], f'region_policy.{key}')
+        countries.extend(policy[key])
+    _require(len(set(countries)) == len(countries) and all(re.fullmatch(r'[A-Z]{2}', code) for code in countries), 'region_policy country codes')
+    hints = spec['network_types']
+    _closed(hints, 'network_types', evidence_level=str, scope_note=str, asn=dict, keywords=dict)
+    _require(hints['evidence_level'] == 'D', 'network_types.evidence_level')
+    for key in ('asn', 'keywords'):
+        _closed(hints[key], f'network_types.{key}', hosting_datacenter=list, cdn_or_tunnel=list)
+        for values in hints[key].values():
+            _strings(values, f'network_types.{key}')
+            if key == 'asn':
+                _require(all(re.fullmatch(r'AS[1-9][0-9]*', value) for value in values), 'network_types.asn')
+    for group, fields in (
+        ('domain_states', ('http_state', 'latency')),
+        ('summary_states', ('domain_route_consistent', 'region_support', 'timezone_alignment', 'ipv4_state', 'ipv6_state',
+                            'dual_stack_consistency', 'proxy_route_consistency', 'network_type_hint')),
+    ):
+        _closed(spec[group], group, **dict.fromkeys(fields, list))
+        for key, values in spec[group].items():
+            _strings(values, key)
+            _require(all(re.fullmatch(r'[a-z0-9][a-z0-9_]{0,39}', value) for value in values), key)
+    spots = _by_id(spec['blindspots'], 'network_qc.blindspots', label=str)
+    _require(spots.keys() == {'commercial_blacklist', 'slash24_neighbor_pollution', 'authoritative_dns_leak',
+                             'webrtc_stun_leak'}, 'network_qc.blindspots')
+
+
 def _validate_anthropic(vendor):
     _shape(vendor, 'anthropic', probes=dict, rules=list, anchors=list, out_of_band_blindspots=list, simulator=dict,
-           timeline=list, surfaces=list, signal_framework=list)
+           timeline=list, surfaces=list, signal_framework=list, network_qc=dict)
+    _validate_network(vendor['network_qc'])
     rules = _by_id(vendor['rules'], 'anthropic.rules', title=str, sensitivity=str, evidence_level=str,
                    probe_status=str, source_groups=list, scope_note=str, plain_explanation=str)
     core_ids = {f'R{i}' for i in range(1, 7)}
@@ -226,7 +293,11 @@ def _validate_examples(examples, manifest, vendor):
         times = ('scanned_at_utc',) if kind == 'scan' else ('before_captured_at', 'after_captured_at')
         _closed(report, kind, schema=str, tool_version=str, rules_version=str, redaction_mode=str, collector_diagnostics=list,
                 unobservable_server_boundary=dict, anchor_summary=dict, anchor_observations=list, observations=list,
-                **dict.fromkeys(times, str))
+                **dict.fromkeys(times, str),
+                **({'network_quality': (dict, type(None))} if kind == 'scan' and 'network_quality' in report else {}))
+        if kind == 'scan' and (quality := report.get('network_quality')) is not None:
+            unchecked = quality.keys() == {'checked'} and quality['checked'] is False
+            _require(unchecked or project_network_quality(quality, vendor['network_qc']) == quality, 'scan.network_quality')
         _require(report['schema'] == f'cloud-mirror.{kind}.v3' and report['redaction_mode'] == 'strict_whitelist', kind)
         _require(re.fullmatch(SEMVER, report['tool_version']) and report['rules_version'] == manifest['rules_version'], f'{kind}: version mismatch')
         for time in times:
@@ -243,7 +314,8 @@ def _validate_examples(examples, manifest, vendor):
         _require(boundary['state'] == 'not_observable' and set(boundary['blindspot_ids']) == blindspots, 'unobservable_server_boundary')
         for diag in report['collector_diagnostics']:
             _closed(diag, 'collector_diagnostics', collector_id=str, state=str, error_class=(str, type(None)))
-            _member(diag['collector_id'], anchors.keys() | {'process_patterns'}, 'collector_id')
+            _member(diag['collector_id'], anchors.keys() | {'process_patterns'} |
+                    ({NETWORK_DIAGNOSTIC} if kind == 'scan' else set()), 'collector_id')
             _member(diag['state'], {'ok', 'read_error', 'unsupported'}, 'collector_diagnostics.state')
             if diag['state'] == 'read_error':
                 _member(diag['error_class'], {'permission_denied', 'command_missing', 'timeout', 'io_error', 'parse_error'}, 'error_class')
@@ -324,8 +396,19 @@ def _reference_blocks(data):
     events += [(item['date'], f"**OpenAI｜{item['title']}**：{item['summary']} [帮助中心]({item['sources'][0]})", item['evidence_level'])
                for item in data['vendors']['openai']['policies']]
     events.sort(key=lambda row: row[0])
+    network = anthro['network_qc']
+    policy = network['region_policy']
+    network_policy = (
+        '端点：' + '、'.join(f'`{host}`' for host in network['domains']) + '\n\n' +
+        f"**【{policy['evidence_level']}】** [官方地区清单]({policy['source']})（核查 `{policy['checked_on']}`）。" +
+        '未列入的参考码：' + '、'.join(policy['unsupported']) + '；有次国家级例外：' + '、'.join(policy['restricted']) +
+        '。' + policy['scope_note']
+    )
+    types = network['network_types']
+    network_limits = f"**【{types['evidence_level']}】** {types['scope_note']}\n\n" + '\n'.join(
+        f"- {spot['label']}" for spot in network['blindspots'])
     return {
-        '01-claude-probes.md': dict(version=version,
+        '01-claude-probes.md': dict(version=version, network=network_policy,
             timeline=_table(('日期', '事件与核查口径', '证据等级'), ((f'`{day}`', text, f'**【{ev}】**') for day, text, ev in events)),
             surfaces=_table(('端面', '公开证实内容与版本范围', '现状与待核边界'),
                             ((s['label'], s['evidence'], s['scope_note']) for s in anthro['surfaces']))),
@@ -333,7 +416,7 @@ def _reference_blocks(data):
             rules=_table(('记录', '对应组', '证据等级', '状态', '适用边界'),
                          ((f"`{r['id']}` {r['title']}", '、'.join(map(str, r['source_groups'])) or '独立记录',
                            f"**【{r['evidence_level']}】**", f"`{r['probe_status']}`", r['scope_note']) for r in anthro['rules']))),
-        '03-scoring-and-tiers.md': dict(version=version,
+        '03-scoring-and-tiers.md': dict(version=version, network=network_limits,
             signals=_table(('信号来源', '典型例子', '必须写清的边界'),
                            ((s['label'], s['examples'], s['scope_note']) for s in anthro['signal_framework']))),
         '04-cleanup-anchors.md': dict(version=version,

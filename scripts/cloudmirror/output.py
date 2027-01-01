@@ -9,6 +9,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from sync_docs_data import NETWORK_DIAGNOSTIC, project_network_quality
+
 from .engine import ARP, ERRORS, STATES, TIERS, InputError, capture_time
 
 STATUSES = ('UNCHANGED', 'CHANGED', 'CONFIRMED_REMOVED', 'ADDED', 'INCOMPARABLE')
@@ -21,6 +23,8 @@ def _report(raw, rules, kind, include_digests):
     vendor = rules['vendors']['anthropic']
     anchors = {anchor['id']: anchor for anchor in vendor['anchors']}
     allowed = anchors.keys() | {'process_patterns'}
+    if kind == 'scan' and isinstance(raw.get('network_quality'), dict) and raw['network_quality'].get('checked') is True:
+        allowed |= {NETWORK_DIAGNOSTIC}
     diagnostics = []
     for item in raw.get('collector_diagnostics', []):
         id_, state, error = (item.get(key) for key in ('collector_id', 'state', 'error_class'))
@@ -69,6 +73,8 @@ def redact_scan(scan, rules, *, include_digests=False):
     report = _report(scan, rules, 'scan', include_digests)
     report['scanned_at_utc'] = capture_time(scan['captured_at_utc'])
     vendor = rules['vendors']['anthropic']
+    if quality := project_network_quality(scan.get('network_quality'), vendor['network_qc']):
+        report['network_quality'] = quality
     evidence = next(rule['evidence_level'] for rule in vendor['rules'] if rule['id'] == 'R1')
     categories = vendor['probes']['process_patterns']['reversed_sample']
     processes = scan.get('probes', {}).get('process_patterns', {}).get('value') or {}
@@ -97,6 +103,18 @@ def render_redacted_card(report):
              *(f'{status}: {counts[status]}' for status in (STATUSES if is_diff else STATES)),
              f'Sample process categories: {len(report["observations"])}',
              'Server-side linkage and decisions are not observable.']
+    if network := report.get('network_quality'):
+        lines.append('Network quality (opt-in; no reputation score)')
+        for host, row in network['domains'].items():
+            lines.append(f"{host} {row['http_state']} {row['latency']} {row['country'] or '-'} {row['colo'] or '-'}")
+        lines.extend((f"Domain route: {network['domain_route_consistent']}",
+                      f"Region: {network['region_support']} ({network['egress_country'] or '-'})",
+                      f"Timezone: {network['timezone_alignment']}",
+                      f"IPv4: {network['ipv4_state']} ({network['ipv4_country'] or '-'}) / "
+                      f"IPv6: {network['ipv6_state']} ({network['ipv6_country'] or '-'})",
+                      f"Dual stack: {network['dual_stack_consistency']}",
+                      f"Proxy route: {network['proxy_route_consistency']}",
+                      f"Network type (public hint): {network['network_type_hint']}"))
     if report['redaction_mode'] == 'local_digests':
         lines.append('LOCAL DIGESTS REQUESTED - DO NOT SHARE THIS REPORT')
     return '\n'.join([border, *(f'| {line:<68} |' for line in lines), border])

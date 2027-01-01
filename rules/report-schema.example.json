@@ -5,6 +5,28 @@
     "rules_version": "2027.01.1",
     "redaction_mode": "strict_whitelist",
     "scanned_at_utc": "2027-01-01T01:00:00Z",
+    "network_quality": {
+      "checked": true,
+      "domains": {
+        "claude.ai": {"http_state": "ok_2xx_3xx", "latency": "lt_500ms", "country": "US", "colo": "SJC"},
+        "api.anthropic.com": {"http_state": "auth_401", "latency": "500ms_to_2s", "country": "US", "colo": "SJC"},
+        "platform.claude.com": {"http_state": "ok_2xx_3xx", "latency": "lt_500ms", "country": "US", "colo": "LAX"},
+        "console.anthropic.com": {"http_state": "ok_2xx_3xx", "latency": "lt_500ms", "country": "US", "colo": "LAX"}
+      },
+      "domain_route_consistent": "consistent",
+      "egress_country": "US",
+      "region_support": "supported",
+      "timezone_alignment": "offset_diff",
+      "ipv4_state": "observed",
+      "ipv6_state": "observed",
+      "ipv4_country": "US",
+      "ipv6_country": "CA",
+      "dual_stack_consistency": "country_mismatch",
+      "proxy_env_set": true,
+      "direct_country": "CA",
+      "proxy_route_consistency": "proxied_split_country",
+      "network_type_hint": "hosting_datacenter"
+    },
     "collector_diagnostics": [
       {
         "collector_id": "hardware_dmi_serial",

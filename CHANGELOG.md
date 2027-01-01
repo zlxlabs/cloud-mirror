@@ -2,6 +2,12 @@
 
 工具版本采用 SemVer，规则库独立版本化，见 `client_check.py --version`。
 
+## 未发布
+
+- 显式 `--network` 探测四个 Claude 核心域名（`claude.ai`、`api.anthropic.com`、`platform.claude.com`、`console.anthropic.com`）的 `/` 和 `/cdn-cgi/trace`，核对地区/时区、IPv4/IPv6、代理与直连分流，并从 `https://ipinfo.io/json`（备源 `https://ipwho.is/`）取得公开 ASN/机房特征。双栈及直连探测绕过终端代理；默认扫描仍不联网。
+- 离线报告与脱敏分享卡只展示白名单结果，不做纯净度评分；商业黑名单、`/24` 邻段、权威 DNS 和 WebRTC/STUN 不纳入本地探测，可另用 `ipqc.cc/claude` 核验。详细边界见 [README](README.md)。
+- CLI、Skill、网页加入自愿 Star 邀请；终端支持 `--no-star-prompt` 与 `CLOUDMIRROR_NO_STAR_PROMPT=1`，网页只提供静态跳转。
+
 ## v1.0.0 — 工具首版
 
 - Windows、macOS、Linux 本地只读观察；支持本地快照及五态对比，保留读取失败和不可比的区别。

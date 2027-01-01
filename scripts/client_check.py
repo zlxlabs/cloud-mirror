@@ -7,11 +7,46 @@ sys.dont_write_bytecode = True
 
 import argparse
 import json
+import os
+import shutil
+import subprocess
+import webbrowser
 from pathlib import Path
 
 from cloudmirror import engine, output
 
 ROOT = Path(__file__).resolve().parents[1]
+REPO_URL = 'https://github.com/zlxlabs/cloud-mirror'
+
+
+def _offer_star():
+    if any(key in os.environ for key in ('CLOUDMIRROR_NO_STAR_PROMPT', 'CI')) or not all(
+        stream.isatty() for stream in (sys.stdin, sys.stdout, sys.stderr)
+    ):
+        return
+    gh = shutil.which('gh')
+    action = '用本机 gh 点 Star' if gh else '打开仓库页，方便手动点 Star'
+    try:
+        print(f'如果云镜对你有帮助，愿意{action}吗？[Y/n] ', file=sys.stderr, end='', flush=True)
+        answer = sys.stdin.readline()
+    except (KeyboardInterrupt, OSError, UnicodeError):
+        return
+    if not answer or answer.strip().lower() not in ('', 'y', 'yes'):
+        return
+    if gh:
+        try:
+            result = subprocess.run([gh, 'api', '-X', 'PUT', '/user/starred/zlxlabs/cloud-mirror'],
+                                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=8)
+            if result.returncode == 0:
+                print('感谢你的 Star！', file=sys.stderr)
+                return
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    print('可在仓库页手动点 Star：' + REPO_URL, file=sys.stderr)
+    try:
+        webbrowser.open(REPO_URL)
+    except (OSError, webbrowser.Error):
+        pass
 
 
 def main():
@@ -21,7 +56,8 @@ def main():
     action.add_argument('--snapshot', metavar='FILE', type=Path, help='Write local identifier digests')
     action.add_argument('--diff', metavar='FILE', type=Path, help='Compare a stored snapshot to this machine')
     action.add_argument('--version', action='store_true', help='Print tool and rules versions')
-    parser.add_argument('--network', action='store_true', help='Opt into one third-party egress lookup')
+    parser.add_argument('--network', action='store_true', help='Opt into five third-party network checks')
+    parser.add_argument('--no-star-prompt', action='store_true', help='Do not offer to star the GitHub repository')
     parser.add_argument('--card', action='store_true', help='Print a shareable ASCII card instead of JSON')
     parser.add_argument('--force', action='store_true', help='Allow replacing an existing regular output file')
     parser.add_argument('--report-html', metavar='FILE', type=Path, help='Write a single offline HTML report')
@@ -53,11 +89,12 @@ def main():
                     print(error, file=sys.stderr)
                 result = output.redact_diff(diff, rules, include_digests=args.include_digests)
             else:
-                scan = engine.run_scan(rules, include_network=args.network)
                 if args.network:
-                    state = scan['probes']['network']['state']
-                    print('NETWORK-LOOKUP: ' + state + ' (the provider can see the request IP)', file=sys.stderr)
+                    print('NETWORK-QC: remote providers can see the request IP', file=sys.stderr)
+                scan = engine.run_scan(rules, include_network=args.network)
                 result = output.redact_scan(scan, rules, include_digests=args.include_digests)
+                if any(item['collector_id'] == engine.NETWORK_DIAGNOSTIC for item in result['collector_diagnostics']):
+                    print(engine.NETWORK_DIAGNOSTIC + ': some network observations are missing or used the backup', file=sys.stderr)
             if args.report_html:
                 permissions = output.write_html_report(args.report_html, result, ROOT / 'docs', force=args.force)
                 print('HTML-PERMISSIONS: ' + json.dumps(permissions), file=sys.stderr)
@@ -67,7 +104,9 @@ def main():
     except (OSError, UnicodeError):
         print('LOCAL-IO-ERROR', file=sys.stderr)
         return 2
-    print(output.render_redacted_card(result) if args.card else json.dumps(result, indent=2))
+    print(output.render_redacted_card(result) if args.card else json.dumps(result, indent=2), flush=True)
+    if not (args.snapshot or args.version or args.no_star_prompt):
+        _offer_star()
     return 0
 
 

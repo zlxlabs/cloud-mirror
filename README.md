@@ -13,7 +13,7 @@
 
 ## 四条硬边界（使用前必读）
 
-- **本地脚本默认只读、0 联网、0 上传**：`--scan` / `--diff` 默认不写文件、不查网络。`--snapshot FILE` 与 `--report-html FILE` 是显式本地写出操作（不覆盖已有文件；POSIX 权限 `0600`，Windows 看 ACL 回执）。只有 `--scan --network` 会查询第三方 `ipinfo.io`，对端可见出口 IP。
+- **本地脚本默认只读、0 联网、0 上传**：`--scan` / `--diff` 默认不写文件、不查网络。`--snapshot FILE` 与 `--report-html FILE` 是显式本地写出操作（不覆盖已有文件；POSIX 权限 `0600`，Windows 看 ACL 回执）。网络体检仅在显式加入 `--network` 时运行；扫描后可选的 Star 邀请只在人工同意后行动。
 - **脚本不联网，不代表 Agent 不上传**：将 CLI 输出交给云端 Agent 解读，就是把内容放进模型上下文。默认 `--scan` / `--diff` 的 stdout 已严格按白名单脱敏，可放心交给 Agent；`--card` 是同一投影的文本卡，仅为方便阅读。`--include-digests` 是显式本地查看选项，带截断哈希的 JSON/HTML 与原始快照都不可对外转发，不要交给云端 Agent。
 - **不改系统、不提供规避封禁脚本**：本工具仅用于透明度科普、隐私清理与设备迁移自查；如遇账号限制或误封，请查阅官方通知与申诉渠道。
 - **本地观察 ≠ 服务端判定**：客户端观察无法判断服务端是否关联账号，也无法预测封禁结果。
@@ -54,6 +54,13 @@ python3 scripts/behavior_check.py --days 30
 ```
 
 Windows 如未提供 `python3`，可用 `py -3`，并将示例 `/tmp/…` 改成可写本地路径。
+
+#### 可选：网络出口体检与 GitHub Star
+
+- **五项零后端体检**：测 Claude 四域名 HTTP 档位、耗时和边缘出口国家是否一致；对照官方支持地区与本机时区；比对强制直连 IPv4/IPv6；对比终端 HTTP CONNECT 代理与绕过代理的路由；依据公开 ASN/组织特征粗分机房或隧道。边缘无国家码、超时或元数据不可用时如实保留未知；`NETWORK-QC-DEGRADED` 提示部分观测缺失或使用了备源。
+- **请求去向**：访问 `claude.ai`、`api.anthropic.com`、`platform.claude.com`、`console.anthropic.com` 的 `/` 与 `/cdn-cgi/trace`，以及 `https://ipinfo.io/json`（需要时用 `https://ipwho.is/`）。对端看到发起请求的出口 IP；双栈及直连检查会**绕过终端代理**，可能向 Claude 边缘暴露直连出口。若不希望如此，不要启用 `--network`。报告不输出 IP、代理地址/凭据、组织原文或响应原文。支持环境变量里的 HTTP CONNECT 代理与 `NO_PROXY`；不把 SOCKS、TLS 到代理端或系统级隧道当作已验证代理。未观测到某个协议族不表示系统一定没启用它。
+- **不是 IP 纯净度评分**：商业黑名单、`/24` 邻段信誉需要服务端数据，DNS 递归出口需要受控权威 DNS，WebRTC 泄露需要浏览器与 STUN 协作。可按需用 [ipqc.cc/claude](https://ipqc.cc/claude) 交叉核验；访问该站也会暴露其看到的出口。公开元数据不证明家宽，支持地区命中也不代表服务准入。
+- **Star 不自动执行**：交互终端报告写完后才会邀请；回车或 `y` 同意，`n` 跳过。同意后优先用已配置的 `gh`，否则尝试打开仓库页。管道/CI 会静默；也可显式用 `--no-star-prompt` 或 `CLOUDMIRROR_NO_STAR_PROMPT=1`。网页 Star 仅是链接，未点击不会请求 GitHub。
 
 ### 方式三：浏览器（在线沙盘或离线报告）
 

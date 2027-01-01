@@ -1,6 +1,52 @@
 {
   "vendor_id": "anthropic",
   "label": "Anthropic",
+  "network_qc": {
+    "domains": ["claude.ai", "api.anthropic.com", "platform.claude.com", "console.anthropic.com"],
+    "region_policy": {
+      "evidence_level": "A",
+      "checked_on": "2027-01-01",
+      "source": "https://www.anthropic.com/supported-countries",
+      "supported": [
+        "AE", "AG", "AL", "AM", "AO", "AR", "AT", "AU", "AZ", "BA", "BB", "BD", "BE", "BF", "BG", "BH", "BI", "BJ", "BN", "BO", "BR", "BS", "BT", "BW", "BZ",
+        "CA", "CD", "CF", "CG", "CH", "CI", "CL", "CM", "CO", "CR", "CV", "CY", "CZ", "DE", "DJ", "DK", "DM", "DO", "DZ", "EC", "EE", "EG", "ER", "ES", "ET",
+        "FI", "FJ", "FM", "FR", "GA", "GB", "GD", "GE", "GH", "GM", "GN", "GQ", "GR", "GT", "GW", "GY", "HN", "HR", "HT", "HU", "ID", "IE", "IL", "IN", "IQ", "IS", "IT",
+        "JM", "JO", "JP", "KE", "KG", "KH", "KI", "KM", "KN", "KR", "KW", "KZ", "LA", "LB", "LC", "LI", "LK", "LR", "LS", "LT", "LU", "LV", "LY",
+        "MA", "MC", "MD", "ME", "MG", "MH", "MK", "ML", "MN", "MR", "MT", "MU", "MV", "MW", "MX", "MY", "MZ", "NA", "NE", "NG", "NI", "NL", "NO", "NP", "NR", "NZ",
+        "OM", "PA", "PE", "PG", "PH", "PK", "PL", "PS", "PT", "PW", "PY", "QA", "RO", "RS", "RW", "SA", "SB", "SC", "SD", "SE", "SG", "SI", "SK", "SL", "SM", "SN", "SO", "SR", "SS", "ST", "SV", "SZ",
+        "TD", "TG", "TH", "TJ", "TL", "TM", "TN", "TO", "TR", "TT", "TV", "TW", "TZ", "UG", "US", "UY", "UZ", "VA", "VC", "VN", "VU", "WS", "ZA", "ZM", "ZW"
+      ],
+      "unsupported": ["AF", "BY", "CN", "CU", "HK", "IR", "KP", "MM", "MO", "RU", "SY", "VE", "YE"],
+      "restricted": ["UA"],
+      "scope_note": "仅按出口国家码核对官方清单快照；乌克兰有次国家级例外，单凭国家码不下结论。未收录地区标未知；出口地不证明人或实体所在地，也不保证可用。"
+    },
+    "network_types": {
+      "evidence_level": "D",
+      "scope_note": "公开 ASN/组织关键词只描述元数据端点看到的出口；未命中不证明是家宽，不代表商业信誉、黑名单或风控判定。",
+      "asn": {"hosting_datacenter": ["AS16509", "AS14061", "AS24940", "AS8075", "AS396982", "AS16276"], "cdn_or_tunnel": ["AS13335", "AS209242", "AS9009"]},
+      "keywords": {"hosting_datacenter": ["amazon", "digitalocean", "hetzner", "microsoft", "google cloud", "ovh", "linode", "vultr", "alibaba cloud", "data center", "datacenter", "hosting"], "cdn_or_tunnel": ["cloudflare", "akamai", "fastly", "m247", "tailscale", "wireguard", "warp", "tunnel", "vpn"]}
+    },
+    "domain_states": {
+      "http_state": ["network_error", "ok_2xx_3xx", "auth_401", "blocked_403", "rate_limited_429", "server_5xx", "other_http", "timeout"],
+      "latency": ["unknown", "lt_500ms", "500ms_to_2s", "gte_2s"]
+    },
+    "summary_states": {
+      "domain_route_consistent": ["unavailable", "consistent", "country_mismatch", "partial"],
+      "region_support": ["unknown", "supported", "unsupported"],
+      "timezone_alignment": ["unknown", "aligned", "offset_diff", "cross_region_diff"],
+      "ipv4_state": ["unknown", "observed", "no_country", "timeout", "network_error"],
+      "ipv6_state": ["unknown", "observed", "no_country", "timeout", "network_error"],
+      "dual_stack_consistency": ["unknown", "consistent", "ipv4_only", "ipv6_only", "country_mismatch"],
+      "proxy_route_consistency": ["unknown", "direct_only", "proxied_same_country", "proxied_split_country", "direct_unreachable"],
+      "network_type_hint": ["unknown", "hosting_datacenter", "cdn_or_tunnel", "isp_or_residential_unverified"]
+    },
+    "blindspots": [
+      {"id": "commercial_blacklist", "label": "商业 IP 黑名单与信誉库（需服务端商业数据）"},
+      {"id": "slash24_neighbor_pollution", "label": "IPv4 /24 邻段信誉（需服务端邻段数据）"},
+      {"id": "authoritative_dns_leak", "label": "权威 DNS 侧的递归出口泄露（需受控权威 DNS）"},
+      {"id": "webrtc_stun_leak", "label": "浏览器 WebRTC / STUN 出口泄露（需浏览器主动测试与 STUN 服务）"}
+    ]
+  },
   "rules": [
     {
       "id": "R1",
