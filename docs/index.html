@@ -1,441 +1,97 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-<meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>CloudMirror（云镜）· 一图看懂 AI 客户端风控与隐私边界</title>
-<style>
-  *, *::before, *::after { box-sizing: border-box; }
-  body {
-    margin: 0;
-    padding: 24px 20px 60px;
-    background: var(--background, #f8fafc);
-    color: var(--foreground, #0f172a);
-    font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif);
-    font-size: 15px;
-    line-height: 1.7;
-  }
-  .page { max-width: 940px; margin: 0 auto; }
-
-  .t-blue  { --c-fg: #1d4ed8; --c-bg: rgba(37,99,235,0.08);  --c-bd: rgba(37,99,235,0.28); }
-  .t-red   { --c-fg: #b91c1c; --c-bg: rgba(220,38,38,0.08);  --c-bd: rgba(220,38,38,0.28); }
-  .t-amber { --c-fg: #b45309; --c-bg: rgba(217,119,6,0.09);  --c-bd: rgba(217,119,6,0.30); }
-  .t-green { --c-fg: #047857; --c-bg: rgba(5,150,105,0.08);  --c-bd: rgba(5,150,105,0.28); }
-  .t-purp  { --c-fg: #6d28d9; --c-bg: rgba(109,40,217,0.08); --c-bd: rgba(109,40,217,0.28); }
-
-  .hero {
-    background: #ffffff;
-    border: 1px solid #e2e8f0;
-    border-radius: 16px;
-    padding: 28px 28px 24px;
-    margin-bottom: 24px;
-  }
-  .eyebrow {
-    display: inline-block; font-size: 12px; font-weight: 700; letter-spacing: 0.04em;
-    color: #1d4ed8; background: rgba(37,99,235,0.09); padding: 3px 10px; border-radius: 999px; margin-bottom: 10px;
-  }
-  .hero h1 { margin: 0 0 10px; font-size: 24px; line-height: 1.3; font-weight: 800; letter-spacing: -0.02em; }
-  .hero .lead { margin: 0 0 16px; font-size: 15px; color: #475569; }
-  .tldr {
-    background: #f1f5f9; border-left: 4px solid #0f172a; border-radius: 8px; padding: 14px 16px; font-size: 14px;
-  }
-
-  .sec {
-    background: #ffffff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 26px 28px; margin-bottom: 22px;
-  }
-  @media (max-width: 640px) { .hero, .sec { padding: 20px 16px; } }
-  .sec-num { font-size: 12px; font-weight: 750; color: #64748b; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 4px; }
-  .sec h2 { margin: 0 0 8px; font-size: 19px; font-weight: 750; line-height: 1.35; }
-  .sec .sec-intro { margin: 0 0 18px; color: #475569; font-size: 14px; }
-
-  .analogy-grid { display: grid; grid-template-columns: 1fr auto 1fr; gap: 14px; align-items: center; margin-bottom: 16px; }
-  @media (max-width: 720px) { .analogy-grid { grid-template-columns: 1fr; } .vs-badge { margin: 0 auto; } }
-  .abox {
-    background: #f8fafc; border: 1px solid #e2e8f0; border-top: 4px solid var(--c-fg, #1d4ed8);
-    border-radius: 12px; padding: 16px;
-  }
-  .abox h3 { margin: 0 0 6px; font-size: 15px; color: var(--c-fg); }
-  .abox p { margin: 0; font-size: 13.5px; color: #1e293b; }
-  .vs-badge {
-    width: 44px; height: 44px; border-radius: 999px; background: #0f172a; color: #ffffff;
-    display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 13px;
-  }
-  .formula-bar { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 14px; }
-  @media (max-width: 700px) { .formula-bar { grid-template-columns: 1fr; } }
-  .f-item { background: var(--c-bg); border: 1px solid var(--c-bd); border-radius: 10px; padding: 12px 14px; }
-  .f-item .ft { font-weight: 750; font-size: 13.5px; color: var(--c-fg); margin-bottom: 3px; }
-  .f-item .fd { font-size: 12.5px; color: #334155; margin: 0; }
-
-  .tier-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 14px; }
-  @media (max-width: 760px) { .tier-grid { grid-template-columns: 1fr; } }
-  .tier-card {
-    background: #f8fafc; border: 1px solid #e2e8f0; border-top: 4px solid var(--c-fg);
-    border-radius: 12px; padding: 15px;
-  }
-  .tier-card .t-badge { font-size: 11.5px; font-weight: 750; color: var(--c-fg); margin-bottom: 4px; }
-  .tier-card h3 { margin: 0 0 6px; font-size: 15px; }
-  .tier-card p { margin: 0; font-size: 13px; color: #334155; }
-
-  .chain-box { background: #f1f5f9; border-radius: 10px; padding: 14px 16px; font-size: 13.5px; }
-  .chain-flow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
-  .c-pill { background: #ffffff; border: 1px solid #cbd5e1; border-radius: 8px; padding: 6px 10px; font-size: 12.5px; font-weight: 600; }
-  .c-arr { font-weight: 800; color: #64748b; }
-
-  .round-nav { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 16px; }
-  @media (max-width: 700px) { .round-nav { grid-template-columns: repeat(2, 1fr); } }
-  .r-btn {
-    text-align: left; padding: 11px 12px; border-radius: 10px; border: 1px solid #cbd5e1;
-    background: #f8fafc; color: #0f172a; cursor: pointer;
-  }
-  .r-btn:hover { background: #f1f5f9; }
-  .r-btn.active { background: #0f172a; color: #ffffff; border-color: #0f172a; }
-  .r-btn .rn { font-size: 11px; opacity: 0.78; font-weight: 700; display: block; }
-  .r-btn .rt { font-size: 13.5px; font-weight: 700; }
-
-  .round-stage { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 18px 20px; }
-  .stage-head {
-    display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;
-    margin-bottom: 14px; padding-bottom: 10px; border-bottom: 1px dashed #cbd5e1;
-  }
-  .stage-head h3 { margin: 0; font-size: 16.5px; }
-  .tag {
-    display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 700;
-    background: var(--c-bg); color: var(--c-fg); border: 1px solid var(--c-bd);
-  }
-  .moves-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
-  @media (max-width: 760px) { .moves-grid { grid-template-columns: 1fr; } }
-  .move-box { background: #ffffff; border: 1px solid #e2e8f0; border-top: 3px solid var(--c-fg); border-radius: 10px; padding: 14px; }
-  .move-box .ml { font-size: 12px; font-weight: 750; color: var(--c-fg); margin-bottom: 6px; }
-  .move-box p { margin: 0; font-size: 13.5px; }
-  .round-footer { display: flex; justify-content: space-between; align-items: center; margin-top: 14px; padding-top: 12px; border-top: 1px solid #e2e8f0; }
-  .step-btn { padding: 6px 14px; border-radius: 8px; border: 1px solid #cbd5e1; background: #ffffff; color: #0f172a; font-size: 13px; font-weight: 600; cursor: pointer; }
-  .step-btn:disabled { opacity: 0.4; cursor: not-allowed; }
-
-  .dev-list { display: flex; flex-direction: column; gap: 10px; }
-  .dev-row {
-    display: grid; grid-template-columns: 170px 1fr 1fr 130px; gap: 12px; align-items: start;
-    background: #f8fafc; border: 1px solid #e2e8f0; border-left: 4px solid var(--c-fg); border-radius: 10px; padding: 14px;
-  }
-  @media (max-width: 780px) { .dev-row { grid-template-columns: 1fr; gap: 8px; } }
-  .dev-name { font-weight: 750; font-size: 14.5px; }
-  .dev-perm { font-size: 12px; color: #64748b; margin-top: 2px; }
-  .dev-col-title { font-size: 11.5px; font-weight: 700; color: #64748b; margin-bottom: 2px; }
-  .dev-col-txt { font-size: 13px; }
-
-  .fix-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
-  @media (max-width: 700px) { .fix-grid { grid-template-columns: 1fr; } }
-  .fix-card { background: #f8fafc; border: 1px solid #e2e8f0; border-top: 4px solid var(--c-fg); border-radius: 12px; padding: 16px; }
-  .fix-card h3 { margin: 0 0 8px; font-size: 15px; color: var(--c-fg); }
-  .fix-card ul { margin: 0; padding-left: 18px; font-size: 13.5px; }
-  .fix-card li { margin-bottom: 6px; }
-
-  .takeaway { margin-top: 16px; background: #f1f5f9; border-radius: 10px; padding: 14px 16px; font-size: 14px; }
-  .footer-note { text-align: center; font-size: 12.5px; color: #64748b; margin-top: 12px; }
-</style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CloudMirror（云镜）· AI 客户端风控图解与本机自查</title>
+<meta name="description" content="30 秒看懂 AI 客户端风控规则，离线读取本机体检单并导出脱敏晒图卡。零外部依赖，可双击离线打开。">
+<link rel="stylesheet" href="styles.css">
 </head>
 <body>
-<div class="page">
+<a class="skip-link" href="#main">跳到正文</a>
 
-  <header class="hero">
-    <span class="eyebrow">CloudMirror（云镜）· 核查基准 2027-01-01</span>
-    <h1>把 AI 客户端的设备检查与隐私事件翻译成人话</h1>
-    <p class="lead">以 2026 年底曝光的 Claude 桌面测试与 Sift 标题误传为样本（同步对照 OpenAI 同期政策文档），用 5 幕讲清商业动机、两处执行与三类信号、五端边界以及工具能看清什么、看不清什么。</p>
-    <div class="tldr">
-      <strong>先分清四个层次，别把它们混成一件事：</strong><br>
-      ① 代码具备读取能力 → ② 离线实验生成了字段 → ③ 服务端实际请求并保存了什么 → ④ 平台最终拿什么权重决定限流或封禁。<br>
-      2026 年底最大的事实反差在于：<strong>桌面测试代码能力很广（官方称实际采集范围更窄），而第三方 Sift 确实发生了真实数据外泄（聊天/项目/作品标题及部分移动端已授权位置）。</strong>
-    </div>
-  </header>
+<header class="topbar">
+  <div class="brand">
+    <strong class="brand-name">CloudMirror（云镜）</strong>
+    <span id="badge-rules" class="badge badge-version">规则库</span>
+    <span id="badge-tool" class="badge badge-version">工具</span>
+  </div>
+  <nav class="tabs" aria-label="视图切换">
+    <a class="tab is-active" data-view="simulator" href="#simulator" aria-current="page">① 30 秒互动沙盘</a>
+    <a class="tab" data-view="framework" href="#framework">② 博弈与端云图解</a>
+    <a class="tab" data-view="report" href="#report">③ 本机验身与晒图卡</a>
+  </nav>
+</header>
 
-  <section class="sec">
-    <div class="sec-num">第 1 幕 · 为什么大厂都在收紧风控</div>
-    <h2>订阅转售、批量假号、蒸馏与地区合规：全行业共通的治理压力</h2>
-    <p class="sec-intro">不仅 Anthropic 在做——OpenAI 也在 2026 年 11 月 20 日生效的《使用政策》中要求让第三方直接访问模型的中介事先审批，并在 12 月底更新了帮助中心的支持地区、旅行与支付限制说明。</p>
+<div id="digest-banner" class="banner" role="alert" hidden></div>
 
-    <div class="analogy-grid">
-      <div class="abox t-green">
-        <h3>包月订阅的商业逻辑（自助餐）</h3>
-        <p>例如 Anthropic 的 <strong>Max（$100/月）与 Ultra（$200/月）</strong>（均带周限额），靠多数正常用户的低频用量，平衡少数重度开发者的算力消耗。</p>
-      </div>
-      <div class="vs-badge">VS</div>
-      <div class="abox t-red">
-        <h3>套利与滥用的治理压力</h3>
-        <p>当重度包月按官方 API 标价折算远高于订阅费时，就会滋生批量假号、账号转售、代理池与协同蒸馏——厂商必须在防滥用、隐私合规与企业信任之间走钢丝。</p>
-      </div>
-    </div>
+<main id="main" class="wrap">
 
-    <div class="formula-bar">
-      <div class="f-item t-blue">
-        <div class="ft">① 套利空间与滥用成本</div>
-        <p class="fd">账面价差越大，灰产投入批号和代理池的动力越强。</p>
+  <!-- View 1: public default. All rule text is rendered from docs/data.js by app.js. -->
+  <section id="simulator" class="view is-active" aria-labelledby="sim-title">
+    <p class="kicker">视角 1 · 公网互动沙盘</p>
+    <h1 id="sim-title">勾一勾你的日常用法，看风控官眼里你踩了哪几条规则</h1>
+    <p class="lead">开关只点亮公开证据说明，不模拟厂商评分、关联或封禁。每张卡都标着证据等级，以及这条探针是「已移除」还是「现行」。</p>
+    <div class="sim-grid">
+      <div class="panel panel-dashed">
+        <h2>勾选你当前的真实环境</h2>
+        <div data-slot="toggles" class="toggles"></div>
+        <div data-slot="presets" class="presets"></div>
       </div>
-      <div class="f-item t-amber">
-        <div class="ft">② 重生门槛（身份与支付）</div>
-        <p class="fd">封禁后如果换号成本极低，拦截就会退化成打地鼠。</p>
-      </div>
-      <div class="f-item t-red">
-        <div class="ft">③ 隐私法与企业信任成本</div>
-        <p class="fd">在企业安全审查、隐私法规与拟议集体诉讼约束下，越界采集会迅速反噬。</p>
+      <div class="panel panel-dashed">
+        <h2>实时点亮的规则与人话解读</h2>
+        <div data-slot="rules" class="rules"></div>
+        <div class="actions">
+          <button id="sim-export" type="button" class="btn btn-primary">生成这张沙盘结论图（脱敏 PNG）</button>
+          <p class="muted small">导出图只包含开关勾选与规则标题，不含任何本机信息。</p>
+        </div>
       </div>
     </div>
   </section>
 
-  <section class="sec">
-    <div class="sec-num">第 2 幕 · 两处执行 × 三类信号</div>
-    <h2>别把 IP 和端侧探针混为一谈：先看「信号从哪来」</h2>
-    <p class="sec-intro">把信号来源、平台处置动作和隐私影响拆开看，很多争论瞬间就清楚了。</p>
-
-    <div class="tier-grid">
-      <div class="tier-card t-blue">
-        <div class="t-badge">1 · 设备与浏览器主动报告（客户端）</div>
-        <h3>跑在你设备上的代码</h3>
-        <p>包括桌面/手机客户端与网页 JS：如 <code>hosts</code> 覆盖、进程名/端口、主窗口交互计数、系统语言、浏览器环境参数。受版本、权限、沙盒与远程开关限制。</p>
-      </div>
-      <div class="tier-card t-amber">
-        <div class="t-badge">2 · 连接与业务记录（服务端入口/账户）</div>
-        <h3>不需要重探针就能看到</h3>
-        <p>服务端直接接收的对端 IP（对应网络归属 ASN）、TLS 握手特征（如 JA4），以及用户在注册、支付、身份核验环节提交的手机号、支付方式与证件。</p>
-      </div>
-      <div class="tier-card t-red">
-        <div class="t-badge">3 · 服务端多事件推导（云端层）</div>
-        <h3>本地永远测不到的黑盒</h3>
-        <p>官方已披露反蒸馏双阶段分类器与多账号协同行为识别，隐私政策亦说明可能用自动系统/AI 模型审查潜在危害；具体个人账号权重与阈值未公开。</p>
-      </div>
-    </div>
-
-    <div class="chain-box">
-      <strong>四个必须记住的现实边界：</strong>
-      <div class="chain-flow">
-        <span class="c-pill">硬规则（拒 VoIP/地区条款）+ 统计模型并存</span>
-        <span class="c-arr">·</span>
-        <span class="c-pill">无弹窗设备遥测在可关联时仍属个人数据</span>
-        <span class="c-arr">·</span>
-        <span class="c-pill">灰度 / 延迟处置 / 对照留白存在</span>
-        <span class="c-arr">→</span>
-        <span class="c-pill">「今天还能用」≠「环境零风险」</span>
-      </div>
-    </div>
+  <!-- View 2: explainer, fully data-driven. -->
+  <section id="framework" class="view" aria-label="博弈与端云图解">
+    <p class="kicker">视角 2 · 科普图解</p>
+    <div data-slot="version-note" class="muted small"></div>
   </section>
 
-  <section class="sec">
-    <div class="sec-num">第 3 幕 · 攻防演变（点击切换 4 个阶段）</div>
-    <h2>从入口核验到端侧测试与隐私反噬</h2>
-    <p class="sec-intro">后 AI 时代把二进制逆向门槛打到了地板：以前能在黑盒里跑几年的客户端模块，现在短短十几天就会被独立研究者公开拆解。</p>
-
-    <div class="round-nav" id="round-nav"></div>
-    <div class="round-stage" id="round-stage"></div>
+  <!-- View 3: local report + share card. -->
+  <section id="report" class="view" aria-labelledby="report-title">
+    <p class="kicker">视角 3 · 本机验身与晒图卡</p>
+    <h1 id="report-title">本机验身单与脱敏晒图卡</h1>
+    <p class="lead">在浏览器里离线读取 <code>--scan</code> / <code>--diff</code> 报告，分层核对锚点，再导出一张可以放心发群的脱敏卡。</p>
+    <div data-slot="report-notices" class="notices"></div>
+    <div class="report-toolbar">
+      <span data-slot="version-note" class="muted small"></span>
+      <button id="report-reset" type="button" class="btn" hidden>清空当前报告</button>
+    </div>
+    <div data-slot="report-body"></div>
   </section>
 
-  <section class="sec">
-    <div class="sec-num">第 4 幕 · 五大端面证据对照（截至 2027-01-01）</div>
-    <h2>区分「官方披露」「样本静态能力」与「待复核传闻」</h2>
-    <p class="sec-intro">客户端之间权限边界不同；同时也不能把「目前未检出重探针」误读成「技术上拿不到」。</p>
+</main>
 
-    <div class="dev-list">
-      <div class="dev-row t-red">
-        <div>
-          <div class="dev-name">Claude Desktop</div>
-          <div class="dev-perm">用户态全机权限</div>
-        </div>
-        <div>
-          <div class="dev-col-title">样本能力 vs 实机范围</div>
-          <div class="dev-col-txt">逆向梳理出 185 个跨平台 WASM 字段（146 进程名模式、Win/Linux 27 端口与网关 MAC、<code>hosts</code> 四类、主窗口 5 秒计数、电池等）；实机一次请求仅点名 26 项。</div>
-        </div>
-        <div>
-          <div class="dev-col-title">已确认的真实外泄</div>
-          <div class="dev-col-txt">2024-06 至 2026-12 间，第三方 <strong>Sift</strong> 意外收到了聊天、项目和作品标题（有时逐字引用提问）。</div>
-        </div>
-        <div><span class="tag t-green">测试代码已移除</span><br><span class="tag t-amber" style="margin-top:5px">Sift 整改中</span></div>
-      </div>
+<footer class="footer wrap">
+  <p data-slot="version-note" class="muted small"></p>
+  <p class="muted small">本页零外部依赖，可离线打开；所有规则文本来自同一份规则库数据。</p>
+</footer>
 
-      <div class="dev-row t-amber">
-        <div>
-          <div class="dev-name">iOS App</div>
-          <div class="dev-perm">系统沙盒 + Keychain</div>
-        </div>
-        <div>
-          <div class="dev-col-title">已核实事实</div>
-          <div class="dev-col-txt">官方确认曾有移动端类似测试并已停采；历史版本（2025-09 至 2026-07）在用户授权定位时可能传给 Sift；公开审计确认 App Attest、DeviceCheck 与 Sift Keychain 持久标识。</div>
-        </div>
-        <div>
-          <div class="dev-col-title">严格证据边界</div>
-          <div class="dev-col-txt">网传 <code>t2003.bin</code> 55 项精确清单存在相反样本证据，未补齐原版样本哈希前不作实锤断言。</div>
-        </div>
-        <div><span class="tag t-amber">测试已停采</span><br><span class="tag t-amber" style="margin-top:5px">建议升级新版</span></div>
-      </div>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-      <div class="dev-row t-blue">
-        <div>
-          <div class="dev-name">Android App</div>
-          <div class="dev-perm">Play Integrity + 加密载荷</div>
-        </div>
-        <div>
-          <div class="dev-col-title">已核实事实</div>
-          <div class="dev-col-txt">样本 <code>1.261214.19</code>/<code>1.261218.19</code> 确认 <code>android_mossy_pebble</code> 与 ~59KB <code>tables.bin</code> 加密载荷；配合 Android Keystore 与 Play Integrity 完整性判定。</div>
-        </div>
-        <div>
-          <div class="dev-col-title">严格证据边界</div>
-          <div class="dev-col-txt"><code>tables.bin</code> 密文内部逐条明文尚未公开；Play Integrity 返回的是设备完整性结论，并非永久硬件唯一 ID。</div>
-        </div>
-        <div><span class="tag t-amber">测试已停采</span><br><span class="tag t-blue" style="margin-top:5px">密文待解</span></div>
-      </div>
-
-      <div class="dev-row t-purp">
-        <div>
-          <div class="dev-name">Web (`claude.ai`)</div>
-          <div class="dev-perm">浏览器沙盒隔离</div>
-        </div>
-        <div>
-          <div class="dev-col-title">隔着沙盒看什么？</div>
-          <div class="dev-col-txt">读不到本机进程表、<code>hosts</code>、硬件序列号与网关 MAC；依赖网页侧脚本（如 Sift 77–79 参数，含账号/页面/时间等）、Cloudflare 与支付风控。</div>
-        </div>
-        <div>
-          <div class="dev-col-title">已确认的真实外泄</div>
-          <div class="dev-col-txt">2024-06 至 2026-12 间 Web 全套餐同样涉及 Sift 标题误传，预填提示词也可能随 URL 发出。</div>
-        </div>
-        <div><span class="tag t-amber">Sift 整改中</span></div>
-      </div>
-
-      <div class="dev-row t-green">
-        <div>
-          <div class="dev-name">Claude Code CLI</div>
-          <div class="dev-perm">用户态原生进程（核查更正）</div>
-        </div>
-        <div>
-          <div class="dev-col-title">重要事实更正</div>
-          <div class="dev-col-txt">官方称桌面测试未在终端 CLI 运行，所查样本无 Umber Finch 与 Sift。LiteLoaderCC 证实 CLI <strong>默认并未上传硬件 machine ID</strong>，可确认的默认 <code>device_id</code> 是 <code>~/.claude.json</code> 里的本地随机 <code>userID</code>。</div>
-        </div>
-        <div>
-          <div class="dev-col-title">能力边界提醒</div>
-          <div class="dev-col-txt">「未检出重探针」≠「拿不到」；CLI 可访问哪些本地资源取决于系统权限、容器与沙箱配置。</div>
-        </div>
-        <div><span class="tag t-green">未见桌面测试</span></div>
-      </div>
-    </div>
-  </section>
-
-  <section class="sec">
-    <div class="sec-num">第 5 幕 · 回到「成本即护城河」与现实总账</div>
-    <h2>把本机观察交给 CloudMirror，把决策拉回清醒账本</h2>
-    <p class="sec-intro">工具能帮你复核本机发生了什么，但无法替代对服务范围、成本与业务连续性的清醒判断。</p>
-
-    <div class="fix-grid">
-      <div class="fix-card t-red">
-        <h3>容易踩进的两个误区</h3>
-        <ul>
-          <li><strong>把单点操作当免死金牌</strong>：关掉 CLI 遥测并不会隐藏服务端连接 IP、账号与请求上下文；本地检查全绿也不等于免封。</li>
-          <li><strong>只看短期便宜、忽视共享池与溢价</strong>：多人共享的代理和支付渠道更容易相互牵连；而市面黑市/中转渠道往往溢价高且随时可能断服。</li>
-        </ul>
-      </div>
-      <div class="fix-card t-green">
-        <h3>付费用户更值得算清的三件事</h3>
-        <ul>
-          <li><strong>透明复核本机状态</strong>：用 CloudMirror 只读扫描本机配置，用 <code>--snapshot / --diff</code> 核对隐私清理或迁移前后哪些本地标识真变了、哪些没变。</li>
-          <li><strong>独立稳定的使用环境</strong>：减少共享信号池牵连与跨端暴露面（同时须诚实知晓：支持地区政策本身覆盖人在非支持地区的使用，独立环境也不承诺免封）。</li>
-          <li><strong>算清总账与备选方案</strong>：每月真实开销、维护精力、信任成本，以及万一服务中断时工作能不能顺畅接续。</li>
-        </ul>
-      </div>
-    </div>
-
-    <div class="takeaway">
-      <strong>最后一句诚实边界：</strong>CloudMirror 仅输出可复核的本地观察与公开资料对照，无法判断服务端是否关联账号，也无法预测封禁。
-    </div>
-  </section>
-
-  <div class="footer-note">CloudMirror（云镜）· zlxlabs/cloud-mirror · 事实核查基准：2027-01-01</div>
+<div id="wechat-overlay" class="overlay" role="dialog" aria-modal="true" aria-label="晒图卡预览">
+  <div class="overlay-box">
+    <p><strong>微信里长按图片 → 保存到手机 → 转发</strong></p>
+    <p class="muted small">图片已在本地生成，关闭本层不会上传任何内容。</p>
+    <img id="wechat-image" alt="CloudMirror 脱敏晒图卡预览">
+    <button id="wechat-close" type="button" class="btn">关闭</button>
+  </div>
 </div>
 
-<script>
-const ROUNDS = [
-  {
-    num: "阶段 1",
-    short: "入口与按需核验",
-    title: "阶段 1：入口连接记录、支付核验与按需身份核验（Persona）",
-    tag: "官方披露 · 持续生效",
-    tcls: "t-blue",
-    defend: "服务端直接接收对端 IP 与连接特征，配合手机号验证（明示拒收 VoIP）、支付核验；在特定功能、例行平台完整性检查或安全合规场景下触发 <strong>Persona</strong> 政府证件核验（可能要求现场自拍）。",
-    attack: "批量假号与转售方通过共享代理、代理池与第三方支付手段持续试探准入边界。",
-    result: "这是最基础的防线，但也带来合规地区的隐私顾虑与部分正常用户的审核摩擦。"
-  },
-  {
-    num: "阶段 2",
-    short: "服务端模式识别",
-    title: "阶段 2：服务端多请求分析与反蒸馏分类器",
-    tag: "官方披露 + 工程假设",
-    tcls: "t-amber",
-    defend: "Anthropic 已公开披露反蒸馏双阶段分类器与多账号协同行为识别，并按隐私政策使用自动系统识别跨对话潜在危害。",
-    attack: "Coding Agent 普及后，合法开发者也会产生高频、长时任务，单看频率快慢极易把重度正常用户与自动化混为一谈。",
-    result: "厂商试图把更多观测维度推向客户端，为第 3 阶段的越界风波埋下伏笔。"
-  },
-  {
-    num: "阶段 3",
-    short: "端侧测试与 Sift 曝光",
-    title: "阶段 3：2026 年底桌面测试逆向与 Sift 标题误传同步引爆",
-    tag: "2026-12 ~ 2027-01",
-    tcls: "t-red",
-    defend: "Anthropic 于 12 月 15–27 日在不足 10% 的个人桌面账号运行测试（移动端另有类似测试），同时自 2024-06 起 Web/Desktop 通过 Sift 意外外传了聊天/项目/作品标题。",
-    attack: "AI 大幅降低二进制逆向门槛，独立安全研究员几天内拆出 <code>Umber Finch</code> 185 项跨平台静态字段能力并抓包曝光 Sift；12 月 30 日两名用户提起拟议集体诉讼。",
-    result: "桌面测试停采并在新版移除代码，Anthropic 团队与 CTO 公开致歉并启动 Sift 误传数据清理——企业安全审查与欧美隐私法划出了明确红线。"
-  },
-  {
-    num: "阶段 4",
-    short: "演变而非终局",
-    title: "阶段 4：端侧受挫之后，风控仍在演变（远没到终局）",
-    tag: "2027 年趋势",
-    tcls: "t-green",
-    defend: "套利空间长期收缩；端侧能拿到的信息变少（且大量电脑/CLI 用户没有手机级硬件底座），风控压力转向更隐蔽的服务端协同与分类器，以及对受限地区用户高频触发的 Persona 与自建门户双通道实名核验；同期 OpenAI 在 12 月 28–31 日也更新了帮助中心的非支持地区访问与支付阻止说明。",
-    attack: "共享代理与非正规渠道波动加剧，溢价走高但稳定性反而下降。",
-    result: "风控不会消失也不会止步，只会持续演变；普通用户更值得看清本地暴露面、算清总成本与备选方案。"
-  }
-];
-
-let curRound = 0;
-function renderRounds() {
-  document.getElementById("round-nav").innerHTML = ROUNDS.map((r, i) => `
-    <button class="r-btn ${i === curRound ? 'active' : ''}" data-idx="${i}">
-      <span class="rn">${r.num}</span>
-      <span class="rt">${r.short}</span>
-    </button>
-  `).join("");
-  document.querySelectorAll(".r-btn").forEach(btn => {
-    btn.addEventListener("click", () => {
-      curRound = Number(btn.dataset.idx);
-      renderRounds();
-    });
-  });
-
-  const r = ROUNDS[curRound];
-  document.getElementById("round-stage").innerHTML = `
-    <div class="stage-head">
-      <h3>${r.title}</h3>
-      <span class="tag ${r.tcls}">${r.tag}</span>
-    </div>
-    <div class="moves-grid">
-      <div class="move-box t-blue">
-        <div class="ml">平台侧动作</div>
-        <p>${r.defend}</p>
-      </div>
-      <div class="move-box t-red">
-        <div class="ml">外部环境与变量</div>
-        <p>${r.attack}</p>
-      </div>
-      <div class="move-box t-amber">
-        <div class="ml">阶段结果</div>
-        <p>${r.result}</p>
-      </div>
-    </div>
-    <div class="round-footer">
-      <button class="step-btn" id="prev-r" ${curRound === 0 ? 'disabled' : ''}>← 上一阶段</button>
-      <span style="font-size:12.5px;color:#64748b">第 ${curRound + 1} / ${ROUNDS.length} 阶段</span>
-      <button class="step-btn" id="next-r" ${curRound === ROUNDS.length - 1 ? 'disabled' : ''}>下一阶段 →</button>
-    </div>
-  `;
-  const prev = document.getElementById("prev-r");
-  const next = document.getElementById("next-r");
-  if (prev) prev.onclick = () => { if (curRound > 0) { curRound--; renderRounds(); } };
-  if (next) next.onclick = () => { if (curRound < ROUNDS.length - 1) { curRound++; renderRounds(); } };
-}
-renderRounds();
-</script>
+<!-- Offline mount point for `--report-html` (scripts/client_check.py render_offline_html):
+     inline the redacted report JSON inside this element. When it is non-empty the page opens on #report.
+     Escape "<" as \u003c so the payload cannot close the script element. window.CLOUDMIRROR_EMBEDDED_REPORT
+     (a plain object) is accepted as an alternative. -->
+<script id="cloudmirror-report-data" type="application/json"></script>
+<script src="data.js"></script>
+<script src="app.js"></script>
 </body>
 </html>

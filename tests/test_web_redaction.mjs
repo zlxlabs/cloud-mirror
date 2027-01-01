@@ -1,0 +1,213 @@
+// Zero-dependency contract tests for the CloudMirror web front end (docs/app.js).
+// Run: node --test tests/test_web_redaction.mjs
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const require = createRequire(import.meta.url);
+const rules = require(path.join(ROOT, 'docs/data.js'));
+const {
+  evaluateSimulator, validateReportInput, sanitizeReportForShare, buildShareCardModel, renderShareMarkdown, MAX_REPORT_BYTES,
+} = require(path.join(ROOT, 'docs/app.js'));
+
+const read = (rel) => readFileSync(path.join(ROOT, rel), 'utf8');
+const examples = JSON.parse(read('rules/report-schema.example.json'));
+const CANARIES = [
+  '/home/canaryuser/.claude.json',
+  'canaryuser',
+  'CANARYHOST',
+  '203.0.113.77',
+  'deadbeefcafebabe0123',
+  '</script><img onerror=alert(1)>',
+];
+
+function assertNoCanary(text, label) {
+  for (const needle of CANARIES) assert.equal(text.includes(needle), false, `${label} leaks ${needle}`);
+}
+
+function withCanaries(base) {
+  const report = JSON.parse(JSON.stringify(base));
+  report.tool_version = '1.0.0';
+  report.include_digests = true;
+  report.redaction_mode = 'include_digests';
+  report.scanned_at_utc = '2027-01-01T01:00:00Z';
+  report.summary = `用户 canaryuser 在 ${'/home/canaryuser'} 主机 CANARYHOST 出口 203.0.113.77 摘要 deadbeefcafebabe0123 </script><img onerror=alert(1)>`;
+  report.local_environment_baseline = {
+    hostname: 'CANARYHOST', user: 'canaryuser', path: '/home/canaryuser/.claude.json',
+    network_egress: { ip: '203.0.113.77', raw: '</script><img onerror=alert(1)>' },
+    digest: 'deadbeefcafebabe0123',
+  };
+  report.details = [{ anchor: '/home/canaryuser', before: { digest: 'deadbeefcafebabe0123' }, note: 'CANARYHOST' }];
+  report.anchor_observations[0] = { ...report.anchor_observations[0], digest: 'deadbeefcafebabe0123', path: '/home/canaryuser' };
+  report.observations = [
+    { rule_id: 'R1', kind: 'process_pattern', category: 'clash', count: 2, evidence_level: 'B', summary: '</script><img onerror=alert(1)>' },
+    { rule_id: 'canaryuser', kind: '/home/canaryuser', category: 'CANARYHOST', count: 1, evidence_level: 'D', summary: 'x' },
+    { rule_id: 'R2', kind: 'telemetry', category: '/home/canaryuser', count: 3, evidence_level: 'B', summary: '203.0.113.77' },
+  ];
+  return report;
+}
+
+test('docs/index.html stays a classic, offline page', () => {
+  const html = read('docs/index.html');
+  const css = read('docs/styles.css');
+  const js = read('docs/app.js');
+  assert.equal(html.includes('type="module"'), false);
+  assert.equal(/https?:\/\//.test(html), false, 'index.html must not reference external URLs');
+  assert.equal(/https?:\/\//.test(css), false, 'styles.css must not reference external URLs');
+  assert.equal(/@import|url\(/.test(css), false, 'styles.css must not load remote assets');
+  assert.equal(/<link[^>]+rel="stylesheet"[^>]*https?:/.test(html), false);
+  assert.equal(/\bfetch\(|XMLHttpRequest|https?:\/\//.test(js), false, 'app.js must not issue network requests');
+  assert.equal(/^\s*(import|export)\s/m.test(js), false, 'app.js must not be an ES module');
+  assert.ok(html.indexOf('<script src="data.js"></script>') < html.indexOf('<script src="app.js"></script>'), 'data.js loads first');
+  assert.match(html, /<script id="cloudmirror-report-data" type="application\/json"><\/script>/);
+  assert.ok(/@media \(max-width: 680px\)/.test(css), 'anchor table must stack on narrow screens');
+  assert.ok(!html.includes('2026-11-20') && !js.includes('2026-11-20'));
+});
+
+test('front-end assets stay within the size budget', () => {
+  const total = ['docs/index.html', 'docs/styles.css', 'docs/app.js', 'docs/data.js']
+    .reduce((sum, rel) => sum + readFileSync(path.join(ROOT, rel)).length, 0);
+  assert.ok(total < 160 * 1024, `assets total ${total} bytes`);
+});
+
+test('simulator: every toggle lights exactly its own rules; presets select only their toggles', () => {
+  const anthro = rules.vendors.anthropic;
+  const off = evaluateSimulator(rules, { enabled: [] });
+  assert.equal(off.rules.length, 6);
+  assert.deepEqual(off.rules.filter((r) => r.hit), []);
+  assert.equal(off.sift.id, 'SIFT');
+  assert.equal(off.sift.probeStatus.raw, 'active_policy');
+  assert.equal(off.sift.evidenceLevel, 'A');
+  for (const rule of off.rules) {
+    assert.equal(rule.probeStatus.raw, 'removed_in_20.3155.2');
+    assert.equal(rule.probeStatus.label, '历史已移除 · 20.3155.2');
+    assert.equal(rule.evidenceLevel, 'B');
+  }
+  assert.equal(off.boundary.probeStatus.raw, 'server_blackbox');
+  assert.match(off.boundary.title, /客户端全绿 ≠ 服务端免封/);
+
+  for (const toggle of anthro.simulator.toggles) {
+    const on = evaluateSimulator(rules, { enabled: [toggle.id] });
+    assert.deepEqual(on.rules.filter((r) => r.hit).map((r) => r.id), toggle.rule_ids, toggle.id);
+  }
+  const presetA = evaluateSimulator(rules, { enabled: ['separate_gateway'] });
+  assert.deepEqual(presetA.rules.filter((r) => r.hit).map((r) => r.id), ['R6']);
+  assert.equal(presetA.presets.find((p) => p.id === 'cli_independent_gateway').active, true);
+  const presetB = evaluateSimulator(rules, { enabled: ['cache_cleanup'] });
+  assert.deepEqual(presetB.rules.filter((r) => r.hit).map((r) => r.id), ['R3']);
+  assert.equal(presetB.presets.find((p) => p.id === 'suspended_cache_cleanup').active, true);
+  const all = evaluateSimulator(rules, { enabled: anthro.simulator.toggles.map((t) => t.id) });
+  assert.equal(all.rules.every((r) => r.hit), true);
+});
+
+test('simulator share card lists lit rules only and never claims safety', () => {
+  const model = buildShareCardModel({ type: 'simulator', state: { enabled: ['separate_gateway'] } }, rules);
+  const md = renderShareMarkdown(model);
+  assert.match(md, /R6 代理解析、DNS 与客户端网络环境/);
+  assert.doesNotMatch(md, /R1 本机程序与监听端口/);
+  assert.match(md, /SIFT/);
+  assert.match(md, /客户端全绿 ≠ 服务端免封/);
+  const idle = renderShareMarkdown(buildShareCardModel({ type: 'simulator', state: { enabled: [] } }, rules));
+  assert.match(idle, /未点亮不能推出免封/);
+});
+
+test('example report payloads validate (standalone and bundled)', () => {
+  for (const kind of ['scan', 'diff']) {
+    const result = validateReportInput(JSON.stringify(examples[kind]));
+    assert.equal(result.ok, true, kind);
+    assert.equal(result.kind, kind);
+    assert.equal(result.hasDigests, false);
+  }
+  const bundled = validateReportInput(read('rules/report-schema.example.json'));
+  assert.equal(bundled.ok, true);
+  assert.ok(['scan', 'diff'].includes(bundled.kind));
+});
+
+test('unredacted or digest-bearing raw JSON is whitelisted before it reaches the share card', () => {
+  for (const kind of ['scan', 'diff']) {
+    const raw = withCanaries(examples[kind]);
+    const result = validateReportInput(JSON.stringify(raw));
+    assert.equal(result.ok, true, JSON.stringify(result.error));
+    assert.equal(result.hasDigests, true, 'include_digests must be detected');
+
+    const clean = sanitizeReportForShare(raw, kind, rules);
+    assertNoCanary(JSON.stringify(clean), 'sanitized report');
+    assert.deepEqual(Object.keys(clean.anchors[0]).sort(), ['id', 'label', 'status', 'substatus', 'tier']);
+    assert.equal(clean.unknownAnchors, 0);
+
+    const model = buildShareCardModel({ type: 'report', kind, report: raw }, rules);
+    assertNoCanary(JSON.stringify(model), 'card model');
+    assert.equal(model.warning, '含本地截断哈希，禁止直接对外转发');
+    const md = renderShareMarkdown(model);
+    assertNoCanary(md, 'markdown card');
+    assert.match(md, /含本地截断哈希，禁止直接对外转发/);
+    assert.match(md, /不代表服务端判定或免封/);
+  }
+  const clean = sanitizeReportForShare(withCanaries(examples.scan), 'scan', rules);
+  assert.deepEqual(clean.hits.map((h) => h.ruleId), ['R1', 'R2'], 'unknown rule ids are dropped');
+  assert.equal(clean.hits[0].category, 'clash', 'known category is kept');
+  assert.equal(clean.hits[1].category, null, 'unknown category is dropped');
+  assert.equal(clean.toolVersion, '1.0.0');
+  assert.equal(clean.date, '2027-01-01');
+  const model = renderShareMarkdown(buildShareCardModel({ type: 'report', kind: 'scan', report: withCanaries(examples.scan) }, rules));
+  assert.match(model, /R1 本机程序与监听端口（clash） ×2/);
+  assert.match(model, /R2 本机解析覆盖与信任环境 ×3/);
+  assert.match(model, /读取失败 1 项/);
+});
+
+test('untrusted values in whitelisted slots are rejected or neutralised', () => {
+  const raw = withCanaries(examples.scan);
+  raw.tool_version = '/home/canaryuser';
+  raw.rules_version = 'CANARYHOST';
+  raw.scanned_at_utc = '203.0.113.77';
+  raw.collector_diagnostics = [{ collector_id: '/home/canaryuser', state: 'CANARYHOST' }];
+  raw.unobservable_server_boundary = { state: 'not_observable', blindspot_ids: ['/home/canaryuser', 'mobile_state'] };
+  raw.anchor_observations.push({ anchor_id: '/home/canaryuser', state: 'present' });
+  const clean = sanitizeReportForShare(raw, 'scan', rules);
+  const model = buildShareCardModel({ type: 'report', kind: 'scan', report: raw }, rules);
+  assertNoCanary(JSON.stringify(clean), 'sanitized report');
+  assertNoCanary(JSON.stringify(model), 'card model');
+  assert.equal(clean.toolVersion, null);
+  assert.equal(clean.rulesVersion, null);
+  assert.equal(clean.date, null);
+  assert.equal(clean.unknownAnchors, 1);
+  assert.deepEqual(clean.blindspotIds, ['mobile_state']);
+  assert.match(JSON.stringify(model), /另有 1 项未知锚点未展示/);
+});
+
+test('oversized, malformed and unsupported inputs return explicit Chinese errors without throwing', () => {
+  assert.equal(MAX_REPORT_BYTES, 2 * 1024 * 1024);
+  const cases = [
+    ['too_large', 'x'.repeat(MAX_REPORT_BYTES + 1), /超过 2 MB 上限/],
+    ['too_large', new Uint8Array(MAX_REPORT_BYTES + 1), /超过 2 MB 上限/],
+    ['empty', '', /是空的/],
+    ['empty', '   \n ', /是空的/],
+    ['bad_json', '{"schema": "cloud-mirror.scan.v3", ', /不是合法 JSON/],
+    ['not_object', '[1, 2, 3]', /不是 JSON 对象/],
+    ['not_object', '"cloud-mirror.scan.v3"', /不是 JSON 对象/],
+    ['unsupported_schema', '{"schema": "cloud-mirror.scan.v9"}', /暂不支持/],
+    ['unsupported_schema', '{"schema": "cloud-mirror.snapshot.v2"}', /暂不支持/],
+    ['unsupported_schema', '{"scan": {"schema": "x"}, "diff": {"schema": "y"}}', /暂不支持/],
+    ['malformed', '{"schema": "cloud-mirror.diff.v3"}', /结构不完整/],
+    ['malformed', JSON.stringify({ ...examples.diff, anchor_observations: [{ anchor_id: 'os_machine_id', status: 'MAYBE' }] }), /结构不完整/],
+    ['malformed', JSON.stringify({ ...examples.scan, anchor_observations: [{ anchor_id: 'os_machine_id', state: 'present' }, { anchor_id: 'os_machine_id', state: 'absent' }] }), /重复锚点/],
+    ['malformed', JSON.stringify({ ...examples.diff, anchor_observations: [{ anchor_id: 'os_machine_id', status: 'UNCHANGED', substatus: 'not_observed' }] }), /substatus/],
+    ['unsupported_type', 42, /无法识别/],
+    ['unsupported_type', null, /无法识别/],
+  ];
+  for (const [reason, input, message] of cases) {
+    let result;
+    assert.doesNotThrow(() => { result = validateReportInput(input); });
+    assert.equal(result.ok, false, String(reason));
+    assert.equal(result.error.code, 'INVALID-REPORT-PAYLOAD');
+    assert.equal(result.error.reason, reason);
+    assert.match(result.error.message, /[\u4e00-\u9fa5]/, 'error message must be Chinese');
+    assert.match(result.error.message, message);
+  }
+  const atLimit = validateReportInput(JSON.stringify(examples.scan));
+  assert.equal(atLimit.ok, true);
+});
