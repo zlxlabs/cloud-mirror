@@ -52,7 +52,7 @@ def write_state(path, state):
 
 def version_key(value, kind):
     if kind == 'rules':
-        if not isinstance(value, str) or not re.fullmatch(r'[0-9]{4}\.[0-9]{2}\.[0-9]+', value):
+        if not isinstance(value, str) or not re.fullmatch(r'[0-9]{4}\.[0-9]{2}\.[1-9][0-9]*', value):
             raise ValueError('invalid rules version')
         return tuple(map(int, value.split('.')))
     match = SEMVER.fullmatch(value) if isinstance(value, str) else None
@@ -265,7 +265,7 @@ def upgrade(root):
     if git('show-ref', '--verify', '--quiet', upstream, expected=(0, 1)).returncode == 0:
         require_ancestor(upstream)
     before = versions()
-    git('fetch', '--no-recurse-submodules', 'origin', 'refs/heads/main:' + upstream)
+    git('fetch', '--no-recurse-submodules', 'origin', '+refs/heads/main:' + upstream)
     target = git('rev-parse', '--verify', upstream + '^{commit}').stdout.strip()
     require_clean()
     require_ancestor(target)

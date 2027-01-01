@@ -139,7 +139,9 @@ def main():
 
             manifest = rules['manifest']
             try:
-                tool = manifest['tool_min_version'] if args.rules_dir is not None else tool_version(ROOT)
+                # Legacy scripts/rules copies and explicit bundles retain their original version contract.
+                legacy_copy = not (ROOT / '.git').exists() and not (ROOT / 'VERSION').exists()
+                tool = manifest['tool_min_version'] if args.rules_dir is not None or legacy_copy else tool_version(ROOT)
             except ValueError:
                 print('VERSION-INVALID', file=sys.stderr)
                 return 2

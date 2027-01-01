@@ -36,6 +36,18 @@ def save(path, obj):
     path.write_text(json.dumps(obj), encoding='utf-8')
 
 
+def bump_rules(directory, **manifest_fields):
+    manifest_path = directory / 'manifest.json'
+    manifest = load(manifest_path)
+    manifest.update(rules_version=NEXT_RULES, **manifest_fields)
+    save(manifest_path, manifest)
+    examples_path = directory / 'report-schema.example.json'
+    examples = load(examples_path)
+    for kind in ('scan', 'diff'):
+        examples[kind]['rules_version'] = NEXT_RULES
+    save(examples_path, examples)
+
+
 class Fixture(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -236,9 +248,7 @@ class UpdateCheckTests(Fixture):
         self.assertFalse(self.state.exists())
         custom = self.root / 'custom-rules'
         shutil.copytree(self.app / 'rules', custom)
-        manifest = load(custom / 'manifest.json')
-        manifest.update(tool_min_version='1.3.0', rules_version=NEXT_RULES)
-        save(custom / 'manifest.json', manifest)
+        bump_rules(custom, tool_min_version='1.3.0')
         (self.app / 'VERSION').write_text('1.2.0\n', encoding='utf-8')
         self.assertEqual(json.loads(self.cli('--version').stdout), {'tool_version': '1.2.0', 'rules_version': RULES})
         self.assertEqual(json.loads(self.cli('--version', '--rules-dir', str(custom)).stdout),
@@ -331,10 +341,7 @@ class UpgradeTests(Fixture):
 
     def publish(self, consistent=True):
         (self.app / 'VERSION').write_text('1.2.0\n', encoding='utf-8')
-        manifest_path = self.app / 'rules/manifest.json'
-        manifest = load(manifest_path)
-        manifest['rules_version'] = NEXT_RULES
-        save(manifest_path, manifest)
+        bump_rules(self.app / 'rules')
         (self.app / 'CHANGELOG.md').write_text(
             '# Changelog\n\n## v2.0.0 — future\nFuture only\n\n## v1.2.0 — latest\nCurrent feature\n\n'
             '## v1.1.0 — intermediate\nIntermediate fix\n\n## v1.0.0 — initial\nAlready installed\n\n'
@@ -400,9 +407,11 @@ class UpgradeTests(Fixture):
         skill = self.home / '.codex/skills/cloud-mirror'
         self.git('checkout', '--orphan', 'replacement')
         self.git('commit', '-m', 'Independent upstream')
+        fork_head = self.git('rev-parse', 'HEAD')
         self.git('push', '--force', 'origin', 'HEAD:main')
         self.assertIn('unpushed or diverged', self.cli('--upgrade', cwd=self.clone, code=2).stderr)
         self.assertEqual(self.git('rev-parse', 'HEAD', cwd=self.clone), self.old_head)
+        self.assertEqual(self.git('rev-parse', 'origin/main', cwd=self.clone), fork_head)
         self.git('switch', 'main')
         self.git('push', '--force', 'origin', 'main')
         self.git('fetch', 'origin', cwd=self.clone)
