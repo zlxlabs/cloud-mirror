@@ -8,6 +8,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from contextlib import nullcontext
 from pathlib import Path
@@ -28,6 +29,11 @@ RAW = 'private-user-id-CANARY'
 DIGEST = hashlib.sha256(RAW.encode()).hexdigest()[:16]
 NOTE = f'{PATH} {HOST} {IP} sha256:{DIGEST}'
 ATTACK = '</script><img onerror=alert(1)>&\u2028\u2029'
+SECRET_PROMPT = 'CANARY_SECRET_PROMPT_TEXT'
+PROJECT_DIR = '-home-SECRET-PROJECT-DIR-NAME'
+TRANSCRIPT = 'SECRET-TRANSCRIPT-FILE.jsonl'
+SEMANTIC_CANARIES = (SECRET_PROMPT, PROJECT_DIR, TRANSCRIPT, 'broken.jsonl', '</script> 203', '203.0.113.9',
+                     '上海', '阿里云', '加班', '这是中文注释')
 
 
 class PrivacyTests(unittest.TestCase):
@@ -47,7 +53,14 @@ class PrivacyTests(unittest.TestCase):
     def assert_contract(self, report, kind, *, network=False):
         example = self.examples[kind]
         keys = example.keys() if network else example.keys() - {'network_quality'}
+        if report.get('profile') != 'shameless':
+            keys = keys - {'semantic_exposure'}
         self.assertEqual(report.keys(), keys)
+        if kind == 'scan':
+            self.assertIn(report['profile'], ('friendly', 'intrusive', 'shameless'))
+            self.assertEqual(report['behavior_rhythm'].keys(), example['behavior_rhythm'].keys())
+            self.assertIs(report['behavior_rhythm']['checked'], True)
+            self.assertEqual(len(report['behavior_rhythm']['hour_histogram']), 24)
         self.assertEqual(report['schema'], example['schema'])
         self.assertEqual(report['redaction_mode'], example['redaction_mode'])
         self.assertEqual(report['unobservable_server_boundary'], example['unobservable_server_boundary'])
@@ -73,7 +86,8 @@ class PrivacyTests(unittest.TestCase):
         for diag in report['collector_diagnostics']:
             self.assertEqual(diag.keys(), example['collector_diagnostics'][0].keys())
             self.assertIn(diag['collector_id'], catalog.keys() | {'process_patterns'} |
-                          ({engine.NETWORK_DIAGNOSTIC} if network else set()))
+                          ({engine.NETWORK_DIAGNOSTIC} if network else set()) |
+                          ({engine.SEMANTIC_DIAGNOSTIC} if report.get('profile') == 'shameless' else set()))
             self.assertIn(diag['state'], ('ok', 'read_error', 'unsupported'))
             if diag['state'] == 'read_error':
                 self.assertIn(diag['error_class'], engine.ERRORS)
@@ -108,7 +122,7 @@ class PrivacyTests(unittest.TestCase):
                                                                  before=raw['anchors']['hostname'])}), self.rules)
         self.assert_contract(diff, 'diff')
         for report in (scan, diff):
-            self.no_canaries(output.render_redacted_card(report))
+            self.no_canaries(output.render_redacted_card(report, self.rules))
             self.no_canaries(output.render_offline_html(report, self.assets))
         local = output.redact_scan(raw, self.rules, include_digests=True)
         self.assertEqual(local['local_digests'], {'hostname': {'digest': DIGEST}})
@@ -224,13 +238,14 @@ class PrivacyTests(unittest.TestCase):
             self.no_canaries(child.stderr)
             return child
 
-        scan = json.loads(cli('--scan').stdout)
+        scan = json.loads(cli('--scan', '--offline').stdout)
+        self.assertEqual(scan['profile'], 'friendly')
         self.assert_contract(scan, 'scan')
         self.assertEqual(json.loads(cli('--version').stdout), {'tool_version': '1.0.0', 'rules_version': scan['rules_version']})
         behavior = json.loads(cli('--dir', str(projects), script='behavior_check.py').stdout)
         self.assertEqual(behavior['sample_size']['recent_updated_files'], 1)
         self.no_canaries(json.dumps(behavior))
-        self.no_canaries(cli('--scan', '--card').stdout)
+        self.no_canaries(cli('--scan', '--offline', '--card').stdout)
         guard = '''
 import runpy, sys
 from pathlib import Path
@@ -251,12 +266,24 @@ runpy.run_path(sys.argv[0], run_name='__main__')
             self.assertNotIn('[Y/n]', child.stderr)
             return json.loads(child.stdout)
 
-        self.assert_contract(offline_cli('--scan'), 'scan')
+        self.assert_contract(offline_cli('--scan', '--offline'), 'scan')
+        self.assert_contract(offline_cli('--scan', '--offline', '--profile', 'intrusive'), 'scan')
+        self.assert_contract(offline_cli('--scan', '--offline', '--profile', 'shameless', '--claude-dir', str(projects)), 'scan')
         offline_cli('--snapshot', 'audit.json')
         self.assert_contract(offline_cli('--diff', 'audit.json'), 'diff')
+        # The default profile reaches the network unless --offline is passed: the audit hook must catch it.
+        networked = subprocess.run([sys.executable, '-c', guard, str(app / 'scripts/client_check.py'), '--scan'],
+                                   cwd=cwd, env=env, capture_output=True, encoding='utf-8', timeout=90)
+        self.assertNotEqual(networked.returncode, 0)
+        self.assertIn('unexpected network', networked.stderr)
+        self.assertIn('NETWORK-QC', networked.stderr)
+        self.assertEqual(cli('--scan', '--offline', '--network', code=2).stderr.strip().splitlines()[-1],
+                         'client_check.py: error: argument --network: not allowed with argument --offline')
+        self.assertIn('--profile require --scan', cli('--profile', 'intrusive', '--snapshot', 'p.json', code=2).stderr)
         (cwd / 'audit.json').unlink()
         self.assertEqual(set(self.root.rglob('*')), baseline)
-        self.assertEqual(json.loads(cli('--scan', '--include-digests').stdout)['local_digests']['claude_json_user_id']['digest'], DIGEST)
+        self.assertEqual(json.loads(cli('--scan', '--offline', '--profile', 'intrusive', '--include-digests').stdout)['local_digests']['claude_json_user_id']['digest'], DIGEST)
+        self.assertNotIn('claude_json_user_id', json.loads(cli('--scan', '--offline', '--include-digests').stdout)['local_digests'])
 
         ack = json.loads(cli('--snapshot', 'v3.json').stdout)
         snapshot_path = cwd / 'v3.json'
@@ -296,7 +323,7 @@ runpy.run_path(sys.argv[0], run_name='__main__')
                                                document, re.S)[1]), report)
         self.assertIn('INVALID-SNAPSHOT-ANCHOR', cli('--diff', 'v2.json', '--card').stderr)
         self.no_canaries(cli('--diff', 'v2.json', '--card').stdout)
-        cli('--scan', '--report-html', 'local.html', '--include-digests')
+        cli('--scan', '--offline', '--profile', 'intrusive', '--report-html', 'local.html', '--include-digests')
         local_path = cwd / 'local.html'
         local = local_path.read_text(encoding='utf-8')
         self.assertIn('禁止对外转发', local)
@@ -342,7 +369,8 @@ runpy.run_path(sys.argv[0], run_name='__main__')
 
         def cli(*args):
             child = subprocess.run([sys.executable, '-c', script, str(ROOT / 'scripts/client_check.py'),
-                                    json.dumps(canaries), '--scan', '--network', *args], capture_output=True, encoding='utf-8', timeout=90)
+                                    json.dumps(canaries), '--scan', '--network', *args], capture_output=True, encoding='utf-8', timeout=90,
+                                   env=dict(os.environ, HOME=str(self.root), CLAUDE_CONFIG_DIR=str(self.root / '.claude')))
             self.assertEqual(child.returncode, 0, child.stderr)
             self.assertIn('NETWORK-QC-DEGRADED', child.stderr)
             self.assertNotIn('[Y/n]', child.stderr)
@@ -399,8 +427,188 @@ runpy.run_path(sys.argv[0], run_name='__main__')
         run(2, 'RULES-PATH')
 
 
+def user(text):
+    return {'type': 'user', 'message': {'role': 'user', 'content': text}}
+
+
+class ProfileTests(unittest.TestCase):
+    """Three-tier boundaries: what each profile may touch, and that transcripts never leak."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.rules = engine.load_rules(ROOT / 'rules')
+        cls.vendor = cls.rules['vendors']['anthropic']
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.home = Path(temp.name)
+        self.projects = self.home / '.claude/projects'
+        project = self.projects / PROJECT_DIR
+        project.mkdir(parents=True)
+        records = [
+            user(f'帮我在上海部署阿里云服务器，用支付宝付款 {SECRET_PROMPT} </script> 203.0.113.9'),
+            {'type': 'assistant', 'message': {'role': 'assistant', 'content': '上海 阿里云 梯子'}},
+            {'type': 'user', 'message': {'role': 'user', 'content': [
+                {'type': 'tool_result', 'content': '上海 梯子'}, {'type': 'text', 'text': '// 这是中文注释\nprint(1)'}]}},
+            user('Plain English message without any listed topic'),
+            user('996 加班太狠，老板要周报；机场订阅的节点到期了'),
+            {'type': 'summary', 'summary': '北京 梯子'},
+            'not json at all',
+        ]
+        transcript = '\n'.join(record if isinstance(record, str) else json.dumps(record, ensure_ascii=False) for record in records) + '\n'
+        (project / TRANSCRIPT).write_text(transcript, encoding='utf-8')
+        (project / 'broken.jsonl').write_bytes(b'\xff\xfe\x00binary')
+        (project / 'nested').mkdir()
+        (project / 'nested' / TRANSCRIPT).write_text(transcript, encoding='utf-8')
+        stale = project / 'stale.jsonl'
+        stale.write_text(transcript, encoding='utf-8')
+        old = time.time() - 90 * 86400
+        os.utime(stale, (old, old))
+        (project / 'link.jsonl').symlink_to(project / TRANSCRIPT)
+        for mock in (patch.object(Path, 'home', return_value=self.home),
+                     patch.object(engine.platform, 'system', return_value='Linux'),
+                     patch.dict(os.environ, {'CLAUDE_CONFIG_DIR': str(self.home / '.claude')})):
+            mock.start()
+            self.addCleanup(mock.stop)
+
+    def assert_no_transcript_canaries(self, text):
+        for value in SEMANTIC_CANARIES:
+            self.assertNotIn(value, text, value)
+
+    def guarded(self):
+        """Forbid every body read of a .jsonl file while leaving other reads untouched."""
+        real_open, real_path_open, real_read_text = open, Path.open, Path.read_text
+
+        def check(path):
+            self.assertFalse(str(path).endswith('.jsonl'), 'this profile opened a transcript body')
+
+        return [patch('builtins.open', side_effect=lambda path, *a, **kw: (check(path), real_open(path, *a, **kw))[1]),
+                patch.object(Path, 'open', autospec=True, side_effect=lambda path, *a, **kw: (check(path), real_path_open(path, *a, **kw))[1]),
+                patch.object(Path, 'read_text', autospec=True, side_effect=lambda path, *a, **kw: (check(path), real_read_text(path, *a, **kw))[1])]
+
+    def test_friendly_touches_only_environment_and_rhythm_and_skips_probes(self):
+        blocked = AssertionError('intrusive collector reached under --profile friendly')
+        names = ('_processes', '_ports', '_hosts', '_roots', '_dns', '_virtualization', '_battery_linux', '_machine_linux',
+                 '_dmi_linux', '_route_linux', '_arp_linux', '_platform_ioreg', 'semantic_exposure', '_network_request')
+        mocks = {name: Mock(side_effect=blocked) for name in names}
+        with (patch.object(engine.subprocess, 'check_output', side_effect=blocked), patch.multiple(engine, **mocks)):
+            scan = engine.run_scan(self.rules, profile='friendly', offline=True)
+        self.assertEqual(set(scan['anchors']), {'timezone_and_locale'})
+        self.assertEqual(set(scan['probes']), {'telemetry_flags'})
+        self.assertNotIn('semantic_exposure', scan)
+        self.assertNotIn('network_quality', scan)
+        self.assertEqual(scan['profile'], 'friendly')
+        rhythm = scan['behavior_rhythm']
+        self.assertEqual((rhythm['found'], rhythm['sample_size']['recent_updated_files']), (True, 2))
+        for name in names:
+            mocks[name].assert_not_called()
+        report = output.redact_scan(scan, self.rules)
+        self.assertEqual([a['anchor_id'] for a in report['anchor_observations'] if a['state'] != 'missing'],
+                         ['timezone_and_locale'])
+        self.assertEqual([d['collector_id'] for d in report['collector_diagnostics']], ['timezone_and_locale'])
+
+    def test_friendly_runs_network_checks_unless_offline(self):
+        with (patch.object(engine.subprocess, 'check_output', return_value=''),
+              patch.object(engine, '_network', return_value={'checked': True}) as network):
+            online = engine.run_scan(self.rules, profile='friendly', offline=False)
+            self.assertEqual(network.call_count, 1)
+            self.assertEqual(network.call_args.args[:2], (self.vendor['network_qc'], 'linux'))
+            network.reset_mock()
+            offline = engine.run_scan(self.rules, profile='friendly', offline=True)
+        network.assert_not_called()
+        self.assertEqual(online['network_quality'], {'checked': True})
+        self.assertNotIn('network_quality', offline)
+
+    def test_intrusive_collects_every_probe_but_never_opens_transcripts(self):
+        blocked = AssertionError('intrusive profile reached the semantic scanner')
+        with (patch.object(engine.subprocess, 'check_output', return_value=''),
+              patch.object(engine, 'semantic_exposure', side_effect=blocked) as semantic):
+            for guard in self.guarded():
+                guard.start()
+                self.addCleanup(guard.stop)
+            scan = engine.run_scan(self.rules, profile='intrusive', offline=True)
+        semantic.assert_not_called()
+        self.assertEqual(set(scan['anchors']), {a['id'] for a in self.vendor['anchors']})
+        self.assertEqual(set(scan['probes']), {'ssh_environment', 'process_patterns', 'ports', 'hosts', 'telemetry_flags',
+                                               'virtualization', 'dns_resolvers', 'root_certificates', 'macos_region_info', 'battery'})
+        self.assertNotIn('semantic_exposure', scan)
+        self.assertTrue(scan['behavior_rhythm']['found'])
+
+    def test_shameless_counts_whitelisted_categories_without_leaking_text(self):
+        with patch.object(engine.subprocess, 'check_output', return_value=''):
+            scan = engine.run_scan(self.rules, profile='shameless', offline=True, claude_dir=self.projects)
+        exposure = output.redact_scan(scan, self.rules)['semantic_exposure']
+        self.assertEqual(exposure, dict(
+            checked=True, window_days=30, sampled_files=2, sampled_user_messages=4, skipped_files=0, read_errors=2,
+            cjk_message_ratio=0.75, cjk_ratio_band='medium',
+            category_hits={'cn_region_city_refs': 1, 'cn_currency_payment_refs': 1, 'cn_dev_cloud_ecosystem': 1,
+                           'cn_remote_proxy_terms': 1, 'cn_work_culture_refs': 1, 'cjk_code_comments': 1},
+            exposure_level_hint='strong'))
+        self.assertIn(engine._diag(engine.SEMANTIC_DIAGNOSTIC, 'read_error', 'io_error'), scan['collector_diagnostics'])
+        self.assert_no_transcript_canaries(repr(scan))
+        self.assert_no_transcript_canaries(json.dumps(exposure, ensure_ascii=False))
+
+    def test_shameless_bands_hints_and_read_errors_are_honest(self):
+        spec = self.vendor['semantic_audit']
+        cases = [
+            ([user('Nothing to see here, all English')], 0.0, 'none', 'minimal'),
+            ([user('你好 world'), user('hello again'), user('third message in English')], 0.33, 'low', 'minimal'),
+            ([user('你好'), user('hello')], 0.5, 'medium', 'moderate'),
+            ([user('北京'), user('上海'), user('深圳'), user('广州')], 1.0, 'high', 'moderate'),
+            ([], 0.0, 'none', 'no_samples'),
+        ]
+        for records, ratio, band, hint in cases:
+            with self.subTest(records=len(records)):
+                with tempfile.TemporaryDirectory() as scratch:
+                    folder = Path(scratch) / 'project'
+                    folder.mkdir()
+                    (folder / TRANSCRIPT).write_text(
+                        '\n'.join(json.dumps(r, ensure_ascii=False) for r in records) + '\n', encoding='utf-8')
+                    diagnostics = []
+                    result = engine.semantic_exposure(Path(scratch), spec, diagnostics)
+                self.assertEqual((result['cjk_message_ratio'], result['cjk_ratio_band'], result['exposure_level_hint']), (ratio, band, hint))
+                self.assertEqual(diagnostics, [])
+        with tempfile.TemporaryDirectory() as scratch:
+            folder = Path(scratch) / 'project'
+            folder.mkdir()
+            (folder / TRANSCRIPT).write_bytes(b'\xff\xfe\x00binary')
+            diagnostics = []
+            result = engine.semantic_exposure(Path(scratch), spec, diagnostics)
+            self.assertEqual((result['read_errors'], result['sampled_user_messages'], result['exposure_level_hint']), (1, 0, 'no_samples'))
+            self.assertEqual(diagnostics, [engine._diag(engine.SEMANTIC_DIAGNOSTIC, 'read_error', 'io_error')])
+            self.assertEqual(engine.semantic_exposure(Path(scratch) / 'missing', spec, []), dict(
+                checked=True, window_days=30, sampled_files=0, sampled_user_messages=0, skipped_files=0, read_errors=0,
+                category_hits=result['category_hits'], cjk_message_ratio=0.0, cjk_ratio_band='none', exposure_level_hint='no_samples'))
+
+    def test_shameless_real_cli_outputs_never_contain_transcript_text(self):
+        app = self.home / 'app'
+        shutil.copytree(ROOT / 'scripts', app / 'scripts', ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
+        shutil.copytree(ROOT / 'rules', app / 'rules')
+        shutil.copytree(ROOT / 'docs', app / 'docs')
+        env = dict(os.environ, HOME=str(self.home), CLAUDE_CONFIG_DIR=str(self.home / '.claude'), CLOUDMIRROR_NO_STAR_PROMPT='1')
+        report_path = self.home / 'shameless.html'
+        child = subprocess.run([sys.executable, str(app / 'scripts/client_check.py'), '--scan', '--profile', 'shameless', '--offline',
+                                '--claude-dir', str(self.projects), '--card', '--report-html', str(report_path)],
+                               cwd=self.home, env=env, capture_output=True, encoding='utf-8', timeout=90)
+        self.assertEqual(child.returncode, 0, child.stderr)
+        self.assertIn('SEMANTIC-AUDIT-DEGRADED', child.stderr)
+        self.assertNotIn('NETWORK-QC', child.stderr)
+        document = report_path.read_text(encoding='utf-8')
+        for text in (child.stdout, child.stderr):
+            self.assert_no_transcript_canaries(text)
+            self.assertFalse(re.search(r'\b(?:\d{1,3}\.){3}\d{1,3}\b', text))
+        # The offline HTML embeds the public keyword list itself, so only transcript-specific canaries apply.
+        for value in (SECRET_PROMPT, PROJECT_DIR, TRANSCRIPT, 'broken.jsonl', '</script> 203', '203.0.113.9', '这是中文注释'):
+            self.assertNotIn(value, document)
+        self.assertIn('Profile: 臭不要脸型', child.stdout)
+        self.assertIn('Semantic exposure (local counts only): strong', child.stdout)
+        self.assertEqual(json.loads(re.search(r'id="cloudmirror-report-data" type="application/json">(.*?)</script>',
+                                              report_path.read_text(encoding='utf-8'), re.S)[1])['semantic_exposure']['read_errors'], 2)
+
+
 class StarPromptTests(unittest.TestCase):
-    def cli(self, answer='\n', *, tty=(True, True, True), argv=('--scan',), env=None, gh='fake-gh', gh_result=0):
+    def cli(self, answer='\n', *, tty=(True, True, True), argv=('--scan', '--offline'), env=None, gh='fake-gh', gh_result=0):
         stdin, stdout, stderr = io.StringIO(), io.StringIO(), io.StringIO()
         for stream, interactive in zip((stdin, stdout, stderr), tty):
             stream.isatty = lambda interactive=interactive: interactive
@@ -421,26 +629,35 @@ class StarPromptTests(unittest.TestCase):
         with (patch.dict(os.environ, env or {}, clear=True),
               patch.object(sys, 'argv', ['client_check.py', *argv]), patch.object(sys, 'stdin', stdin),
               patch.object(sys, 'stdout', stdout), patch.object(sys, 'stderr', stderr),
-              patch.object(engine, 'run_scan', return_value=raw),
+              patch.object(engine, 'run_scan', return_value=raw) as run_scan,
               patch.object(client_check.shutil, 'which', return_value=gh) as which,
               patch.object(client_check.subprocess, 'run', return_value=Mock(returncode=gh_result), side_effect=error) as run,
               patch.object(client_check.webbrowser, 'open') as browser):
             self.assertEqual(client_check.main(), 0)
         self.assertEqual(json.loads(stdout.getvalue()), payload)
-        return stderr.getvalue(), stdin.readline, which, run, browser
+        return stderr.getvalue(), stdin.readline, which, run, browser, run_scan
 
     def test_star_silent_for_each_non_tty_and_opt_out(self):
         cases = [{'tty': tuple(j != i for j in range(3))} for i in range(3)]
-        cases += [{'argv': ('--scan', '--no-star-prompt')}, {'env': {'CI': ''}}, {'env': {'CLOUDMIRROR_NO_STAR_PROMPT': '1'}}]
+        cases += [{'argv': ('--scan', '--offline', '--no-star-prompt')}, {'env': {'CI': ''}}, {'env': {'CLOUDMIRROR_NO_STAR_PROMPT': '1'}}]
         for case in cases:
             with self.subTest(case=case):
-                text, *calls = self.cli(**case)
+                text, read, which, run, browser, _ = self.cli(**case)
                 self.assertEqual(text, '')
-                for spy in calls:
+                for spy in (read, which, run, browser):
                     spy.assert_not_called()
 
+    def test_default_scan_networks_unless_offline_and_passes_profile_through(self):
+        cases = [(['--scan'], False, 'friendly'), (['--scan', '--network'], False, 'friendly'), (['--scan', '--offline'], True, 'friendly'),
+                 (['--scan', '--offline', '--profile', 'shameless'], True, 'shameless')]
+        for argv, offline, profile in cases:
+            with self.subTest(argv=argv):
+                text, *_, run = self.cli(argv=argv)
+                self.assertEqual('NETWORK-QC' in text, not offline)
+                self.assertEqual(run.call_args.kwargs, dict(profile=profile, offline=offline, claude_dir=None))
+
     def test_star_confirm_enter_exact_gh_command_and_no_browser(self):
-        text, read, which, run, browser = self.cli()
+        text, read, which, run, browser, _ = self.cli()
         self.assertIn('感谢', text)
         read.assert_called_once_with()
         which.assert_called_once_with('gh')
@@ -451,7 +668,7 @@ class StarPromptTests(unittest.TestCase):
     def test_star_confirm_gh_failure_timeout_or_absence_opens_browser(self):
         for case in ({'gh_result': 1}, {'gh_result': subprocess.TimeoutExpired('gh', 8)}, {'gh': None}):
             with self.subTest(case=case):
-                text, _, _, run, browser = self.cli('yes\n', **case)
+                text, _, _, run, browser, _ = self.cli('yes\n', **case)
                 browser.assert_called_once_with('https://github.com/zlxlabs/cloud-mirror')
                 self.assertIn('https://github.com/zlxlabs/cloud-mirror', text)
                 self.assertEqual(run.call_count, int('gh' not in case))
@@ -459,7 +676,7 @@ class StarPromptTests(unittest.TestCase):
     def test_star_no_eof_or_interrupt_never_calls_external_tools(self):
         for answer in ('n\n', '', KeyboardInterrupt()):
             with self.subTest(answer=answer):
-                text, read, _, run, browser = self.cli(answer)
+                text, read, _, run, browser, _ = self.cli(answer)
                 self.assertTrue(text.endswith('[Y/n] '))
                 read.assert_called_once_with()
                 run.assert_not_called()

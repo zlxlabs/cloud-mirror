@@ -81,7 +81,7 @@ test('docs/index.html stays a classic, offline page', () => {
 test('front-end assets stay within the size budget', () => {
   const total = ['docs/index.html', 'docs/styles.css', 'docs/app.js', 'docs/data.js']
     .reduce((sum, rel) => sum + readFileSync(path.join(ROOT, rel)).length, 0);
-  assert.ok(total < 130_000, `assets total ${total} bytes`);
+  assert.ok(total < 135_000, `assets total ${total} bytes`);
 });
 
 test('network share rebuilds the checked scan projection from generated rule data', () => {
@@ -206,6 +206,83 @@ test('unredacted or digest-bearing raw JSON is whitelisted before it reaches the
   assert.match(model, /读取失败 1 项/);
 });
 
+const SEMANTIC_CANARIES = [
+  'CANARY_SECRET_PROMPT_TEXT', 'SECRET-PROJECT-DIR', 'SECRET-TRANSCRIPT.jsonl', '203.0.113.9', 'CANARY_MATCHED_TERM',
+  '</script><img onerror=alert(1)>', 'projects/SECRET-PROJECT-DIR/SECRET-TRANSCRIPT.jsonl',
+];
+
+test('three profiles, session rhythm and semantic exposure are whitelisted in page and share card', () => {
+  const anthro = rules.vendors.anthropic;
+  assert.deepEqual(Object.keys(anthro.profiles), ['friendly', 'intrusive', 'shameless']);
+  assert.equal(anthro.profiles.friendly.label, '隐私友好型');
+  assert.equal(anthro.profiles.intrusive.label, '隐私侵入型');
+  assert.equal(anthro.profiles.shameless.label, '臭不要脸型');
+  assert.equal(anthro.profiles.friendly.reads_conversation_text, false);
+  assert.equal(anthro.profiles.intrusive.reads_conversation_text, false);
+  assert.equal(anthro.profiles.shameless.reads_conversation_text, true);
+  assert.deepEqual(anthro.semantic_audit.categories.map((c) => c.id), [
+    'cn_region_city_refs', 'cn_currency_payment_refs', 'cn_dev_cloud_ecosystem', 'cn_remote_proxy_terms', 'cn_work_culture_refs', 'cjk_code_comments']);
+  assert.equal(examples.scan.profile, 'shameless');
+  assert.equal(validateReportInput(JSON.stringify(examples.scan)).ok, true);
+
+  for (const [profile, label, expectsExposure] of [['friendly', '隐私友好型', false], ['intrusive', '隐私侵入型', false], ['shameless', '臭不要脸型', true]]) {
+    const raw = withCanaries(examples.scan);
+    raw.profile = profile;
+    raw.behavior_rhythm = { ...examples.scan.behavior_rhythm, found: true, window_days: 30, recent_updated_files: 4, active_days_with_mtime: 2,
+      night_share: 0.5, hour_buckets_per_active_day: 99, top3_project_file_share: 'x', hour_histogram: [1, 2, 'x', -1],
+      project_dir: SEMANTIC_CANARIES[1], note: SEMANTIC_CANARIES[0] };
+    raw.semantic_exposure = { ...examples.scan.semantic_exposure, sampled_user_messages: 7, cjk_message_ratio: 0.5, cjk_ratio_band: 'medium',
+      category_hits: { cn_dev_cloud_ecosystem: 3, cn_remote_proxy_terms: 2, RAW_CANARY_ORG: 9, cn_region_city_refs: SEMANTIC_CANARIES[0] },
+      excerpt: SEMANTIC_CANARIES[0], file: SEMANTIC_CANARIES[2], exposure_level_hint: 'moderate' };
+    const parsed = validateReportInput(JSON.stringify(raw));
+    assert.equal(parsed.ok, true);
+    const clean = sanitizeReportForShare(raw, 'scan', rules);
+    assert.equal(clean.profile, profile);
+    assert.equal(clean.profileLabel, label);
+    assert.equal(clean.uncollected, profile === 'friendly');
+    assert.equal(clean.behaviorRhythm.found, true);
+    assert.equal(clean.behaviorRhythm.recentFiles, 4);
+    assert.equal(clean.behaviorRhythm.nightShare, 0.5);
+    assert.equal(clean.behaviorRhythm.bucketsPerDay, 24);
+    assert.equal(clean.behaviorRhythm.top3Share, 0);
+    assert.deepEqual(clean.behaviorRhythm.histogram.slice(0, 4), [1, 2, 0, 0]);
+    assert.equal(clean.behaviorRhythm.histogram.length, 24);
+    assert.equal(clean.semanticExposure !== null, expectsExposure);
+    if (expectsExposure) {
+      assert.equal(clean.semanticExposure.cjkRatio, 0.5);
+      assert.equal(clean.semanticExposure.cjkBand, 'medium');
+      assert.equal(clean.semanticExposure.hint, 'moderate');
+      assert.deepEqual(clean.semanticExposure.hits.map((hit) => hit.count), [0, 0, 3, 2, 0, 0]);
+      assert.equal(clean.semanticExposure.readErrors, 1);
+    }
+    const model = buildShareCardModel({ type: 'report', ...parsed }, rules);
+    const markdown = renderShareMarkdown(model);
+    for (const text of [JSON.stringify(clean), JSON.stringify(model), markdown]) {
+      for (const needle of [...CANARIES, ...SEMANTIC_CANARIES]) assert.equal(text.includes(needle), false, `${profile} leaks ${needle}`);
+    }
+    assert.match(markdown, new RegExp(`档位 ${label}`));
+    assert.match(markdown, /本地会话时间节奏/);
+    assert.match(markdown, /活跃 2 天/);
+    if (expectsExposure) {
+      assert.match(markdown, /脱敏语义暴露面/);
+      assert.match(markdown, /本土云\/开发生态 ×3/);
+      assert.match(markdown, /读取失败 1/);
+      assert.match(markdown, /绝不含原句/);
+    } else {
+      assert.doesNotMatch(markdown, /脱敏语义暴露面/);
+    }
+  }
+  // Legacy reports without profile or rhythm still render, without the new blocks.
+  const legacy = { ...examples.scan, profile: undefined, behavior_rhythm: undefined, semantic_exposure: undefined };
+  const cleanLegacy = sanitizeReportForShare(JSON.parse(JSON.stringify(legacy)), 'scan', rules);
+  assert.equal(cleanLegacy.profile, null);
+  assert.equal(cleanLegacy.behaviorRhythm, null);
+  assert.equal(cleanLegacy.semanticExposure, null);
+  assert.equal(cleanLegacy.uncollected, false);
+  const legacyMarkdown = renderShareMarkdown(buildShareCardModel({ type: 'report', kind: 'scan', report: JSON.parse(JSON.stringify(legacy)) }, rules));
+  assert.doesNotMatch(legacyMarkdown, /本地会话时间节奏|脱敏语义暴露面|档位 /);
+});
+
 test('each digest marker independently warns without adding digests to exports', () => {
   for (const marker of [
     { redaction_mode: 'local_digests' }, { redaction_mode: 'include_digests' }, { include_digests: true },
@@ -236,7 +313,7 @@ test('real CLI scan, snapshot and diff publish the expected browser payloads', {
   const snapshot = JSON.parse(readFileSync(snapshotPath, 'utf8'));
   assert.equal(snapshot.anchors.claude_json_user_id.digest, `sha256:${digest}`, 'fixture reaches the real collector');
 
-  for (const [kind, args] of [['scan', ['--scan']], ['diff', ['--diff', snapshotPath]]]) {
+  for (const [kind, args] of [['scan', ['--scan', '--offline', '--profile', 'intrusive']], ['diff', ['--diff', snapshotPath]]]) {
     const htmlPath = path.join(fixture, `${kind}.html`);
     const stdout = cli(...args, '--report-html', htmlPath);
     const result = validateReportInput(stdout);
@@ -244,6 +321,12 @@ test('real CLI scan, snapshot and diff publish the expected browser payloads', {
     assert.equal(result.kind, kind);
     assert.equal(result.hasDigests, false);
     assert.equal(result.report.redaction_mode, 'strict_whitelist');
+    if (kind === 'scan') {
+      assert.equal(result.report.profile, 'intrusive');
+      assert.equal(result.report.behavior_rhythm.checked, true);
+      assert.equal(result.report.behavior_rhythm.found, false);
+    }
+    assert.equal('semantic_exposure' in result.report, false);
     assert.ok(result.report.anchor_observations.some((anchor) => anchor.anchor_id === 'claude_json_user_id' &&
       (kind === 'scan' ? anchor.state === 'present' : anchor.status === 'UNCHANGED')));
     const html = readFileSync(htmlPath, 'utf8');

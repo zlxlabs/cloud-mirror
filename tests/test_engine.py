@@ -215,6 +215,7 @@ class SyncProcessTests(unittest.TestCase):
 class NetworkTests(unittest.TestCase):
     spec = read_json(ROOT / 'rules/anthropic.json')['network_qc']
     hosts = spec['domains']
+    edge = spec['neutral_edge']
     socket = engine.socket
 
     def scan(self, reply, env=None, ticks=None):
@@ -234,7 +235,7 @@ class NetworkTests(unittest.TestCase):
         def reply(host, path, proxy=None, family=self.socket.AF_UNSPEC, **_):
             if host == 'ipinfo.io':
                 return 200, b'{"country":"US","org":"AS16509 Example Org","timezone":"America/New_York"}'
-            index = self.hosts.index(host)
+            index = self.hosts.index(host) if host in self.hosts else 0
             if path == '/':
                 return statuses[index], b''
             return 200, f'loc={countries[index]}\r\ncolo=SJC\r\nip=198.51.100.42\n'.encode()
@@ -252,9 +253,16 @@ class NetworkTests(unittest.TestCase):
         self.assertEqual({row['colo'] for row in quality['domains'].values()}, {'SJC'})
         self.assertEqual(requests[:8], [item for host in self.hosts for item in (
             call(host, '/', None, body=False), call(host, '/cdn-cgi/trace', None, self.socket.AF_UNSPEC))])
-        self.assertEqual(requests[8:], [call(self.hosts[0], '/cdn-cgi/trace', None, family)
-                                       for family in (self.socket.AF_INET, self.socket.AF_INET6)] + [call('ipinfo.io', '/json', None)])
+        self.assertEqual(requests[8:-1], [call(self.edge, '/cdn-cgi/trace', None, family)
+                                          for family in (self.socket.AF_INET, self.socket.AF_INET6, self.socket.AF_UNSPEC)])
+        self.assertEqual(requests[-1], call('ipinfo.io', '/json', None))
         self.assertEqual(diagnostics, [])
+        # No Claude domain ever receives a forced-family or proxy-bypass request.
+        for request in requests:
+            if request.args[0] != self.edge:
+                self.assertEqual(request.args[3:] or (self.socket.AF_UNSPEC,), (self.socket.AF_UNSPEC,))
+        self.assertEqual(self.edge, 'cloudflare.com')
+        self.assertNotIn(self.edge, self.hosts)
 
     def test_region_proxy_split_direct_families_and_metadata_backup(self):
         proxy = 'http://canaryuser:canarypass@proxy.example:8080'
@@ -276,8 +284,13 @@ class NetworkTests(unittest.TestCase):
                                  proxy_env_set=True, ipv6_country='JP', direct_country='JP', network_type_hint='cdn_or_tunnel').items():
             self.assertEqual(quality[field], value, field)
         self.assertEqual({row['http_state'] for row in quality['domains'].values()}, {'server_5xx'})
-        self.assertEqual(requests[-3:], [call(self.hosts[0], '/cdn-cgi/trace', None, self.socket.AF_UNSPEC),
-                                        call('ipinfo.io', '/json', proxy), call('ipwho.is', '/', proxy)])
+        self.assertEqual(requests[-4:-2], [call(self.edge, '/cdn-cgi/trace', proxy, self.socket.AF_UNSPEC),
+                                           call(self.edge, '/cdn-cgi/trace', None, self.socket.AF_UNSPEC)])
+        self.assertEqual(requests[-2:], [call('ipinfo.io', '/json', proxy), call('ipwho.is', '/', proxy)])
+        # With a proxy configured, every request to a Claude domain travels through it.
+        self.assertTrue(all(request.args[2] == proxy for request in requests if request.args[0] in self.hosts))
+        self.assertEqual([request.args[0] for request in requests if request.args[2] is None and request.args[0] not in self.hosts],
+                         [self.edge, self.edge, self.edge])
         self.assertEqual(diagnostics, [engine._diag('NETWORK-QC-DEGRADED', 'read_error', 'io_error')])
         bypassed, _, requests = self.scan(reply, {'HTTPS_PROXY': proxy, 'NO_PROXY': '*'})
         self.assertEqual(bypassed['proxy_route_consistency'], 'direct_only')
@@ -286,13 +299,13 @@ class NetworkTests(unittest.TestCase):
 
     def test_loss_of_country_timeout_partial_and_single_stack(self):
         def reply(host, path, proxy=None, family=self.socket.AF_UNSPEC, **_):
-            if host == self.hosts[0] and family == self.socket.AF_INET:
+            if host == self.edge and family == self.socket.AF_INET:
                 return 200, b'loc=US\n'
             if host == self.hosts[0] and path == '/cdn-cgi/trace' and proxy:
                 return 200, b'loc=US\n'
             if host == self.hosts[1] and path == '/cdn-cgi/trace':
                 return 200, b'loc=JP\nloc=US\ncolo=CANARY\n'
-            return ('timeout' if host in self.hosts[:2] else 'network_error'), b''
+            return ('timeout' if host in self.hosts[:2] or host == self.edge else 'network_error'), b''
 
         quality, diagnostics, _ = self.scan(reply, {'all_proxy': 'http://proxy.example:8080'})
         self.assertEqual(quality['domain_route_consistent'], 'partial')
@@ -343,17 +356,18 @@ class NetworkTests(unittest.TestCase):
         conn, raw, context = MagicMock(), MagicMock(), MagicMock()
         response = conn.getresponse.return_value.__enter__.return_value
         response.status, response.read.return_value = 200, b'loc=JP\n'
+        edge = self.edge
         for family, dest in ((self.socket.AF_INET, ('198.51.100.42', 443)),
                              (self.socket.AF_INET6, ('2001:db8::42', 443, 0, 0))):
             with (self.subTest(family=family), patch.object(engine.http.client, 'HTTPSConnection', return_value=conn),
                   patch.object(self.socket, 'getaddrinfo', return_value=[(family, self.socket.SOCK_STREAM, 6, '', dest)]) as dns,
                   patch.object(self.socket, 'socket', return_value=raw) as sock,
                   patch.object(engine.ssl, 'create_default_context', return_value=context)):
-                self.assertEqual(engine._edge_trace(self.hosts[0], family=family), ('observed', 'JP', None))
-                dns.assert_called_once_with(self.hosts[0], 443, family, self.socket.SOCK_STREAM)
+                self.assertEqual(engine._edge_trace(edge, family=family), ('observed', 'JP', None))
+                dns.assert_called_once_with(edge, 443, family, self.socket.SOCK_STREAM)
                 sock.assert_called_once_with(family, self.socket.SOCK_STREAM, 6)
                 raw.connect.assert_called_with(dest)
-                context.wrap_socket.assert_called_with(raw, server_hostname=self.hosts[0])
+                context.wrap_socket.assert_called_with(raw, server_hostname=edge)
                 self.assertIs(conn.sock, context.wrap_socket.return_value)
                 conn.request.assert_called_with('GET', '/cdn-cgi/trace', headers={'User-Agent': 'CloudMirror', 'Accept-Encoding': 'identity'})
         with patch.object(engine.http.client, 'HTTPSConnection', return_value=conn) as constructor:
@@ -438,7 +452,7 @@ class CollectorTests(unittest.TestCase):
               patch.object(engine.subprocess, 'check_output', side_effect=cmd),
               patch.object(engine.urllib.request, 'urlopen', side_effect=AssertionError('unexpected network')),
               patch.dict(os.environ, {'SSH_CONNECTION': '10.200.3.4 192.168.3.4', 'DO_NOT_TRACK': '0'})):
-            scan = engine.run_scan(self.rules)
+            scan = engine.run_scan(self.rules, profile='intrusive', offline=True)
         self.assertEqual(scan['anchors'][engine.USER_ID]['source_id'], 'claude_json:config_dir')
         probes = scan['probes']
         ports = probes['ports']['value']
@@ -574,13 +588,13 @@ class CollectorTests(unittest.TestCase):
         with (patch.object(engine.platform, 'system', return_value='Darwin'),
               patch.object(engine.subprocess, 'check_output', side_effect=cmd),
               patch.object(engine, '_roots', return_value={'custom_trusted_root_count': 0})):
-            scan = engine.run_scan(self.rules)
+            scan = engine.run_scan(self.rules, profile='intrusive', offline=True)
             self.assertEqual(scan['probes']['macos_region_info']['value'], 'LL/A')
             self.assertEqual(scan['probes']['battery'], {'state': 'absent', 'value': None})
             self.assertEqual(scan['anchors'][engine.HARDWARE]['state'], 'present')
             batteries.append({'CycleCount': 404, 'ExternalConnected': False, 'AppleRawMaxCapacity': 4000, 'DesignCapacity': 5000})
             region = '<"LL/A">'
-            second = engine.run_scan(self.rules)
+            second = engine.run_scan(self.rules, profile='intrusive', offline=True)
             self.assertEqual(second['probes']['macos_region_info']['value'], 'LL/A')
             battery = second['probes']['battery']['value'][0]
         self.assertEqual((battery['cycle_count'], battery['capacity_loss_percent'], battery['on_battery']), (404, 20, True))
@@ -588,7 +602,7 @@ class CollectorTests(unittest.TestCase):
     def test_custom_root_permission_is_reported(self):
         with (patch.object(engine.platform, 'system', return_value='Linux'),
               patch.object(engine.os, 'walk', side_effect=PermissionError(errno.EACCES, 'private'))):
-            scan = engine.run_scan(self.rules)
+            scan = engine.run_scan(self.rules, profile='intrusive', offline=True)
         self.assertEqual(scan['probes']['root_certificates']['state'], 'read_error')
         self.assertIn({'collector_id': 'root_certificates', 'state': 'read_error', 'error_class': 'permission_denied'},
                       scan['collector_diagnostics'])

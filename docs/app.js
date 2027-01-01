@@ -42,6 +42,11 @@
   var KIND_LABEL = { scan: '本机体检单', diff: '清理验身单' };
   var DIGEST_WARNING = '含本地截断哈希，禁止直接对外转发';
   var EVIDENCE_LEVELS = ['A', 'B', 'C', 'D'];
+  var PROFILE_IDS = ['friendly', 'intrusive', 'shameless'];
+  var CJK_BANDS = ['none', 'low', 'medium', 'high'];
+  var EXPOSURE_HINTS = ['no_samples', 'minimal', 'moderate', 'strong'];
+  var CJK_BAND_LABEL = { none: '无中文消息', low: '中文占比低', medium: '中文占比中等', high: '中文占比高' };
+  var EXPOSURE_LABEL = { no_samples: '无样本', minimal: '暴露面很小', moderate: '暴露面中等', strong: '暴露面较强' };
 
   // ---------------------------------------------------------------- helpers
 
@@ -253,8 +258,52 @@
     return safe;
   }
 
+  function safeRatio(value) {
+    return typeof value === 'number' && isFinite(value) && value >= 0 && value <= 1 ? Math.round(value * 100) / 100 : 0;
+  }
+
+  function safeUnit(value, max) {
+    return typeof value === 'number' && isFinite(value) && value >= 0 ? Math.min(value, max) : 0;
+  }
+
+  function sanitizeRhythm(raw) {
+    if (!isPlainObject(raw) || raw.checked !== true) return null;
+    var histogram = Array.isArray(raw.hour_histogram) ? raw.hour_histogram.slice(0, 24).map(safeCount) : [];
+    while (histogram.length < 24) histogram.push(0);
+    return {
+      found: raw.found === true,
+      windowDays: safeCount(raw.window_days),
+      recentFiles: safeCount(raw.recent_updated_files),
+      activeDays: safeCount(raw.active_days_with_mtime),
+      projects: safeCount(raw.distinct_project_buckets),
+      skipped: safeCount(raw.skipped_entries),
+      nightShare: safeRatio(raw.night_share),
+      bucketsPerDay: safeUnit(raw.hour_buckets_per_active_day, 24),
+      top3Share: safeRatio(raw.top3_project_file_share),
+      histogram: histogram,
+    };
+  }
+
+  function sanitizeExposure(raw, categories) {
+    if (!isPlainObject(raw) || raw.checked !== true) return null;
+    var hits = isPlainObject(raw.category_hits) ? raw.category_hits : {};
+    return {
+      windowDays: safeCount(raw.window_days),
+      files: safeCount(raw.sampled_files),
+      messages: safeCount(raw.sampled_user_messages),
+      skipped: safeCount(raw.skipped_files),
+      readErrors: safeCount(raw.read_errors),
+      cjkRatio: safeRatio(raw.cjk_message_ratio),
+      cjkBand: CJK_BANDS.indexOf(raw.cjk_ratio_band) !== -1 ? raw.cjk_ratio_band : 'none',
+      hits: categories.map(function (category) { return { label: category.label, count: safeCount(hits[category.id]) }; }),
+      hint: EXPOSURE_HINTS.indexOf(raw.exposure_level_hint) !== -1 ? raw.exposure_level_hint : 'no_samples',
+    };
+  }
+
   function sanitizeReportForShare(report, kind, rules) {
     var anthro = rules.vendors.anthropic;
+    var profile = kind === 'scan' && PROFILE_IDS.indexOf(report.profile) !== -1 ? report.profile : null;
+    var profileDef = profile && isPlainObject(anthro.profiles) && isPlainObject(anthro.profiles[profile]) ? anthro.profiles[profile] : null;
     var anchorsById = new Map(anthro.anchors.map(function (anchor) { return [anchor.id, anchor]; }));
     var observations = report.anchor_observations;
     var stateKey = kind === 'diff' ? 'status' : 'state';
@@ -314,6 +363,11 @@
       hits: hits,
       blindspotIds: blindspotIds,
       networkQuality: kind === 'scan' ? sanitizeNetwork(report.network_quality, anthro.network_qc) : null,
+      profile: profile,
+      profileLabel: profileDef ? String(profileDef.label) : null,
+      behaviorRhythm: kind === 'scan' ? sanitizeRhythm(report.behavior_rhythm) : null,
+      semanticExposure: profile === 'shameless' ? sanitizeExposure(report.semantic_exposure, (anthro.semantic_audit || {}).categories || []) : null,
+      uncollected: kind === 'scan' && profile !== 'shameless' && !!profileDef && profileDef.collects_local_probes !== true,
       readErrors: observations.filter(function (item) { return item[stateKey] === 'read_error'; }).length,
     };
   }
@@ -339,6 +393,25 @@
     proxied_split_country: '代理与直连跨国', direct_unreachable: '直连失败',
     hosting_datacenter: '云商 / 机房特征', cdn_or_tunnel: 'CDN / 隧道特征', isp_or_residential_unverified: '未匹配机房特征（未验证家宽）',
   };
+
+  var RHYTHM_TITLE = '本地会话时间节奏（只看修改时间）';
+  var SEMANTIC_TITLE = '脱敏语义暴露面（仅计数）';
+  var RHYTHM_NOTE = '只读 .jsonl 文件的最后修改时间，不打开正文；受同步、复制与恢复影响，不等于真实工作时长或服务端评分。';
+  var SEMANTIC_NOTE = '纯本地抽样统计，绝不含原句、关键词、文件名或项目名；命中只说明话题出现过，不证明身份、所在地或违规。';
+
+  function percent(value) { return Math.round(value * 100) + '%'; }
+
+  function rhythmLines(r) {
+    if (!r.found) return ['未找到本地 projects 目录，未统计。'];
+    return ['近 ' + r.windowDays + ' 天有修改的会话文件 ' + r.recentFiles + ' 个 · 活跃 ' + r.activeDays + ' 天 · 项目目录 ' + r.projects + ' 个',
+      '凌晨 01–05 点修改占比 ' + percent(r.nightShare) + ' · 每个活跃日平均 ' + r.bucketsPerDay + ' 个不同小时段 · 前三个项目占 ' + percent(r.top3Share)];
+  }
+
+  function exposureLines(x) {
+    return ['抽样 ' + x.files + ' 个文件 / ' + x.messages + ' 条用户消息 · 跳过 ' + x.skipped + ' · 读取失败 ' + x.readErrors,
+      '中文消息占比 ' + percent(x.cjkRatio) + '（' + CJK_BAND_LABEL[x.cjkBand] + '）· 暴露面提示：' + EXPOSURE_LABEL[x.hint]]
+      .concat(x.hits.map(function (hit) { return hit.label + ' ×' + hit.count; }));
+  }
 
   function networkSummary(q) {
     var name = function (value) { return NETWORK_STATES[value] || value; };
@@ -367,6 +440,7 @@
     if (clean.date) head.push('采集日期 ' + clean.date);
     if (clean.toolVersion) head.push('工具 ' + clean.toolVersion);
     if (clean.unknownAnchors) head.push('另有 ' + clean.unknownAnchors + ' 项未知锚点未展示');
+    if (clean.profileLabel) head.push('档位 ' + clean.profileLabel);
     if (head.length) sections.push({ heading: '概要', lines: [head.join(' · ')] });
 
     sections.push({
@@ -392,6 +466,8 @@
         ? clean.hits.map(function (hit) { return hit.ruleId + ' ' + hit.title + (hit.category ? '（' + hit.category + '）' : '') + ' ×' + hit.count; })
         : ['未命中任何已记录规则'],
     });
+    if (clean.behaviorRhythm) sections.push({ heading: RHYTHM_TITLE, lines: rhythmLines(clean.behaviorRhythm).concat(RHYTHM_NOTE) });
+    if (clean.semanticExposure) sections.push({ heading: SEMANTIC_TITLE, lines: exposureLines(clean.semanticExposure).concat(SEMANTIC_NOTE) });
     if (clean.networkQuality) {
       sections.push({ heading: NETWORK_TITLE, lines: networkRows(clean.networkQuality).map(function (row) { return row.join(' · '); })
         .concat(networkSummary(clean.networkQuality)) });
@@ -707,11 +783,13 @@
         ]),
         el(doc, 'ul', { className: 'anchor-list' }, items.map(function (anchor) {
           var statusLabel = isDiff ? DIFF_STATUS_LABEL[anchor.status] : SCAN_STATE_LABEL[anchor.status];
-          var hint = isDiff ? DIFF_STATUS_HINT[anchor.status] : (SCAN_STATE_LABEL[anchor.status] + '：仅描述本地可读取状态。');
-          return el(doc, 'li', { className: 'anchor status-' + anchor.status.toLowerCase() }, [
+          var uncollected = !isDiff && anchor.status === 'missing';
+          var hint = isDiff ? DIFF_STATUS_HINT[anchor.status] : (uncollected ? '本档未采集：换用 --profile intrusive 可采集。' : SCAN_STATE_LABEL[anchor.status] + '：仅描述本地可读取状态。');
+          var statusBadgeNode = uncollected ? badge(doc, 'badge-state state-missing', '本档未采集') : badge(doc, 'badge-state state-' + anchor.status.toLowerCase(), statusLabel);
+          return el(doc, 'li', { className: 'anchor status-' + anchor.status.toLowerCase() + (uncollected ? ' is-uncollected' : '') }, [
             el(doc, 'div', { className: 'anchor-head' }, [
               el(doc, 'span', { className: 'anchor-name', text: anchor.label }),
-              badge(doc, 'badge-state state-' + anchor.status.toLowerCase(), statusLabel),
+              statusBadgeNode,
             ]),
             el(doc, 'code', { className: 'anchor-id', text: anchor.id }),
             anchor.substatus ? el(doc, 'p', { className: 'substatus', text: SUBSTATUS_HINT[anchor.substatus] }) : null,
@@ -722,6 +800,36 @@
       ]));
     });
     return wrap;
+  }
+
+  function renderRhythm(doc, rhythm) {
+    if (!rhythm) return null;
+    var peak = Math.max.apply(null, rhythm.histogram.concat([1]));
+    var bars = rhythm.histogram.map(function (count, hour) {
+      return el(doc, 'span', { className: 'bar' + (count ? '' : ' is-empty') + (hour >= 1 && hour <= 5 ? ' is-night' : ''),
+        title: String(hour).padStart(2, '0') + ':00 ×' + count, style: 'height:' + Math.round(count / peak * 100) + '%' });
+    });
+    return el(doc, 'section', { className: 'panel rhythm' }, [
+      el(doc, 'h3', { text: RHYTHM_TITLE }),
+      el(doc, 'ul', { className: 'network-summary' }, rhythmLines(rhythm).map(function (line) { return el(doc, 'li', {}, [badge(doc, 'badge-status', line)]); })),
+      rhythm.found ? el(doc, 'div', { className: 'bars', role: 'img', 'aria-label': '24 小时修改时间分布' }, bars) : null,
+      el(doc, 'p', { className: 'muted small', text: RHYTHM_NOTE }),
+    ]);
+  }
+
+  function renderExposure(doc, exposure) {
+    if (!exposure) return null;
+    return el(doc, 'section', { className: 'panel semantic' }, [
+      el(doc, 'h3', { text: SEMANTIC_TITLE }),
+      el(doc, 'ul', { className: 'network-summary' }, exposureLines(exposure).slice(0, 2).map(function (line) { return el(doc, 'li', {}, [badge(doc, 'badge-status', line)]); })),
+      el(doc, 'table', { className: 'net-matrix' }, [
+        el(doc, 'thead', {}, [el(doc, 'tr', {}, [el(doc, 'th', { scope: 'col', text: '白名单类别' }), el(doc, 'th', { scope: 'col', text: '命中消息数' })])]),
+        el(doc, 'tbody', {}, exposure.hits.map(function (hit) {
+          return el(doc, 'tr', {}, [el(doc, 'th', { scope: 'row', text: hit.label }), el(doc, 'td', { text: '×' + hit.count })]);
+        })),
+      ]),
+      el(doc, 'p', { className: 'muted small', text: SEMANTIC_NOTE }),
+    ]);
   }
 
   function renderNetwork(doc, quality, spec) {
@@ -767,7 +875,7 @@
             el(doc, 'h3', { text: '方式二：拖入本地 JSON（纯内存解析，0 上传）' }),
             el(doc, 'p', { className: 'muted', text: '先在终端生成报告，再把文件拖到下方虚线框，或点击选择文件（上限 2 MB）。' }),
             el(doc, 'pre', { className: 'cli' }, [
-              el(doc, 'code', { text: 'python3 scripts/client_check.py --scan > scan.json\npython3 scripts/client_check.py --snapshot before.json\npython3 scripts/client_check.py --diff before.json > diff.json' }),
+              el(doc, 'code', { text: 'python3 scripts/client_check.py --scan > scan.json\npython3 scripts/client_check.py --scan --profile intrusive > scan.json\npython3 scripts/client_check.py --snapshot before.json\npython3 scripts/client_check.py --diff before.json > diff.json' }),
             ]),
           ]),
         ]),
@@ -806,12 +914,14 @@
         clean.date ? badge(doc, 'badge-date', '采集 ' + clean.date) : null,
         clean.toolVersion ? badge(doc, 'badge-version', '工具 ' + clean.toolVersion) : null,
         badge(doc, 'badge-version', '规则库 ' + (clean.rulesVersion || '未知')),
+        clean.profileLabel ? badge(doc, 'badge-profile profile-' + clean.profile, '档位：' + clean.profileLabel) : null,
         result.hasDigests ? badge(doc, 'badge-status status-blackbox', DIGEST_WARNING) : null,
       ]),
-      el(doc, 'p', { className: 'muted', text: '以下内容按结构化字段重新生成；路径、用户名、主机名、IP 与原始摘要一律不显示。' }),
+      el(doc, 'p', { className: 'muted', text: '以下内容按结构化字段重新生成；路径、用户名、主机名、IP、对话原文与原始摘要一律不显示。' }),
     ]));
     body.appendChild(el(doc, 'h3', { className: 'block-title', text: result.kind === 'diff' ? '分层锚点对比' : '本机持久锚点' }));
     body.appendChild(renderAnchors(doc, result, rules));
+    [renderRhythm(doc, clean.behaviorRhythm), renderExposure(doc, clean.semanticExposure)].forEach(function (panel) { if (panel) body.appendChild(panel); });
     if (clean.networkQuality) body.appendChild(renderNetwork(doc, clean.networkQuality, anthro.network_qc));
     if (result.kind === 'diff') {
       body.appendChild(el(doc, 'details', { className: 'legend' }, [
@@ -826,7 +936,8 @@
       var hit = hits.get(rule.id);
       return el(doc, 'li', { className: 'hit' + (hit ? ' is-hit' : '') }, [
         el(doc, 'span', { className: 'hit-name', text: rule.id + ' ' + rule.title }),
-        hit ? badge(doc, 'badge-state state-changed', (hit.category ? hit.category + ' · ' : '') + '×' + hit.count) : badge(doc, 'badge-state state-unchanged', '未命中'),
+        hit ? badge(doc, 'badge-state state-changed', (hit.category ? hit.category + ' · ' : '') + '×' + hit.count)
+          : badge(doc, 'badge-state state-' + (clean.uncollected ? 'missing' : 'unchanged'), clean.uncollected ? '本档未采集' : '未命中'),
         evidenceBadge(doc, hit && hit.evidenceLevel ? hit.evidenceLevel : rule.evidence_level),
         statusBadge(doc, probeStatusOf(rule.probe_status)),
       ]);

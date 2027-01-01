@@ -52,11 +52,19 @@ def _offer_star():
 def main():
     parser = argparse.ArgumentParser(description='CloudMirror: local observations and snapshot comparisons')
     action = parser.add_mutually_exclusive_group()
-    action.add_argument('--scan', action='store_true', help='Observe this machine (offline by default)')
+    action.add_argument('--scan', action='store_true', help='Observe this machine (network checks run unless --offline)')
     action.add_argument('--snapshot', metavar='FILE', type=Path, help='Write local identifier digests')
     action.add_argument('--diff', metavar='FILE', type=Path, help='Compare a stored snapshot to this machine')
     action.add_argument('--version', action='store_true', help='Print tool and rules versions')
-    parser.add_argument('--network', action='store_true', help='Opt into five third-party network checks')
+    network = parser.add_mutually_exclusive_group()
+    network.add_argument('--network', action='store_true', help='Run the five network checks (default; kept for compatibility)')
+    network.add_argument('--offline', action='store_true', help='Skip all network checks (zero connections)')
+    parser.add_argument('--profile', choices=('friendly', 'intrusive', 'shameless'), default='friendly',
+                        help='friendly: environment, network and session mtime rhythm only (default); '
+                             'intrusive: add processes, ports, hosts, MAC/hardware ids; '
+                             'shameless: add local redacted semantic counts from recent conversations')
+    parser.add_argument('--claude-dir', metavar='DIR', type=Path,
+                        help='Claude Code projects directory (default $CLAUDE_CONFIG_DIR/projects or ~/.claude/projects)')
     parser.add_argument('--no-star-prompt', action='store_true', help='Do not offer to star the GitHub repository')
     parser.add_argument('--card', action='store_true', help='Print a shareable ASCII card instead of JSON')
     parser.add_argument('--force', action='store_true', help='Allow replacing an existing regular output file')
@@ -68,8 +76,10 @@ def main():
         parser.error('choose --scan, --snapshot, --diff, --report-html or --version')
     if (args.snapshot or args.version) and (args.report_html or args.card or args.network or args.include_digests):
         parser.error('report options require --scan, --diff or standalone --report-html')
-    if args.network and args.diff:
-        parser.error('--network requires a scan')
+    if (args.network or args.offline or args.profile != 'friendly') and not args.scan:
+        parser.error('--network, --offline and --profile require --scan')
+    if args.claude_dir and not args.scan:
+        parser.error('--claude-dir requires --scan')
     if args.force and not (args.snapshot or args.report_html):
         parser.error('--force requires an output file')
     if args.card and args.include_digests and not args.report_html:
@@ -89,12 +99,17 @@ def main():
                     print(error, file=sys.stderr)
                 result = output.redact_diff(diff, rules, include_digests=args.include_digests)
             else:
-                if args.network:
-                    print('NETWORK-QC: remote providers can see the request IP', file=sys.stderr)
-                scan = engine.run_scan(rules, include_network=args.network)
+                if not args.offline:
+                    print('NETWORK-QC: remote providers can see the request IP (add --offline for zero network)', file=sys.stderr)
+                scan = engine.run_scan(rules, profile=args.profile, offline=args.offline,
+                                       claude_dir=args.claude_dir.expanduser() if args.claude_dir else None)
                 result = output.redact_scan(scan, rules, include_digests=args.include_digests)
-                if any(item['collector_id'] == engine.NETWORK_DIAGNOSTIC for item in result['collector_diagnostics']):
-                    print(engine.NETWORK_DIAGNOSTIC + ': some network observations are missing or used the backup', file=sys.stderr)
+                for item in result['collector_diagnostics']:
+                    if item['collector_id'] == engine.NETWORK_DIAGNOSTIC:
+                        print(engine.NETWORK_DIAGNOSTIC + ': some network observations are missing or used the backup', file=sys.stderr)
+                    elif item['collector_id'] == engine.SEMANTIC_DIAGNOSTIC:
+                        print(engine.SEMANTIC_DIAGNOSTIC + ': some conversation files could not be read; '
+                              'counts are incomplete, not zero', file=sys.stderr)
             if args.report_html:
                 permissions = output.write_html_report(args.report_html, result, ROOT / 'docs', force=args.force)
                 print('HTML-PERMISSIONS: ' + json.dumps(permissions), file=sys.stderr)
@@ -104,7 +119,7 @@ def main():
     except (OSError, UnicodeError):
         print('LOCAL-IO-ERROR', file=sys.stderr)
         return 2
-    print(output.render_redacted_card(result) if args.card else json.dumps(result, indent=2), flush=True)
+    print(output.render_redacted_card(result, rules) if args.card else json.dumps(result, indent=2), flush=True)
     if not (args.snapshot or args.version or args.no_star_prompt):
         _offer_star()
     return 0

@@ -15,6 +15,10 @@ sys.dont_write_bytecode = True
 
 EVIDENCE = set('ABCD')
 PROBE_STATUSES = {'removed_in_20.3155.2', 'active_policy', 'server_blackbox'}
+PROFILES = ('friendly', 'intrusive', 'shameless')
+PROFILE_LABELS = ('隐私友好型', '隐私侵入型', '臭不要脸型')
+SEMANTIC_CATEGORIES = ('cn_region_city_refs', 'cn_currency_payment_refs', 'cn_dev_cloud_ecosystem',
+                       'cn_remote_proxy_terms', 'cn_work_culture_refs', 'cjk_code_comments')
 TIERS = {'app_soft', 'os_hard', 'hw_hard', 'lan_anchor'}
 VOLATILITY = {'persistent', 'ephemeral_cache'}
 PLATFORMS = ('linux', 'darwin', 'windows')
@@ -155,6 +159,46 @@ def _validate_probes(probes):
 
 
 NETWORK_DIAGNOSTIC = 'NETWORK-QC-DEGRADED'
+SEMANTIC_DIAGNOSTIC = 'SEMANTIC-AUDIT-DEGRADED'
+
+
+def _count(value):
+    return value if type(value) is int and value >= 0 else 0
+
+
+def project_behavior_rhythm(raw, spec):
+    """Rebuild the scan-only session-rhythm projection (also used to validate the published example)."""
+    raw = raw if isinstance(raw, dict) else {}
+    size, metrics = (raw.get(key) if isinstance(raw.get(key), dict) else {} for key in ('sample_size', 'descriptive_metrics'))
+    hours = range(24)
+    histogram = raw.get('mtime_hour_histogram_local_tz')
+    histogram = histogram if isinstance(histogram, dict) else {}
+    share = lambda value: round(value, 3) if type(value) in (int, float) and 0 <= value <= 1 else 0.0
+    return dict(checked=True, found=raw.get('found') is True, window_days=spec['window_days'],
+                recent_updated_files=_count(size.get('recent_updated_files')),
+                active_days_with_mtime=_count(size.get('active_days_with_mtime')),
+                distinct_project_buckets=_count(size.get('distinct_project_buckets')),
+                skipped_entries=_count(size.get('skipped_entries')),
+                night_share=share(metrics.get('mtime_in_01_05_local_share')),
+                hour_buckets_per_active_day=share(metrics.get('avg_distinct_hour_buckets_per_active_day')),
+                top3_project_file_share=share(metrics.get('top3_project_file_share')),
+                hour_histogram=[_count(histogram.get(f'{hour:02d}:00')) for hour in hours])
+
+
+def project_semantic_exposure(raw, spec):
+    """Rebuild the shameless-only semantic projection: counts and bands only, never text."""
+    raw = raw if isinstance(raw, dict) else {}
+    ratio = raw.get('cjk_message_ratio')
+    ratio = round(ratio, 2) if type(ratio) in (int, float) and 0 <= ratio <= 1 else 0.0
+    hits = raw.get('category_hits')
+    hits = hits if isinstance(hits, dict) else {}
+    band, hint = raw.get('cjk_ratio_band'), raw.get('exposure_level_hint')
+    return dict(checked=True, window_days=spec['window_days'], sampled_files=_count(raw.get('sampled_files')),
+                sampled_user_messages=_count(raw.get('sampled_user_messages')), skipped_files=_count(raw.get('skipped_files')),
+                read_errors=_count(raw.get('read_errors')), cjk_message_ratio=ratio,
+                cjk_ratio_band=band if band in spec['ratio_bands'] else 'none',
+                category_hits={id_: _count(hits.get(id_)) for id_ in SEMANTIC_CATEGORIES},
+                exposure_level_hint=hint if hint in spec['exposure_hints'] else 'no_samples')
 
 
 def project_network_quality(raw, spec):
@@ -180,8 +224,10 @@ def project_network_quality(raw, spec):
 
 def _validate_network(spec):
     _closed(spec, 'network_qc', domains=list, region_policy=dict, network_types=dict, blindspots=list,
-            domain_states=dict, summary_states=dict)
+            domain_states=dict, summary_states=dict, neutral_edge=str)
     _strings(spec['domains'], 'network_qc.domains')
+    edge = spec['neutral_edge']
+    _require(re.fullmatch(r'[a-z0-9-]+(?:\.[a-z0-9-]+)+', edge) and edge not in spec['domains'], 'network_qc.neutral_edge')
     _require(len(spec['domains']) == 4 and all(re.fullmatch(r'[a-z0-9-]+(?:\.[a-z0-9-]+)+', host)
              for host in spec['domains']), 'network_qc.domains')
     policy = spec['region_policy']
@@ -220,10 +266,50 @@ def _validate_network(spec):
                              'webrtc_stun_leak'}, 'network_qc.blindspots')
 
 
+def _validate_profiles(vendor):
+    profiles = vendor['profiles']
+    _require(profiles.keys() == set(PROFILES), 'anthropic.profiles: expected friendly, intrusive and shameless')
+    for id_, profile in profiles.items():
+        _closed(profile, f'profiles.{id_}', label=str, default=bool, collects_device_anchors=bool,
+                collects_local_probes=bool, reads_conversation_text=bool, scope_note=str)
+        _require(profile['label'] == PROFILE_LABELS[PROFILES.index(id_)] and profile['default'] == (id_ == 'friendly'),
+                 f'profiles.{id_}: label or default mismatch')
+        intrusive = id_ in PROFILES[1:]
+        _require(profile['collects_device_anchors'] == intrusive and profile['collects_local_probes'] == intrusive
+                 and profile['reads_conversation_text'] == (id_ == 'shameless'), f'profiles.{id_}: collection boundary')
+    _closed(vendor['behavior_rhythm'], 'behavior_rhythm', window_days=int, evidence_level=str, scope_note=str)
+    rhythm = vendor['behavior_rhythm']
+    _require(rhythm['evidence_level'] == 'D' and 1 <= rhythm['window_days'] <= 365, 'behavior_rhythm: window or evidence')
+    _closed(vendor['semantic_audit'], 'semantic_audit', evidence_level=str, window_days=int, max_files=int, max_messages=int,
+                    max_file_bytes=int, cjk_band_thresholds=dict, ratio_bands=list, exposure_hints=list, scope_note=str,
+                    categories=list)
+    audit = vendor['semantic_audit']
+    _require(audit['evidence_level'] == 'D' and 1 <= audit['window_days'] <= 365 and 1 <= audit['max_files'] <= 100
+             and 1 <= audit['max_messages'] <= 1000 and 1 <= audit['max_file_bytes'] <= 4_194_304, 'semantic_audit: bounds')
+    _closed(audit['cjk_band_thresholds'], 'cjk_band_thresholds', medium_from=(int, float), high_from=(int, float))
+    thresholds = audit['cjk_band_thresholds']
+    _require(0 < thresholds['medium_from'] < thresholds['high_from'] < 1, 'cjk_band_thresholds')
+    _require(audit['ratio_bands'] == ['none', 'low', 'medium', 'high'] and
+             audit['exposure_hints'] == ['no_samples', 'minimal', 'moderate', 'strong'], 'semantic_audit: bands or hints')
+    categories = _by_id(audit['categories'], 'semantic_audit.categories', label=str, terms=list, patterns=list)
+    _require(categories.keys() == set(SEMANTIC_CATEGORIES), 'semantic_audit.categories: expected the six whitelisted ids')
+    for id_, category in categories.items():
+        _strings(category['terms'], f'semantic_audit.categories.{id_}.terms', allow_empty=True)
+        _require(isinstance(category['patterns'], list) and (category['terms'] or category['patterns']), f'{id_}.patterns')
+        for pattern in category['patterns']:
+            _require(isinstance(pattern, str) and pattern, f'{id_}.patterns')
+            try:
+                re.compile(pattern)
+            except re.error:
+                _require(False, f'{id_}.patterns', 'RULES-INVALID')
+
+
 def _validate_anthropic(vendor):
     _shape(vendor, 'anthropic', probes=dict, rules=list, anchors=list, out_of_band_blindspots=list, simulator=dict,
-           timeline=list, surfaces=list, signal_framework=list, network_qc=dict)
+           timeline=list, surfaces=list, signal_framework=list, network_qc=dict, profiles=dict, behavior_rhythm=dict,
+           semantic_audit=dict)
     _validate_network(vendor['network_qc'])
+    _validate_profiles(vendor)
     rules = _by_id(vendor['rules'], 'anthropic.rules', title=str, sensitivity=str, evidence_level=str,
                    probe_status=str, source_groups=list, scope_note=str, plain_explanation=str)
     core_ids = {f'R{i}' for i in range(1, 7)}
@@ -283,6 +369,30 @@ def _validate_openai(vendor):
         _require(all(source.startswith('https://help.openai.com/en/articles/') for source in policy['sources']), f'openai.{id_}.sources: expected official help center')
 
 
+def _validate_rhythm_example(value, spec):
+    counts = ('recent_updated_files', 'active_days_with_mtime', 'distinct_project_buckets', 'skipped_entries')
+    shares = ('night_share', 'hour_buckets_per_active_day', 'top3_project_file_share')
+    _closed(value, 'scan.behavior_rhythm', checked=bool, found=bool, window_days=int, hour_histogram=list,
+            **dict.fromkeys(counts, int), **dict.fromkeys(shares, (int, float)))
+    histogram = value['hour_histogram']
+    _require(value['checked'] is True and value['window_days'] == spec['window_days'] and len(histogram) == 24
+             and all(type(n) is int and n >= 0 for n in [*histogram, *(value[k] for k in counts)])
+             and all(0 <= value[k] <= 24 for k in shares), 'scan.behavior_rhythm')
+
+
+def _validate_exposure_example(value, spec):
+    counts = ('sampled_files', 'sampled_user_messages', 'skipped_files', 'read_errors')
+    _closed(value, 'scan.semantic_exposure', checked=bool, window_days=int, cjk_message_ratio=(int, float), cjk_ratio_band=str,
+            category_hits=dict, exposure_level_hint=str, **dict.fromkeys(counts, int))
+    hits = value['category_hits']
+    _closed(hits, 'scan.semantic_exposure.category_hits', **dict.fromkeys(SEMANTIC_CATEGORIES, int))
+    _require(value['checked'] is True and value['window_days'] == spec['window_days']
+             and all(isinstance(value[k], str) and value[k] in allowed for k, allowed in (
+                 ('cjk_ratio_band', spec['ratio_bands']), ('exposure_level_hint', spec['exposure_hints'])))
+             and all(type(n) is int and n >= 0 for n in [*hits.values(), *(value[k] for k in counts)])
+             and 0 <= value['cjk_message_ratio'] <= 1, 'scan.semantic_exposure')
+
+
 def _validate_examples(examples, manifest, vendor):
     _closed(examples, 'report_examples', scan=dict, diff=dict)
     anchors = {a['id']: a for a in vendor['anchors']}
@@ -294,7 +404,16 @@ def _validate_examples(examples, manifest, vendor):
         _closed(report, kind, schema=str, tool_version=str, rules_version=str, redaction_mode=str, collector_diagnostics=list,
                 unobservable_server_boundary=dict, anchor_summary=dict, anchor_observations=list, observations=list,
                 **dict.fromkeys(times, str),
-                **({'network_quality': (dict, type(None))} if kind == 'scan' and 'network_quality' in report else {}))
+                **({'profile': str, 'behavior_rhythm': dict} if kind == 'scan' else {}),
+                **({'network_quality': (dict, type(None))} if kind == 'scan' and 'network_quality' in report else {}),
+                **({'semantic_exposure': dict} if kind == 'scan' and 'semantic_exposure' in report else {}))
+        if kind == 'scan':
+            _member(report['profile'], PROFILES, 'scan.profile')
+            _validate_rhythm_example(report['behavior_rhythm'], vendor['behavior_rhythm'])
+            exposure = report.get('semantic_exposure')
+            _require((exposure is not None) == (report['profile'] == 'shameless'), 'scan.semantic_exposure: profile mismatch')
+            if exposure is not None:
+                _validate_exposure_example(exposure, vendor['semantic_audit'])
         if kind == 'scan' and (quality := report.get('network_quality')) is not None:
             unchecked = quality.keys() == {'checked'} and quality['checked'] is False
             _require(unchecked or project_network_quality(quality, vendor['network_qc']) == quality, 'scan.network_quality')
@@ -315,7 +434,8 @@ def _validate_examples(examples, manifest, vendor):
         for diag in report['collector_diagnostics']:
             _closed(diag, 'collector_diagnostics', collector_id=str, state=str, error_class=(str, type(None)))
             _member(diag['collector_id'], anchors.keys() | {'process_patterns'} |
-                    ({NETWORK_DIAGNOSTIC} if kind == 'scan' else set()), 'collector_id')
+                    ({NETWORK_DIAGNOSTIC} if kind == 'scan' else set()) |
+                    ({SEMANTIC_DIAGNOSTIC} if report.get('profile') == 'shameless' else set()), 'collector_id')
             _member(diag['state'], {'ok', 'read_error', 'unsupported'}, 'collector_diagnostics.state')
             if diag['state'] == 'read_error':
                 _member(diag['error_class'], {'permission_denied', 'command_missing', 'timeout', 'io_error', 'parse_error'}, 'error_class')
@@ -400,6 +520,7 @@ def _reference_blocks(data):
     policy = network['region_policy']
     network_policy = (
         '端点：' + '、'.join(f'`{host}`' for host in network['domains']) + '\n\n' +
+        f"中立探测端点（强制 IPv4/IPv6 与代理旁路对比只打这里，不打 Claude 登录态域名）：`{network['neutral_edge']}`。\n\n" +
         f"**【{policy['evidence_level']}】** [官方地区清单]({policy['source']})（核查 `{policy['checked_on']}`）。" +
         '未列入的参考码：' + '、'.join(policy['unsupported']) + '；有次国家级例外：' + '、'.join(policy['restricted']) +
         '。' + policy['scope_note']
@@ -407,6 +528,21 @@ def _reference_blocks(data):
     types = network['network_types']
     network_limits = f"**【{types['evidence_level']}】** {types['scope_note']}\n\n" + '\n'.join(
         f"- {spot['label']}" for spot in network['blindspots'])
+    profiles = anthro['profiles']
+    audit = anthro['semantic_audit']
+    profile_rows = (
+        ('档位', '命令', '看什么', '隐私边界'),
+        *((f"**{profiles[id_]['label']}**{'（默认）' if profiles[id_]['default'] else ''}",
+           f'`python3 scripts/client_check.py --scan{"" if id_ == "friendly" else f" --profile {id_}"}`',
+           '、'.join((['时区语言、遥测开关', '出口网络体检（`--offline` 关闭）', '会话文件修改时间节奏']
+                      if id_ == 'friendly' else []) + (['进程、端口、`hosts`、MAC、硬件机器码、电池、客户端残留'] if id_ != 'friendly' else [])
+                     + (['本地对话的脱敏语义统计'] if id_ == 'shameless' else [])),
+           profiles[id_]['scope_note']) for id_ in PROFILES),
+    )
+    semantic_rows = (
+        ('白名单类别', '统计什么', '证据等级'),
+        *((f"`{category['id']}`", category['label'], '**【D】**') for category in audit['categories']),
+    )
     return {
         '01-claude-probes.md': dict(version=version, network=network_policy,
             timeline=_table(('日期', '事件与核查口径', '证据等级'), ((f'`{day}`', text, f'**【{ev}】**') for day, text, ev in events)),
@@ -417,6 +553,7 @@ def _reference_blocks(data):
                          ((f"`{r['id']}` {r['title']}", '、'.join(map(str, r['source_groups'])) or '独立记录',
                            f"**【{r['evidence_level']}】**", f"`{r['probe_status']}`", r['scope_note']) for r in anthro['rules']))),
         '03-scoring-and-tiers.md': dict(version=version, network=network_limits,
+            profiles=_table(profile_rows[0], profile_rows[1:]) + '\n\n' + f"**【{audit['evidence_level']}】** {audit['scope_note']}\n\n" + _table(semantic_rows[0], semantic_rows[1:]),
             signals=_table(('信号来源', '典型例子', '必须写清的边界'),
                            ((s['label'], s['examples'], s['scope_note']) for s in anthro['signal_framework']))),
         '04-cleanup-anchors.md': dict(version=version,

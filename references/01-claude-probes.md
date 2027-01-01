@@ -4,10 +4,12 @@
 > 规则版本：`2027.01.1` · 核查基准：`2027-01-01`
 <!-- cloudmirror:sync:version:end -->
 
-## 显式联网体检的 Claude 端点与地区依据
+## 联网体检的端点与地区依据（默认开启，`--offline` 关闭）
 
 <!-- cloudmirror:sync:network:start -->
 端点：`claude.ai`、`api.anthropic.com`、`platform.claude.com`、`console.anthropic.com`
+
+中立探测端点（强制 IPv4/IPv6 与代理旁路对比只打这里，不打 Claude 登录态域名）：`cloudflare.com`。
 
 **【A】** [官方地区清单](https://www.anthropic.com/supported-countries)（核查 `2027-01-01`）。未列入的参考码：AF、BY、CN、CU、HK、IR、KP、MM、MO、RU、SY、VE、YE；有次国家级例外：UA。仅按出口国家码核对官方清单快照；乌克兰有次国家级例外，单凭国家码不下结论。未收录地区标未知；出口地不证明人或实体所在地，也不保证可用。
 <!-- cloudmirror:sync:network:end -->

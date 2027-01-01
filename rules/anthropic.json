@@ -40,6 +40,7 @@
       "proxy_route_consistency": ["unknown", "direct_only", "proxied_same_country", "proxied_split_country", "direct_unreachable"],
       "network_type_hint": ["unknown", "hosting_datacenter", "cdn_or_tunnel", "isp_or_residential_unverified"]
     },
+    "neutral_edge": "cloudflare.com",
     "blindspots": [
       {"id": "commercial_blacklist", "label": "商业 IP 黑名单与信誉库（需服务端商业数据）"},
       {"id": "slash24_neighbor_pollution", "label": "IPv4 /24 邻段信誉（需服务端邻段数据）"},
@@ -987,5 +988,55 @@
       "examples": "调用频率、多账号协同请求、重复提取推理内容模式、提示词缓存前缀复用（Prompt Cache）、内容安全分类器",
       "scope_note": "**【A】** Anthropic 已公开披露反蒸馏双阶段分类器与多账号协同行为识别，隐私政策亦说明可能用自动系统/AI 模型审查跨对话活动以识别潜在危害；**【D】** 个人账号具体权重、阈值与跨号图谱属黑盒，本地不可证实"
     }
-  ]
+  ],
+  "profiles": {
+    "friendly": {
+      "label": "隐私友好型",
+      "default": true,
+      "collects_device_anchors": false,
+      "collects_local_probes": false,
+      "reads_conversation_text": false,
+      "scope_note": "默认档：只看时区语言与官方遥测开关、出口网络体检（`--offline` 可关）与本地会话文件的修改时间节奏。不采集进程、端口、`hosts`、网卡/网关 MAC、硬件机器码，也绝不打开对话正文。"
+    },
+    "intrusive": {
+      "label": "隐私侵入型",
+      "default": false,
+      "collects_device_anchors": true,
+      "collects_local_probes": true,
+      "reads_conversation_text": false,
+      "scope_note": "包含隐私友好型全部内容，再加上完整的端侧探针：进程、监听端口、`hosts`、网卡与路由器网关 MAC、硬件机器码、电池与客户端配置残留。支持 `--snapshot` / `--diff` 前后比对，仍然绝不打开对话正文。"
+    },
+    "shameless": {
+      "label": "臭不要脸型",
+      "default": false,
+      "collects_device_anchors": true,
+      "collects_local_probes": true,
+      "reads_conversation_text": true,
+      "scope_note": "只有显式选择本档才会读取本地 `projects/` 下最近 30 天的 `.jsonl` 用户消息，并且只输出封闭白名单维度的计数与浓度提示：绝不输出原句、匹配词原文、文件名或项目目录名。"
+    }
+  },
+  "behavior_rhythm": {
+    "window_days": 30,
+    "evidence_level": "D",
+    "scope_note": "只读 `.jsonl` 文件最后修改时间（mtime）与匿名目录计数。每个文件只按最后一次修改计入 1 个小时桶，受同步、复制、恢复或自定义目录影响，不能等同于真实工作时长、请求频次或服务端评分。"
+  },
+  "semantic_audit": {
+    "evidence_level": "D",
+    "window_days": 30,
+    "max_files": 30,
+    "max_messages": 300,
+    "max_file_bytes": 2097152,
+    "cjk_band_thresholds": {"medium_from": 0.5, "high_from": 0.9},
+    "ratio_bands": ["none", "low", "medium", "high"],
+    "exposure_hints": ["no_samples", "minimal", "moderate", "strong"],
+    "scope_note": "纯本地、有界的脱敏统计：仅在臭不要脸型下抽样用户消息，按封闭类别计数。关键词命中只说明话题出现过，不证明身份、所在地或违规，也不是服务端判定；本地脚本不上传、不保存任何对话内容。",
+    "categories": [
+      {"id": "cn_region_city_refs", "label": "国内地名/地区提及", "terms": ["北京", "上海", "广州", "深圳", "杭州", "成都", "武汉", "南京", "西安", "重庆", "苏州", "天津", "长沙", "郑州", "香港", "台湾", "国内", "大陆", "中国"], "patterns": []},
+      {"id": "cn_currency_payment_refs", "label": "人民币/本土支付与财务", "terms": ["微信支付", "支付宝", "花呗", "人民币", "淘宝", "京东", "拼多多", "美团", "发票", "报销", "五险一金", "公积金", "个税", "社保", "工资", "年终奖"], "patterns": []},
+      {"id": "cn_dev_cloud_ecosystem", "label": "本土云/开发生态", "terms": ["阿里云", "腾讯云", "华为云", "百度云", "七牛云", "阿里", "腾讯", "字节", "飞书", "钉钉", "企业微信", "小程序", "gitee", "csdn", "掘金", "知乎", "哔哩哔哩", "宝塔", "备案", "通义", "千问", "文心", "智谱", "deepseek", "kimi", "豆包"], "patterns": []},
+      {"id": "cn_remote_proxy_terms", "label": "代理/节点/翻墙相关", "terms": ["梯子", "翻墙", "科学上网", "代理", "节点", "机场", "clash", "v2ray", "vmess", "vless", "trojan", "shadowsocks", "wireguard", "surge", "订阅", "中转", "落地", "家宽", "原生ip", "解锁", "流媒体", "chatgpt", "codex", "cursor"], "patterns": []},
+      {"id": "cn_work_culture_refs", "label": "本土职场/工作文化", "terms": ["996", "007", "内卷", "摸鱼", "加班", "调休", "请假", "绩效", "晋升", "试用期", "离职", "裁员", "n+1", "上班", "打卡", "周报", "汇报", "领导", "老板", "同事", "甲方", "评审", "排期"], "patterns": []},
+      {"id": "cjk_code_comments", "label": "代码里的中文注释", "terms": [], "patterns": ["(?m)(?:^|\\s)(?://|#)\\s*[\\u4e00-\\u9fff]", "[/][*](?![*])\\s*[\\u4e00-\\u9fff]", "<!--\\s*[\\u4e00-\\u9fff]", "#\\s*[\\u4e00-\\u9fff]"]}
+    ]
+  }
 }
