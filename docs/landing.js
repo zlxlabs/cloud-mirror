@@ -155,10 +155,10 @@
     text(`套餐：${model.ticket}`, 34, 490, 350, ink, 500);
     text(`回本：${model.paid}`, 34, 490, 406, ink, 500);
     text(model.environment, 34, 490, 462, ink, 500);
-    text(model.title, 60, 490, 580, red, 500);
+    text(model.title, model.title.length > 8 ? 48 : 56, 490, 580, red, 500);
     rule(700);
     text(`「${model.quote}」`, 44, 90, 775, red);
-    text(model.note, 32, 90, 845, ink, 900, 500);
+    text(model.note, 28, 90, 845, ink, 900, 500);
     text('上：环境清爽　下：环境显眼　｜　左：没吃回月费　右：吃回月费', 26, 90, 920, ink, 900, 500);
     QUADRANT_ORDER.forEach((key, i) => {
       const x = 90 + i % 2 * 450, y = 955 + Math.floor(i / 2) * 112, hit = key === model.key;
@@ -166,12 +166,12 @@
       ctx.strokeRect(x, y, 450, 112);
       text((hit ? '印 · ' : '') + quadrants[key], 32, x + 18, y + 70, hit ? paper : ink, 414);
     });
-    rule(1215);
-    text('Dario = Claude 母公司 Anthropic CEO', 26, 90, 1275, ink, 700, 500);
-    text(host, 34, 90, 1322, red, 700);
-    text(DISCLAIMER, 22, 90, 1368, ink, 700, 500);
-    text('不代表账号安全、封禁或退款判定。', 22, 90, 1400, ink, 700, 500);
-    drawQr(ctx, qr, 822, 1240, 168);
+    rule(1196);
+    text('Dario = Claude 母公司 Anthropic CEO', 24, 90, 1246, ink, 700, 500);
+    text(host, 34, 90, 1292, red, 700);
+    text(DISCLAIMER, 21, 90, 1332, ink, 700, 500);
+    text('不代表账号安全、封禁或退款判定。', 21, 90, 1362, ink, 700, 500);
+    drawQr(ctx, qr, 822, 1212, 168);
     return canvas.toDataURL('image/png');
   }
 
