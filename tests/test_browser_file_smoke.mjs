@@ -235,11 +235,12 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     assert.equal(await js(`document.querySelectorAll('.network-qc').length`), 0);
     assert.match(await js(`document.querySelector('.share-card').innerText`), /后厨验身通行证[\s\S]*LOCAL VERIFIED/);
     assert.equal(await js(`document.querySelector('.technical').open`), false);
-    assert.match(await js(`document.querySelector('.technical').textContent`), new RegExp(`规则库 v${scan.rules_version}`));
-    assert.match(await js(`document.querySelector('.technical').textContent`), new RegExp(`工具 ${scan.tool_version}`));
+    assert.deepEqual(await js(`Array.from(document.querySelectorAll('.technical .badge-version'), node => node.textContent)`),
+      [`工具 ${scan.tool_version}`, `规则库 ${scan.rules_version}`]);
     assert.equal(await js(`document.querySelector('#digest-banner').hidden`), true);
     assert.equal(await js(`document.querySelector('.badge-profile').textContent`), '档位：隐私友好型');
     assert.equal(await js(`document.querySelectorAll('.semantic').length`), 0);
+    await js(`document.querySelector('.technical').open = true`);
     assert.equal(await js(`document.querySelectorAll('.rhythm .bar').length`), 0, 'no projects directory: no histogram');
     assert.match(await js(`document.querySelector('.rhythm').innerText`), /未找到本地 projects 目录/);
     assert.match(await js(`document.querySelector('.anchor-layers').innerText`), /本档未采集/);
@@ -259,6 +260,7 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     await open(fileUrl(intrusivePath));
     assert.equal(await activeView(), 'report');
     assert.equal(await js(`document.querySelector('.badge-profile').textContent`), '档位：隐私侵入型');
+    await js(`document.querySelector('.technical').open = true`);
     assert.equal(await js(`document.querySelectorAll('.semantic').length`), 0);
     assert.equal(await js(`document.querySelector('.anchor-layers').innerText.includes('本档未采集')`), false);
     assert.deepEqual(await js('cspViolations'), []);
@@ -266,6 +268,7 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     await open(fileUrl(shamelessPath));
     assert.equal(await activeView(), 'report');
     assert.equal(await js(`document.querySelector('.badge-profile').textContent`), '档位：臭不要脸型');
+    await js(`document.querySelector('.technical').open = true`);
     const semanticText = await js(`document.querySelector('.semantic').innerText`);
     for (const text of ['脱敏语义暴露面', '本土云/开发生态', '代码里的中文注释', '×1', '读取失败 2', '抽样 2 个文件 / 3 条用户消息', '绝不含原句']) {
       assert.ok(semanticText.includes(text), text);
@@ -297,6 +300,7 @@ runpy.run_path(sys.argv[0], run_name='__main__')
       [...document.querySelectorAll('.plan-pills button')].find(node => node.textContent.startsWith(name)).click();
       return [document.querySelector('.bill-ratio').textContent, document.querySelector('.stamped').textContent];
     })`), [['月费 $200 · 0.9×', '印 · Dario 天使投资人'], ['月费 $20 · 9.0×', '印 · 剑下干饭人'], ['月费 $100 · 1.8×', '印 · 剑下干饭人']]);
+    await js(`document.querySelector('.technical').open = true`);
     const networkText = await js(`document.querySelector('.network-qc').innerText`);
     for (const text of ['claude.ai', '401', 'HKG', '时区', 'IPv4', 'IPv6', '跨国分裂', '机房', '权威 DNS', 'WebRTC', 'ipqc.cc/claude']) {
       assert.ok(networkText.includes(text), text);

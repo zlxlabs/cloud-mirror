@@ -279,7 +279,7 @@ li { margin: 0 0 6px; }
 .scene-index, .ticket-eyebrow { color: var(--rust); font-size: .78rem; font-weight: 800; letter-spacing: .12em; margin: 0 0 10px; }
 .scene h2 { font-size: clamp(1.6rem, 3vw, 2.45rem); line-height: 1.25; }
 .hero { display: grid; grid-template-columns: 1.08fr 1fr; align-items: center; gap: clamp(26px, 5vw, 72px); }
-.hero h1 { font-size: clamp(2.45rem, 5.2vw, 4.5rem); line-height: 1.11; letter-spacing: -.045em; margin: 0 0 20px; text-wrap: balance; }
+.hero h1 { font-size: clamp(2.25rem, 4.45vw, 4rem); line-height: 1.11; letter-spacing: -.045em; margin: 0 0 20px; text-wrap: balance; }
 .hero h1 span { color: var(--rust); }
 .hero-lead { font-size: 1.05rem; line-height: 1.75; }
 .hero-links { margin-top: 14px; }
@@ -295,6 +295,7 @@ li { margin: 0 0 6px; }
 .copy-text { box-sizing: border-box; width: 100%; min-height: 5em; padding: 10px; border: 1px dashed #9f8666; border-radius: 4px; background: #fffdf7; color: #26221b; font: inherit; font-size: .83rem; line-height: 1.45; resize: vertical; }
 .copy-feedback { color: #852715; font-size: .88rem; font-weight: 700; margin: 7px 0; }
 .copy-feedback:empty { display: none; }
+#agent-prompt { field-sizing: content; min-height: 8.8em; }
 .ticket-button { background: var(--rust); border-color: var(--rust); color: #fff; }
 .ticket-button:hover { background: #842719; }
 #copy-agent { width: 100%; margin-top: 7px; line-height: 1.4; min-height: 44px; }

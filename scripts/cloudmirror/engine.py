@@ -1050,8 +1050,23 @@ def semantic_exposure(projects_dir, spec, diagnostics):
     return result
 
 
+_BILL_LITERAL = rb'"[^"\\\x00-\x1f]*(?:\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4})[^"\\\x00-\x1f]*)*"'
+_BILL_STRINGS = re.compile(rb'(' + _BILL_LITERAL + rb')(\s*:\s*(' + _BILL_LITERAL + rb')?)?')
+_BILL_METADATA_KEYS = {b'"type"', b'"timestamp"', b'"requestId"', b'"id"', b'"model"'}
+
+
+def _mask_bill_text(match):
+    """Preserve JSON structure, but do not deserialize prose or tool text."""
+    key, separator, value = match.groups()
+    if separator is None:
+        return b'""'
+    if value is not None and key not in _BILL_METADATA_KEYS:
+        return match[0][:-len(value)] + b'""'
+    return match[0]
+
+
 def _bill_row(line, cutoff, now):
-    row = json.loads(line)
+    row = json.loads(_BILL_STRINGS.sub(_mask_bill_text, line))
     if not isinstance(row, dict) or row.get('type') != 'assistant':
         return None
     msg = row.get('message')

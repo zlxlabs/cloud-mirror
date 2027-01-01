@@ -127,6 +127,7 @@
     if (navigator.clipboard?.writeText) {
       try { await navigator.clipboard.writeText(text); copied = true; } catch (error) { /* Permission rejected. */ }
     }
+    if (!area.isConnected || !hideOnSuccess && area.value !== text) return;
     if (!copied) {
       area.hidden = false;
       area.value = text;
@@ -239,7 +240,6 @@
         actions, area, feedback, element('p', disclaimer, 'small muted'), button('再玩一次', () => start(true)));
       stage.dataset.quadrant = model.key;
     }
-    byId('receipt-dialog').addEventListener('close', () => byId('receipt-image').removeAttribute('src'));
     start(false);
   }
 

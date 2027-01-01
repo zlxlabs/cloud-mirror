@@ -466,9 +466,11 @@
     const checked = network && network.region_support === 'supported' && network.domain_route_consistent === 'consistent';
     const row = clean.processState === 'seen' || routeFlag ? 'check' : clean.processState === 'clear' && checked ? 'steady' : null;
     const partial = !!(bill.errors || bill.unpriced);
-    const column = bill.responses > bill.unpriced && bill.tokens > 0 ? (ratio >= 1 ? 'over' : partial ? null : 'under') : null;
-    return { ratio: Number.isFinite(ratio) ? ratio.toFixed(1) + '×' : '超出显示范围', partial,
-      quadrant: row && column ? row + '_' + column : null };
+    const hasUsage = bill.responses > bill.unpriced && bill.tokens > 0;
+    const column = hasUsage ? (ratio >= 1 ? 'over' : partial ? null : 'under') : null;
+    const displayRatio = !hasUsage ? '尚无可计价样本' : !Number.isFinite(ratio) ? '超出显示范围' :
+      ratio < 1 && ratio.toFixed(1) === '1.0' ? '< 1.0×' : ratio.toFixed(1) + '×';
+    return { ratio: displayRatio, partial, quadrant: row && column ? row + '_' + column : null };
   }
 
   function safePass(clean, anthro, plan, verified) {
@@ -745,8 +747,10 @@
     if (!rhythm) return null;
     var peak = Math.max.apply(null, rhythm.histogram.concat([1]));
     var bars = rhythm.histogram.map(function (count, hour) {
-      return el(doc, 'span', { className: 'bar' + (count ? '' : ' is-empty') + (hour >= 1 && hour <= 5 ? ' is-night' : ''),
-        title: String(hour).padStart(2, '0') + ':00 ×' + count, style: 'height:' + Math.round(count / peak * 100) + '%' });
+      const bar = el(doc, 'span', { className: 'bar' + (count ? '' : ' is-empty') + (hour >= 1 && hour <= 5 ? ' is-night' : ''),
+        title: String(hour).padStart(2, '0') + ':00 ×' + count });
+      bar.style.height = Math.round(count / peak * 100) + '%';
+      return bar;
     });
     return el(doc, 'section', { className: 'panel rhythm' }, [
       el(doc, 'h3', { text: RHYTHM_TITLE }),

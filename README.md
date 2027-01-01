@@ -95,7 +95,7 @@ Windows 如未提供 `python3`，可用 `py -3`，并将示例 `/tmp/…` 改成
 
 [公网互动](https://cloudmirror.zlxlabs.com/)是科普与自测梗图，不查账号或设备，也不接收本机报告。公开页带 A7s 无 Cookie 匿名统计。本机报告请直接用 `file://` 打开 CLI 导出的单文件，或双击仓库的 `docs/report.html` 再拖入脱敏 JSON。群聊用默认「发群安全版」通行证；「自留明细版」含环境信息，不发群。
 
-想看 Claude Code 近 30 天 API 等值，可在本机执行 `python3 scripts/client_check.py --scan --offline --token-bill --plan-usd 20 --report-html cloudmirror-local.html`。高隐私访问档 `shameless` 自动估算；价格与档位依据见 [规则库](rules/anthropic.json)，不把不完整样本当完整账单，也不把账单当订阅实扣。
+想看 Claude Code 近 30 天 API 等值，可在本机执行 `python3 scripts/client_check.py --scan --offline --token-bill --plan-usd 20 --report-html cloudmirror-local.html`。访问范围最广的 `shameless` 档自动估算；价格与档位依据见 [规则库](rules/anthropic.json)，不把不完整样本当完整账单，也不把账单当订阅实扣。
 
 ### 版本核查与排障
 

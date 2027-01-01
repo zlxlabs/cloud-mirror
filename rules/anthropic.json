@@ -998,7 +998,7 @@
   "model_pricing": {
     "pricing_as_of": "2027-01-01",
     "evidence_level": "C",
-    "source_note": "Anthropic API 参考价（USD / 100 万 token），按 yetone/magpie 口径整理；不是订阅实扣，也不是厂商报价承诺。",
+    "source_note": "Anthropic 基础 API 参考价（USD / 100 万 token），按 yetone/magpie 口径整理，不含长上下文分档；未单列的 1h 缓存按输入价 ×2。不是订阅实扣。",
     "window_days": 30,
     "default_plan_usd": 200,
     "plans": {"Pro": 20, "Max": 100, "Ultra": 200},

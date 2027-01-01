@@ -26,6 +26,32 @@ MIRRORS = ('docs/data.js', *(
 
 
 class TokenBillLimitsTests(unittest.TestCase):
+    def test_token_bill_does_not_deserialize_dialogue_values(self):
+        spec = engine.load_rules(ROOT / 'rules')['vendors']['anthropic']['model_pricing']
+        secret = 'BODY_CANARY: "usage":{"output_tokens":999999999}'
+        with tempfile.TemporaryDirectory() as root:
+            projects = Path(root)
+            project = projects / 'local'
+            project.mkdir()
+            stamp = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(seconds=1)).isoformat()
+            records = [
+                dict(type='user', message=dict(content=secret)),
+                dict(type='assistant', timestamp=stamp, requestId='r',
+                     message=dict(id='m', model='claude-haiku-4-5', content=[dict(type='text', text=secret)],
+                                  usage=dict(output_tokens=1_000_000))),
+            ]
+            (project / 'envelopes.jsonl').write_text('\n'.join(map(json.dumps, records)), encoding='utf-8')
+            decode = json.loads
+
+            def deny_prose(payload, *args, **kwargs):
+                self.assertNotIn(b'BODY_CANARY', payload)
+                return decode(payload, *args, **kwargs)
+
+            with patch.object(engine.json, 'loads', side_effect=deny_prose):
+                bill = engine.estimate_token_bill(projects, spec, 200, [])
+            self.assertEqual(bill['estimated_api_usd'], 5.0)
+            self.assertEqual(bill['deduped_responses'], 1)
+
     def test_only_recent_regular_top_level_files_within_budget_are_counted(self):
         spec = engine.load_rules(ROOT / 'rules')['vendors']['anthropic']['model_pricing']
         with tempfile.TemporaryDirectory() as root:
