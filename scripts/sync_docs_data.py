@@ -348,7 +348,7 @@ def _validate_profiles(vendor):
 def _validate_share_qr(qr):
     _closed(qr, 'share_qr', note=str, size=int, rows=list)
     size = qr['size']
-    _require(21 <= size <= 41 and size % 4 == 1, 'share_qr.size: expected an odd QR version 1–5 size', 'RULES-INVALID')
+    _require(21 <= size <= 41 and size % 4 == 1, 'share_qr.size: expected an odd QR version 1-5 size', 'RULES-INVALID')
     _require(all(isinstance(row, str) and len(row) == size and set(row) <= {'0', '1'} for row in qr['rows'])
              and len(qr['rows']) == size, 'share_qr.rows: expected a square 0/1 matrix', 'RULES-INVALID')
 
@@ -365,7 +365,7 @@ def _validate_anthropic(vendor):
     rules = _by_id(vendor['rules'], 'anthropic.rules', title=str, sensitivity=str, evidence_level=str,
                    probe_status=str, source_groups=list, scope_note=str, plain_explanation=str)
     core_ids = {f'R{i}' for i in range(1, 7)}
-    _require(rules.keys() == core_ids | {'SIFT'}, 'anthropic.rules: expected R1–R6 and SIFT')
+    _require(rules.keys() == core_ids | {'SIFT'}, 'anthropic.rules: expected R1-R6 and SIFT')
     all_groups = set()
     for id_, record in rules.items():
         _member(record['evidence_level'], EVIDENCE, f'{id_}.evidence_level')
@@ -374,7 +374,7 @@ def _validate_anthropic(vendor):
         _require(all(type(i) is int and 1 <= i <= 7 for i in groups) and len(groups) == len(set(groups))
                  and bool(groups) == (id_ in core_ids), f'{id_}.source_groups')
         all_groups.update(groups)
-    _require(all_groups == set(range(1, 8)), 'anthropic.rules: expected source groups 1–7')
+    _require(all_groups == set(range(1, 8)), 'anthropic.rules: expected source groups 1-7')
     _validate_probes(vendor['probes'])
 
     anchors = _by_id(vendor['anchors'], 'anchors', label=str, tier=str, volatility=str, canonical_sources=dict,
@@ -405,7 +405,7 @@ def _validate_anthropic(vendor):
     for record in toggles.values():
         _strings(record['rule_ids'], 'toggle.rule_ids')
         mapped.update(record['rule_ids'])
-    _require(mapped == core_ids, 'simulator: expected mapping to R1–R6 only')
+    _require(mapped == core_ids, 'simulator: expected mapping to R1-R6 only')
     for record in presets.values():
         _strings(record['enabled_toggle_ids'], 'preset.enabled_toggle_ids', allow_empty=True)
         _require(set(record['enabled_toggle_ids']) <= toggles.keys(), 'preset.enabled_toggle_ids: unknown toggle')
