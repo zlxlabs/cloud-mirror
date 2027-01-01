@@ -1,0 +1,29 @@
+name: 探针或规则证据更新
+description: 提交带版本与 A/B/C/D 分级来源的证据，勿附个人或设备数据。
+body:
+  - type: input
+    id: version
+    attributes:
+      label: 厂商、客户端版本与样本哈希
+      description: 写明平台、完整构建版本和样本 SHA-256；无样本时，提供官方版本标识及可核对的发布提交哈希。
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: A / B / C / D 证据出处链接
+      description: 每条主张标注等级与可核查链接（A 官方披露、B 样本能力、C 限定观测、D 工程假设）；未涉及的档位写“不适用”，不要把观察或假设写成厂商结论。
+      placeholder: |
+        A — 链接、版本与具体段落
+        B — 链接、样本版本与静态能力
+        C — 链接、端与测试条件
+        D — 链接、推论及限制
+    validations:
+      required: true
+  - type: textarea
+    id: delta
+    attributes:
+      label: 建议更新与适用边界
+      description: 说明规则 ID、受影响的端与版本、所见事实与不能推出的结论；不要粘贴原始报告、快照、截断哈希或账户信息。
+    validations:
+      required: true

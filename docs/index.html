@@ -86,10 +86,7 @@
   </div>
 </div>
 
-<!-- Offline mount point for `--report-html` (scripts/client_check.py render_offline_html):
-     inline the redacted report JSON inside this element. When it is non-empty the page opens on #report.
-     Escape "<" as \u003c so the payload cannot close the script element. window.CLOUDMIRROR_EMBEDDED_REPORT
-     (a plain object) is accepted as an alternative. -->
+<!-- Report mount point used by scripts/cloudmirror/output.py. -->
 <script id="cloudmirror-report-data" type="application/json"></script>
 <script src="data.js"></script>
 <script src="app.js"></script>

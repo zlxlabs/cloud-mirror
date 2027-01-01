@@ -171,6 +171,10 @@
     return null;
   }
 
+  function reportHasDigests(report) {
+    return report.redaction_mode === 'local_digests' || report.redaction_mode === 'include_digests' || report.include_digests === true;
+  }
+
   function validateOne(report) {
     if (!isPlainObject(report)) return invalid('not_object', '报告内容不是 JSON 对象，无法解析。');
     var kind = report.schema === DIFF_SCHEMA ? 'diff' : report.schema === SCAN_SCHEMA ? 'scan' : null;
@@ -179,7 +183,7 @@
     }
     var problem = checkShape(report, kind);
     if (problem) return invalid('malformed', '报告结构不完整：' + problem);
-    var digests = report.redaction_mode === 'include_digests' || report.include_digests === true;
+    var digests = reportHasDigests(report);
     return { ok: true, kind: kind, report: report, hasDigests: digests };
   }
 
@@ -277,7 +281,7 @@
       kind: kind,
       toolVersion: safeVersion(report.tool_version),
       rulesVersion: safeVersion(report.rules_version),
-      includesDigests: report.redaction_mode === 'include_digests' || report.include_digests === true,
+      includesDigests: reportHasDigests(report),
       date: safeDate(kind === 'diff' ? report.after_captured_at : report.scanned_at_utc),
       anchors: anchors,
       unknownAnchors: unknownAnchors,
@@ -871,7 +875,7 @@
     }
     function showReport() {
       if (!reportResult.ok) return showError(reportResult.error);
-      banner.textContent = '⚠ ' + DIGEST_WARNING + '：这份报告带本地截断哈希，请只分享下方自动脱敏的晒图卡。';
+      banner.textContent = '⚠ 含本地截断哈希，禁止对外转发：请只分享下方自动脱敏的晒图卡。';
       banner.hidden = !reportResult.hasDigests;
       renderReport(doc, reportView, reportResult, rules, reportActions);
       activateView('report');
@@ -904,6 +908,7 @@
     var embeddedObject = isPlainObject(global.CLOUDMIRROR_EMBEDDED_REPORT) ? global.CLOUDMIRROR_EMBEDDED_REPORT : null;
     if (embeddedText || embeddedObject) {
       reportResult = embeddedText ? validateReportInput(embeddedText) : validateOne(embeddedObject);
+      if (!global.location.hash) global.history.replaceState(null, '', '#report');
       showReport();
     }
     activateView(global.location.hash.replace(/^#/, ''));

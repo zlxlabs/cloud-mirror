@@ -9,7 +9,7 @@ description: CloudMirror（云镜）——基于公开逆向报告、厂商公�
 
 ## 严格红线（执行前必须遵守）
 
-1. **默认只读不写、0 联网**：`--scan` 纯只读且 0 联网；仅在用户显式同意时才使用 `--network`（需提前告知第三方查询点可见出口 IP）或 `--snapshot`（写出本地 `0600` 快照文件）。
+1. **本地脚本默认只读不写、0 联网、0 上传**：仅在用户明确要求时才使用 `--snapshot` 或 `--report-html` 写出本地文件（POSIX `0600`，Windows 检查 ACL 回执）；仅在用户明确同意时才使用 `--network`（提前告知查询点 `ipinfo.io` 可见出口 IP）。
 2. **绝不修改系统或提供规避方案**：不改 `hosts`、环境变量、硬件 ID 或配置；若用户因违规被封，提醒应走官方通知与申诉渠道，本工具仅用于隐私清理、设备迁移自查与机制科普。
 3. **绝不读取对话正文**：`behavior_check.py` 仅读取 `.jsonl` 文件的最后修改时间（mtime）与匿名目录计数。
 4. **严格标注四档证据等级**：查阅 `references/` 解读时，必须向用户区分：
@@ -17,7 +17,7 @@ description: CloudMirror（云镜）——基于公开逆向报告、厂商公�
    - **B｜样本能力逆向**（静态代码/逆向结构，不等同于已上传或用于处罚）；
    - **C｜限定实机观测**（特定版本、页面或抓包样本，不外推全量）；
    - **D｜工程假设**（常见风控建模逻辑，本地无法验证）。
-5. **保护用户隐私**：不主动索要用户的银行卡号、手机号或具体账号；分享摘要时只使用 `--scan --card` 输出的脱敏观察卡，避免把完整 JSON 带入外部对话。
+5. **区分本地执行与云端模型上下文**：本地脚本 0 联网不代表 Agent 不上传；把 CLI 输出交给云端 Agent 即放进模型上下文。默认 `--scan` / `--diff` stdout 已经过严格白名单脱敏，可放心交给 Agent 解读，`--card` 只是便于阅读。只有本地显式传 `--include-digests` 的 JSON/HTML 会带截断摘要，禁止对外转发；快照也仅限本地，不要将二者读入云端模型上下文。不要主动索要账号、银行卡号或手机号。
 
 ---
 
@@ -29,7 +29,7 @@ description: CloudMirror（云镜）——基于公开逆向报告、厂商公�
    ```bash
    python3 scripts/client_check.py --scan
    ```
-   若用户明确同意核对出口 IP 与系统时区字符差异（提前告知会向 `ipinfo.io` / `ipapi.co` 发起请求）：
+   若用户明确同意核对出口信息（提前告知会向 `ipinfo.io` 发起请求）：
    ```bash
    python3 scripts/client_check.py --scan --network
    ```
@@ -46,7 +46,7 @@ description: CloudMirror（云镜）——基于公开逆向报告、厂商公�
 
 ### 场景 B｜隐私清理 / 设备迁移前后本地标识对比（「清理或迁移后，哪些本地标识变了？」）
 
-1. **操作前记录本地快照**（写出 `0600` 本地文件，不覆盖已有文件）：
+1. **操作前记录本地快照**（不覆盖已有文件，POSIX `0600`，Windows 检查 ACL 回执）：
    ```bash
    python3 scripts/client_check.py --snapshot /tmp/cloudmirror-before.json
    ```
@@ -63,3 +63,5 @@ description: CloudMirror（云镜）——基于公开逆向报告、厂商公�
 ### 场景 C｜机制与事件问答（「Umber Finch 查了什么？」「Sift 泄露了什么？」「CLI 采集了硬件 ID 吗？」）
 
 直接按需读取 `references/` 下 4 份文档，严格区分 A/B/C/D 证据等级用大白话回答。
+
+需用图解时，可打开 `docs/index.html` 或从 [在线沙盘](https://zlxlabs.github.io/cloud-mirror/)查看公开规则；需查看本机报告时，优先用 `--report-html FILE` 生成单文件并用 `file://` 打开，或在报告视角载入默认脱敏 JSON。规则版本用 `--version` 核对；遇到 `read_error` 先检查 `collector_diagnostics.error_class` 与真实权限和可用性，不将读取失败解释为不存在，也不把 `INCOMPARABLE` 解释为清理成功。
