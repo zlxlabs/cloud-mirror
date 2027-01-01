@@ -236,7 +236,7 @@ import runpy, sys
 from pathlib import Path
 
 def check(event, args):
-    if event in ('socket.connect', 'socket.getaddrinfo', 'socket.sendto'):
+    if event.startswith('socket.') and event != 'socket.gethostname':
         raise AssertionError('unexpected network: ' + event)
 
 sys.argv = sys.argv[1:]
@@ -321,7 +321,7 @@ canaries = json.loads(sys.argv[2])
 sys.argv = [sys.argv[1], *sys.argv[3:]]
 
 def no_network(event, _):
-    if event.startswith('socket.'):
+    if event.startswith('socket.') and event != 'socket.gethostname':
         raise AssertionError(event)
 
 sys.addaudithook(no_network)
@@ -404,7 +404,8 @@ class StarPromptTests(unittest.TestCase):
         stdin, stdout, stderr = io.StringIO(), io.StringIO(), io.StringIO()
         for stream, interactive in zip((stdin, stdout, stderr), tty):
             stream.isatty = lambda interactive=interactive: interactive
-        payload = {'schema': 'cloud-mirror.scan.v3'}
+        raw = dict(captured_at_utc='2027-01-01T00:00:00Z', anchors={})
+        payload = output.redact_scan(raw, engine.load_rules(ROOT / 'rules'))
 
         def read():
             self.assertEqual(json.loads(stdout.getvalue()), payload, 'stdout must be complete before asking')
@@ -420,7 +421,7 @@ class StarPromptTests(unittest.TestCase):
         with (patch.dict(os.environ, env or {}, clear=True),
               patch.object(sys, 'argv', ['client_check.py', *argv]), patch.object(sys, 'stdin', stdin),
               patch.object(sys, 'stdout', stdout), patch.object(sys, 'stderr', stderr),
-              patch.object(engine, 'run_scan'), patch.object(output, 'redact_scan', return_value=payload),
+              patch.object(engine, 'run_scan', return_value=raw),
               patch.object(client_check.shutil, 'which', return_value=gh) as which,
               patch.object(client_check.subprocess, 'run', return_value=Mock(returncode=gh_result), side_effect=error) as run,
               patch.object(client_check.webbrowser, 'open') as browser):

@@ -102,7 +102,7 @@ sys.path.insert(0, str(Path(sys.argv[1]).parent))
 from cloudmirror import engine
 
 def deny_socket(event, _):
-    if event.startswith('socket.'):
+    if event.startswith('socket.') and event != 'socket.gethostname':
         raise AssertionError(event)
 
 sys.addaudithook(deny_socket)
