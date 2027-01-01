@@ -97,9 +97,17 @@ Windows 如未提供 `python3`，可用 `py -3`，并将示例 `/tmp/…` 改成
 
 想看 Claude Code 近 30 天 API 等值，可在本机执行 `python3 scripts/client_check.py --scan --offline --token-bill --plan-usd 20 --report-html cloudmirror-local.html`。访问范围最广的 `shameless` 档自动估算；价格与档位依据见 [规则库](rules/anthropic.json)，不把不完整样本当完整账单，也不把账单当订阅实扣。
 
+### 安装为全局 Skill 与版本更新
+
+从 CloudMirror 仓库运行 `python3 scripts/install_skill.py --dry-run` 预览，再去掉 `--dry-run` 安装到已存在的 Claude Code、Codex、Cursor 或 Gemini Skill 目录。也可指定 `--hosts claude,codex`，用 `--refresh` 刷新或用 `--uninstall` 卸载本仓管理的条目。同名的其他 Skill 默认不会被覆盖。
+
+`python3 scripts/client_check.py --check-update` 只匿名读取公开版本文件（GitHub 能看到出口 IP），不拉取代码；`--scan` 不触发检查。用 `--update-snooze` 暂缓本次版本提醒，或用 `--update-disable` / `--update-enable` 管理检查开关。离线使用时跳过检查。
+
+确认后才运行 `python3 scripts/client_check.py --upgrade`：Git 安装只做快进升级，保留本地改动，并刷新已登记的 Skill。普通目录拷贝需手动安装新版本，不会就地覆盖。完整选项见两个脚本的 `--help`。
+
 ### 版本核查与排障
 
-- `python3 scripts/client_check.py --version` 同时显示工具 SemVer 和规则版本；可与网页徽章核对。维护者用 `python3 scripts/sync_docs_data.py --check` 检查网页与规则单源是否同步。
+- `python3 scripts/client_check.py --version` 显示已装工具和规则版本；网页徽章中的工具版本来自规则清单的最低兼容版本。维护者用 `python3 scripts/sync_docs_data.py --check` 核对网页与规则单源。
 - `read_error` 表示读取失败，不是不存在：先看 `collector_diagnostics.error_class`，检查相应本地权限、系统命令是否可用、或设备与网络状态，不要为了消除告警而修改标识。`INCOMPARABLE` 表示本次不能定性为变化或清除：检查两次是否同源、同版本口径，确认读权限；邻居缓存未观察到不等于网关已删除。
 
 ---
