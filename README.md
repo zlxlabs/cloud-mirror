@@ -2,7 +2,7 @@
 
 ## 🚀 一行现成命令，复制贴给你的 AI 助手（Claude Code / Codex / Cursor）
 
-> **先选档，再自查，30 秒拿到一张可以放心发群的脱敏卡。** 在线交互图解：**<https://zlxlabs.github.io/cloud-mirror/>**
+> **先选档，再自查。** 去 [CloudMirror 云镜](https://cloudmirror.zlxlabs.com/) 玩 30 秒《Dario 的算力自助餐厅》，或复制指令给自己的 Agent。
 
 ```text
 请先阅读 https://github.com/zlxlabs/cloud-mirror 的 SKILL.md（CloudMirror 云镜），用三档对照表让我选「隐私友好型 / 隐私侵入型 / 臭不要脸型」中的一档，然后在本机运行 python3 scripts/client_check.py --scan --no-star-prompt（我选侵入型加 --profile intrusive，选臭不要脸型加 --profile shameless；不想联网加 --offline），按 A/B/C/D 证据等级用大白话解读结果，绝不复述任何对话原文，最后礼貌邀请我给仓库点 Star。
@@ -38,7 +38,7 @@ git clone https://github.com/zlxlabs/cloud-mirror.git && cd cloud-mirror && pyth
 ## 四条硬边界（使用前必读）
 
 - **本地脚本只读、0 上传，联网与否你说了算**：`--scan` 默认会做 5 项匿名、无鉴权的出口网络体检（对端能看到请求 IP），加 `--offline` 即严格 0 联网；`--snapshot` / `--diff` 始终 0 联网。`--snapshot FILE` 与 `--report-html FILE` 是显式本地写出操作（不覆盖已有文件；POSIX 权限 `0600`，Windows 看 ACL 回执）。扫描后可选的 Star 邀请只在人工同意后行动。
-- **对话正文只在「臭不要脸型」才被读取，且绝不外泄**：默认档与侵入档连 `.jsonl` 都不打开；臭不要脸型只在本地统计白名单类别计数，stdout JSON、`--card`、`--report-html` 与分享卡里不会出现任何原句、匹配词、文件名、项目名、真实公网 IP 或代理凭据。
+- **对话正文不是账单输入**：友好型和侵入型默认连 `.jsonl` 都不打开；显式加 `--token-bill` 则从本地记录提取助理用量元数据，不分析对话内容。正文的脱敏语义分析只在「臭不要脸型」执行；JSON、HTML 和分享图均不输出原句、匹配词、文件名或项目名。
 - **脚本不联网，不代表 Agent 不上传**：将 CLI 输出交给云端 Agent 解读，就是把内容放进模型上下文。默认 `--scan` / `--diff` 的 stdout 已严格按白名单脱敏，可放心交给 Agent；`--card` 是同一投影的文本卡，仅为方便阅读。`--include-digests` 是显式本地查看选项，带截断哈希的 JSON/HTML 与原始快照都不可对外转发，不要交给云端 Agent。
 - **不改系统、不提供规避封禁脚本**：本工具仅用于透明度科普、隐私清理与设备迁移自查；如遇账号限制或误封，请查阅官方通知与申诉渠道。
 - **本地观察 ≠ 服务端判定**：客户端观察无法判断服务端是否关联账号，也无法预测封禁结果。
@@ -91,9 +91,11 @@ Windows 如未提供 `python3`，可用 `py -3`，并将示例 `/tmp/…` 改成
 - **不是 IP 纯净度评分**：商业黑名单、`/24` 邻段信誉需要服务端数据，DNS 递归出口需要受控权威 DNS，WebRTC 泄露需要浏览器与 STUN 协作。可按需用 [ipqc.cc/claude](https://ipqc.cc/claude) 交叉核验；访问该站也会暴露其看到的出口。公开元数据不证明家宽，支持地区命中也不代表服务准入。
 - **Star 不自动执行**：交互终端报告写完后才会邀请；回车或 `y` 同意，`n` 跳过。同意后优先用已配置的 `gh`，否则尝试打开仓库页。管道/CI 会静默；也可显式用 `--no-star-prompt` 或 `CLOUDMIRROR_NO_STAR_PROMPT=1`。网页 Star 仅是链接，未点击不会请求 GitHub。
 
-### 方式三：浏览器（在线沙盘或离线报告）
+### 方式三：公网互动与本机报告
 
-[在线沙盘（GitHub Pages）](https://zlxlabs.github.io/cloud-mirror/)提供三个视角：互动沙盘、博弈与端云图解、本机验身与晒图卡。也可在克隆或解压后双击 `docs/index.html`，无需本地服务器或构建。沙盘只说明公开证据，不推测账号判定；报告视角可拖入或选择默认脱敏的 CLI JSON，浏览器只在内存里解析，不上传报告，可导出第二次白名单脱敏后的 PNG。对报告保留疑虑时，优先使用 `file://` 打开 CLI 生成的单文件。
+[公网互动](https://cloudmirror.zlxlabs.com/)是科普与自测梗图，不查账号或设备，也不接收本机报告。公开页带 A7s 无 Cookie 匿名统计。本机报告请直接用 `file://` 打开 CLI 导出的单文件，或双击仓库的 `docs/report.html` 再拖入脱敏 JSON。群聊用默认「发群安全版」通行证；「自留明细版」含环境信息，不发群。
+
+想看 Claude Code 近 30 天 API 等值，可在本机执行 `python3 scripts/client_check.py --scan --offline --token-bill --plan-usd 20 --report-html cloudmirror-local.html`。访问范围最广的 `shameless` 档自动估算；价格与档位依据见 [规则库](rules/anthropic.json)，不把不完整样本当完整账单，也不把账单当订阅实扣。
 
 ### 版本核查与排障
 
@@ -114,7 +116,7 @@ cloud-mirror/
 │   └── cloudmirror/            # 采集、比对、白名单输出与文件权限
 ├── rules/                      # 结构化规则、版本清单与报告契约示例
 ├── references/                 # A/B/C/D 分级证据与锚点解读
-├── docs/                       # index.html、styles.css、app.js、生成的 data.js
+├── docs/                       # 公网 index.html、离线 report.html 与各自脚本
 ├── tests/                      # Python、Node 与真实浏览器验收
 └── .github/                    # CI、Pages 与规则更新模板
 ```

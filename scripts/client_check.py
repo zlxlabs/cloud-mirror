@@ -7,6 +7,7 @@ sys.dont_write_bytecode = True
 
 import argparse
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -73,6 +74,8 @@ def main():
                              'shameless: add local redacted semantic counts from recent conversations')
     parser.add_argument('--claude-dir', metavar='DIR', type=Path,
                         help='Claude Code projects directory (default $CLAUDE_CONFIG_DIR/projects or ~/.claude/projects)')
+    parser.add_argument('--token-bill', action='store_true', help='Estimate 30-day Claude Code API cost from local assistant usage (automatic in shameless)')
+    parser.add_argument('--plan-usd', type=float, metavar='USD', help='Positive monthly plan price in USD (default: 200 when estimating)')
     parser.add_argument('--no-star-prompt', action='store_true', help='Do not offer to star the GitHub repository')
     parser.add_argument('--card', action='store_true', help='Print a shareable ASCII card instead of JSON')
     parser.add_argument('--force', action='store_true', help='Allow replacing an existing regular output file')
@@ -88,6 +91,10 @@ def main():
         parser.error('--network, --offline and --profile require --scan')
     if args.claude_dir and not args.scan:
         parser.error('--claude-dir requires --scan')
+    if (args.token_bill or args.plan_usd is not None) and not args.scan:
+        parser.error('--token-bill and --plan-usd require --scan')
+    if args.plan_usd is not None and not (math.isfinite(args.plan_usd) and args.plan_usd > 0):
+        parser.error('--plan-usd must be a finite positive number')
     if args.force and not (args.snapshot or args.report_html):
         parser.error('--force requires an output file')
     if args.card and args.include_digests and not args.report_html:
@@ -110,11 +117,14 @@ def main():
                 if not args.offline:
                     print('NETWORK-QC: remote providers can see the request IP (add --offline for zero network)', file=sys.stderr)
                 scan = engine.run_scan(rules, profile=args.profile, offline=args.offline,
-                                       claude_dir=args.claude_dir.expanduser() if args.claude_dir else None)
+                                       claude_dir=args.claude_dir.expanduser() if args.claude_dir else None,
+                                       token_bill=args.token_bill, plan_usd=args.plan_usd)
                 result = output.redact_scan(scan, rules, include_digests=args.include_digests)
                 for item in result['collector_diagnostics']:
                     if item['collector_id'] == engine.NETWORK_DIAGNOSTIC:
                         print(engine.NETWORK_DIAGNOSTIC + ': some network observations are missing or used the backup', file=sys.stderr)
+                    elif item['collector_id'] == engine.TOKEN_BILL_DIAGNOSTIC:
+                        print(engine.TOKEN_BILL_DIAGNOSTIC + ': usage sampling incomplete; unavailable data is not zero', file=sys.stderr)
                     elif item['collector_id'] == engine.SEMANTIC_DIAGNOSTIC:
                         print(engine.SEMANTIC_DIAGNOSTIC + ': some conversation files could not be read; '
                               'counts are incomplete, not zero', file=sys.stderr)

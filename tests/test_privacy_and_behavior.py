@@ -11,6 +11,7 @@ import tempfile
 import time
 import unittest
 from contextlib import nullcontext
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -23,7 +24,7 @@ from cloudmirror import engine, output
 
 USER = 'private-user-CANARY'
 HOST = 'private-host-canary.example'
-IP = '192.168.251.209'
+IP = '192.0.2.209'
 PATH = '/home/' + USER + '/private'
 RAW = 'private-user-id-CANARY'
 DIGEST = hashlib.sha256(RAW.encode()).hexdigest()[:16]
@@ -54,7 +55,7 @@ class PrivacyTests(unittest.TestCase):
         example = self.examples[kind]
         keys = example.keys() if network else example.keys() - {'network_quality'}
         if report.get('profile') != 'shameless':
-            keys = keys - {'semantic_exposure'}
+            keys = keys - {'semantic_exposure', 'token_bill'}
         self.assertEqual(report.keys(), keys)
         if kind == 'scan':
             self.assertIn(report['profile'], ('friendly', 'intrusive', 'shameless'))
@@ -87,7 +88,7 @@ class PrivacyTests(unittest.TestCase):
             self.assertEqual(diag.keys(), example['collector_diagnostics'][0].keys())
             self.assertIn(diag['collector_id'], catalog.keys() | {'process_patterns'} |
                           ({engine.NETWORK_DIAGNOSTIC} if network else set()) |
-                          ({engine.SEMANTIC_DIAGNOSTIC} if report.get('profile') == 'shameless' else set()))
+                          ({engine.SEMANTIC_DIAGNOSTIC, engine.TOKEN_BILL_DIAGNOSTIC} if report.get('profile') == 'shameless' else set()))
             self.assertIn(diag['state'], ('ok', 'read_error', 'unsupported'))
             if diag['state'] == 'read_error':
                 self.assertIn(diag['error_class'], engine.ERRORS)
@@ -137,7 +138,9 @@ class PrivacyTests(unittest.TestCase):
         report = dict(self.examples['scan'], fixture=ATTACK)
         html = output.render_offline_html(report, self.assets)
         self.assertIn(f'http-equiv="Content-Security-Policy" content="{output.CSP}"', html)
-        self.assertEqual(output.CSP, "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data: blob:;")
+        self.assertEqual(output.CSP, "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data: blob:; base-uri 'none'; form-action 'none'")
+        self.assertNotRegex(html, r'https?://|a7s\.ai')
+        self.assertNotIn('Dario 的算力自助餐厅', html)
         data = re.search(r'<script id="cloudmirror-report-data" type="application/json">(.*?)</script>', html, re.S)[1]
         self.assertEqual(html.count('</script>'), 3, 'only document-generated closing tags are allowed')
         self.assertNotIn('<img onerror', html)
@@ -151,14 +154,87 @@ class PrivacyTests(unittest.TestCase):
             output.render_offline_html(report, self.assets)
 
     def test_html_template_requires_unique_mount_slots(self):
-        template = self.assets / 'index.html'
+        (self.assets / 'index.html').unlink()
+        self.assertIn('<title>CloudMirror 云镜 · 本机离线报告</title>', output.render_offline_html(self.examples['scan'], self.assets))
+        template = self.assets / 'report.html'
         document = template.read_text(encoding='utf-8')
         for broken in (document.replace('id="cloudmirror-report-data"', 'id="other"'),
                        document + '<script src="data.js"></script>'):
             with self.subTest(length=len(broken)):
                 template.write_text(broken, encoding='utf-8')
-                with self.assertRaisesRegex(engine.InputError, 'HTML-ASSET-TEMPLATE: index.html'):
+                with self.assertRaisesRegex(engine.InputError, 'HTML-ASSET-TEMPLATE: report.html'):
                     output.render_offline_html(self.examples['scan'], self.assets)
+
+    def test_token_bill_real_cli_projects_only_usage_and_reports_partial_coverage(self):
+        projects = self.root / 'projects'
+        project = projects / PROJECT_DIR
+        project.mkdir(parents=True)
+        now = datetime.now(timezone.utc) - timedelta(minutes=1)
+
+        def row(model, usage, *, message='m', request='r', when=now, role='assistant'):
+            return dict(type=role, timestamp=when.isoformat(), requestId=request,
+                        message=dict(id=message, model=model, usage=usage, content=SECRET_PROMPT + ATTACK))
+
+        def write(name, rows):
+            (project / name).write_text('\n'.join(json.dumps(record) for record in rows) + '\n', encoding='utf-8')
+
+        write(TRANSCRIPT, [
+            row('claude-opus-5-6-20270101', dict(output_tokens=1)),
+            row('claude-sonnet-4-6-preview', dict(input_tokens=1_000_000, output_tokens=1_000_000), request='s'),
+            row('claude-haiku-4-5', dict(input_tokens=1_000_000), message='haiku'),
+            row('claude-sonnet-4-9', dict(output_tokens=1_000_000), request='unknown'),
+            row('claude-opus-5-6', dict(output_tokens=1_000_000), when=now - timedelta(days=31), request='old'),
+            row('claude-opus-5-6', dict(output_tokens=1_000_000), when=now + timedelta(days=1), request='future'),
+            row('claude-opus-5-6', dict(output_tokens=1_000_000), request='not-assistant', role='user'),
+        ])
+        write('stream.jsonl', [row('claude-opus-5-6', dict(input_tokens=1_000_000, output_tokens=1_000_000,
+              cache_read_input_tokens=1_000_000, cache_creation_input_tokens=2_000_000,
+              cache_creation=dict(ephemeral_5m_input_tokens=1_000_000, ephemeral_1h_input_tokens=1_000_000)))])
+        (project / 'broken.jsonl').write_bytes(b'\xff broken')
+        path = self.root / 'token-report.html'
+        cli = str(ROOT / 'scripts/client_check.py')
+        args = ['--scan', '--offline', '--no-star-prompt', '--claude-dir', str(projects)]
+        guard = '''
+import runpy, sys
+from pathlib import Path
+sys.argv = sys.argv[1:]
+sys.path.insert(0, str(Path(sys.argv[0]).parent))
+def no_jsonl(event, args):
+    if event == 'open' and str(args[0]).endswith('.jsonl'):
+        raise AssertionError('opened a transcript without opt-in')
+sys.addaudithook(no_jsonl)
+runpy.run_path(sys.argv[0], run_name='__main__')
+'''
+        for profile in ('friendly', 'intrusive'):
+            child = subprocess.run([sys.executable, '-c', guard, cli, *args, '--profile', profile, '--plan-usd', '100'],
+                                   capture_output=True, encoding='utf-8', timeout=90)
+            self.assertEqual(child.returncode, 0, child.stderr)
+            self.assertNotIn('token_bill', json.loads(child.stdout))
+        child = subprocess.run([sys.executable, cli, *args, '--token-bill', '--plan-usd', '20', '--report-html', str(path)],
+                               capture_output=True, encoding='utf-8', timeout=90)
+        self.assertEqual(child.returncode, 0, child.stderr)
+        report = json.loads(child.stdout)
+        bill = report['token_bill']
+        self.assertEqual(bill.keys(), self.examples['scan']['token_bill'].keys())
+        self.assertEqual((bill['deduped_responses'], bill['unpriced_responses'], bill['read_errors']), (4, 1, 1))
+        self.assertEqual(bill['total_tokens_m'], 9)
+        self.assertEqual(bill['by_family'], dict(opus=37.2, sonnet=18, haiku=1, fable=0, mythos=0, other=0))
+        self.assertAlmostEqual(bill['estimated_api_usd'], 56.2)
+        self.assertAlmostEqual(bill['roi_multiple'], 2.81)
+        self.assertEqual(bill['roi_band'], 'feast')
+        self.assertNotIn('semantic_exposure', report)
+        self.assertIn('TOKEN-BILL-DEGRADED', child.stderr)
+        self.assertIn(engine._diag(engine.TOKEN_BILL_DIAGNOSTIC, 'read_error', 'io_error'), report['collector_diagnostics'])
+        html = path.read_text(encoding='utf-8')
+        embedded = re.search(r'<script id="cloudmirror-report-data" type="application/json">(.*?)</script>', html, re.S)[1]
+        self.assertEqual(json.loads(embedded), report)
+        for text in (child.stdout, child.stderr, html):
+            self.assertNotRegex(text, 'CANARY_SECRET_PROMPT_TEXT|SECRET-PROJECT-DIR-NAME|SECRET-TRANSCRIPT-FILE|broken\\.jsonl')
+        for invalid in ('NaN', 'inf', '0', '-10'):
+            bad = subprocess.run([sys.executable, cli, *args, '--token-bill', '--plan-usd', invalid],
+                                 capture_output=True, encoding='utf-8', timeout=90)
+            self.assertEqual(bad.returncode, 2)
+            self.assertIn('--plan-usd must be a finite positive number', bad.stderr)
 
     def test_atomic_writes_protect_existing_target_and_symlink(self):
         target, link = self.root / 'target.json', self.root / 'link.json'
@@ -676,7 +752,8 @@ class StarPromptTests(unittest.TestCase):
             with self.subTest(argv=argv):
                 text, *_, run = self.cli(argv=argv)
                 self.assertEqual('NETWORK-QC' in text, not offline)
-                self.assertEqual(run.call_args.kwargs, dict(profile=profile, offline=offline, claude_dir=None))
+                self.assertEqual(run.call_args.kwargs, dict(profile=profile, offline=offline, claude_dir=None,
+                                                            token_bill=False, plan_usd=None))
 
     def test_star_confirm_enter_exact_gh_command_and_no_browser(self):
         text, read, which, run, browser, _ = self.cli()

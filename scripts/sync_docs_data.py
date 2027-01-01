@@ -160,6 +160,47 @@ def _validate_probes(probes):
 
 NETWORK_DIAGNOSTIC = 'NETWORK-QC-DEGRADED'
 SEMANTIC_DIAGNOSTIC = 'SEMANTIC-AUDIT-DEGRADED'
+TOKEN_BILL_DIAGNOSTIC = 'TOKEN-BILL-DEGRADED'
+MODEL_FAMILIES = ('opus', 'sonnet', 'haiku', 'fable', 'mythos', 'other')
+
+
+def _nonnegative(value):
+    return type(value) in (int, float) and 0 <= value <= sys.float_info.max
+
+
+def project_token_bill(raw, spec):
+    """Only fixed counters, family subtotals and derived figures cross the report boundary."""
+    if not isinstance(raw, dict) or raw.get('checked') is not True:
+        return None
+    number = lambda key: raw[key] if _nonnegative(raw.get(key)) else 0
+    plan = number('plan_usd') or spec['default_plan_usd']
+    cost = number('estimated_api_usd')
+    ratio = cost / plan
+    band = ('no_usage' if not number('total_tokens_m') else 'under_plan' if ratio < 1 else
+            'break_even' if ratio < 2 else 'feast' if ratio < 5 else 'bankrupt_dario')
+    family = raw.get('by_family')
+    family = family if isinstance(family, dict) else {}
+    return dict(checked=True, window_days=spec['window_days'], plan_usd=plan, estimated_api_usd=cost,
+                roi_multiple=ratio if math.isfinite(ratio) else None, roi_band=band,
+                total_tokens_m=number('total_tokens_m'),
+                by_family={key: family[key] if _nonnegative(family.get(key)) else 0 for key in MODEL_FAMILIES},
+                **{key: _count(raw.get(key)) for key in ('deduped_responses', 'unpriced_responses', 'read_errors')})
+
+
+def _validate_pricing(spec):
+    where = 'model_pricing'
+    _closed(spec, where, pricing_as_of=str, evidence_level=str, source_note=str, window_days=int,
+            default_plan_usd=int, plans=dict, rate_order=list, models=dict)
+    _require(re.fullmatch(r'\d{4}-\d{2}-\d{2}', spec['pricing_as_of']) and spec['evidence_level'] == 'C', where)
+    _require(spec['window_days'] == 30 and spec['plans'].keys() == {'Pro', 'Max', 'Ultra'} and
+             all(type(plan) is int and plan > 0 for plan in spec['plans'].values()) and
+             spec['default_plan_usd'] == spec['plans']['Ultra'], where + '.plans')
+    _require(spec['rate_order'] == ['input', 'output', 'cache_read', 'cache_write_5m', 'cache_write_1h'] and
+             bool(spec['models']), where + '.rate_order')
+    for model, rates in spec['models'].items():
+        _require(re.fullmatch(r'claude-(' + '|'.join(MODEL_FAMILIES[:-1]) + r')-[45](?:-\d)?', model)
+                 and isinstance(rates, list) and len(rates) == 5 and
+                 all(_nonnegative(rate) and 0 < rate <= 1000 for rate in rates), where + '.models')
 
 
 def _count(value):
@@ -305,6 +346,8 @@ def _validate_profiles(vendor):
 
 
 def _validate_anthropic(vendor):
+    _validate_pricing(vendor.get('model_pricing'))
+    _closed(vendor.get('buffet_quadrants'), 'buffet_quadrants', check_under=str, check_over=str, steady_under=str, steady_over=str)
     _shape(vendor, 'anthropic', probes=dict, rules=list, anchors=list, out_of_band_blindspots=list, simulator=dict,
            timeline=list, surfaces=list, signal_framework=list, network_qc=dict, profiles=dict, behavior_rhythm=dict,
            semantic_audit=dict)
@@ -406,8 +449,11 @@ def _validate_examples(examples, manifest, vendor):
                 **dict.fromkeys(times, str),
                 **({'profile': str, 'behavior_rhythm': dict} if kind == 'scan' else {}),
                 **({'network_quality': (dict, type(None))} if kind == 'scan' and 'network_quality' in report else {}),
-                **({'semantic_exposure': dict} if kind == 'scan' and 'semantic_exposure' in report else {}))
+                **({'semantic_exposure': dict} if kind == 'scan' and 'semantic_exposure' in report else {}),
+                **({'token_bill': dict} if kind == 'scan' and 'token_bill' in report else {}))
         if kind == 'scan':
+            if 'token_bill' in report:
+                _require(project_token_bill(report['token_bill'], vendor['model_pricing']) == report['token_bill'], 'scan.token_bill')
             _member(report['profile'], PROFILES, 'scan.profile')
             _validate_rhythm_example(report['behavior_rhythm'], vendor['behavior_rhythm'])
             exposure = report.get('semantic_exposure')
@@ -435,7 +481,8 @@ def _validate_examples(examples, manifest, vendor):
             _closed(diag, 'collector_diagnostics', collector_id=str, state=str, error_class=(str, type(None)))
             _member(diag['collector_id'], anchors.keys() | {'process_patterns'} |
                     ({NETWORK_DIAGNOSTIC} if kind == 'scan' else set()) |
-                    ({SEMANTIC_DIAGNOSTIC} if report.get('profile') == 'shameless' else set()), 'collector_id')
+                    ({SEMANTIC_DIAGNOSTIC} if report.get('profile') == 'shameless' else set()) |
+                    ({TOKEN_BILL_DIAGNOSTIC} if 'token_bill' in report else set()), 'collector_id')
             _member(diag['state'], {'ok', 'read_error', 'unsupported'}, 'collector_diagnostics.state')
             if diag['state'] == 'read_error':
                 _member(diag['error_class'], {'permission_denied', 'command_missing', 'timeout', 'io_error', 'parse_error'}, 'error_class')
@@ -587,8 +634,15 @@ def main():
     args = parser.parse_args()
     root = args.repo_root
     data = load_rules(args.rules_dir if args.rules_dir is not None else root / 'rules')
-    # This deployed asset also ships inline in offline reports. Keep the payload compact and script-safe.
-    payload = json.dumps(data, ensure_ascii=False, separators=(',', ':'), allow_nan=False).translate(INLINE_ESCAPES)
+    # Source URLs belong to the Markdown evidence, not the shared offline browser asset.
+    browser = json.loads(json.dumps(data))
+    anthro = browser['vendors']['anthropic']
+    del anthro['network_qc']['region_policy']['source']
+    del anthro['probes']['sample_source'], anthro['probes']['telemetry_flags_source']
+    for policy in browser['vendors']['openai']['policies']:
+        del policy['sources']
+    payload = json.dumps(browser, ensure_ascii=False, separators=(',', ':'), allow_nan=False).translate(INLINE_ESCAPES)
+    _require(not re.search(r'https?://', payload, re.IGNORECASE), 'offline browser bundle: external URL')
     script = ('// Generated by scripts/sync_docs_data.py. Do not edit.\n'
               '(function () {\n'
               f'  const data = {payload};\n'

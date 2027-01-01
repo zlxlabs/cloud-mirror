@@ -989,6 +989,44 @@
       "scope_note": "**【A】** Anthropic 已公开披露反蒸馏双阶段分类器与多账号协同行为识别，隐私政策亦说明可能用自动系统/AI 模型审查跨对话活动以识别潜在危害；**【D】** 个人账号具体权重、阈值与跨号图谱属黑盒，本地不可证实"
     }
   ],
+  "buffet_quadrants": {
+    "check_under": "Dario 天使投资人",
+    "check_over": "剑下干饭人",
+    "steady_under": "Dario 最爱 VIP",
+    "steady_over": "把 Dario 吃破产宗师"
+  },
+  "model_pricing": {
+    "pricing_as_of": "2027-01-01",
+    "evidence_level": "C",
+    "source_note": "Anthropic 基础 API 参考价（USD / 100 万 token），按 yetone/magpie 口径整理，不含长上下文分档；未单列的 1h 缓存按输入价 ×2。不是订阅实扣。",
+    "window_days": 30,
+    "default_plan_usd": 200,
+    "plans": {"Pro": 20, "Max": 100, "Ultra": 200},
+    "rate_order": ["input", "output", "cache_read", "cache_write_5m", "cache_write_1h"],
+    "models": {
+      "claude-opus-5-6": [4, 20, 0.20, 5, 8],
+      "claude-opus-5-5": [4, 20, 0.20, 5, 8],
+      "claude-opus-5": [5, 25, 0.50, 6.25, 10],
+      "claude-opus-4-8": [5, 25, 0.50, 6.25, 10],
+      "claude-opus-4-7": [5, 25, 0.50, 6.25, 10],
+      "claude-opus-4-6": [5, 25, 0.50, 6.25, 10],
+      "claude-opus-4-5": [5, 25, 0.50, 6.25, 10],
+      "claude-opus-4-1": [15, 75, 1.50, 18.75, 30],
+      "claude-opus-4": [15, 75, 1.50, 18.75, 30],
+      "claude-sonnet-5-6": [2, 10, 0.10, 2.50, 4],
+      "claude-sonnet-5-5": [2, 10, 0.10, 2.50, 4],
+      "claude-sonnet-5": [2, 10, 0.20, 2.50, 4],
+      "claude-sonnet-4-6": [3, 15, 0.30, 3.75, 6],
+      "claude-sonnet-4-5": [3, 15, 0.30, 3.75, 6],
+      "claude-sonnet-4": [3, 15, 0.30, 3.75, 6],
+      "claude-haiku-5-5": [0.10, 0.50, 0.01, 0.125, 0.20],
+      "claude-haiku-4-5": [1, 5, 0.10, 1.25, 2],
+      "claude-fable-5-2": [8, 40, 0.20, 10, 16],
+      "claude-fable-5-1": [10, 50, 0.25, 12.50, 20],
+      "claude-fable-5": [10, 50, 0.25, 12.50, 20],
+      "claude-mythos-5-1": [10, 50, 0.25, 12.50, 20]
+    }
+  },
   "profiles": {
     "friendly": {
       "label": "隐私友好型",

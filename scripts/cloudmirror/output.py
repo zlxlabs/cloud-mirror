@@ -9,13 +9,14 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from sync_docs_data import (NETWORK_DIAGNOSTIC, PROFILES, SEMANTIC_DIAGNOSTIC, project_behavior_rhythm,
-                            project_network_quality, project_semantic_exposure)
+from sync_docs_data import (NETWORK_DIAGNOSTIC, PROFILES, SEMANTIC_DIAGNOSTIC, TOKEN_BILL_DIAGNOSTIC,
+                            project_behavior_rhythm, project_network_quality, project_semantic_exposure, project_token_bill)
 
 from .engine import ARP, ERRORS, STATES, TIERS, InputError, capture_time
 
 STATUSES = ('UNCHANGED', 'CHANGED', 'CONFIRMED_REMOVED', 'ADDED', 'INCOMPARABLE')
-CSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data: blob:;"
+CSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data: blob:; base-uri 'none'; form-action 'none'"
+_TEMPLATE_CSP = "default-src 'none'; style-src 'self' file:; script-src 'self' file:; img-src data: blob:; base-uri 'none'; form-action 'none'"
 _INLINE_ESCAPES = str.maketrans({c: f'\\u{ord(c):04x}' for c in '<>&\u2028\u2029'})
 
 
@@ -28,6 +29,8 @@ def _report(raw, rules, kind, include_digests):
         allowed |= {NETWORK_DIAGNOSTIC}
     if kind == 'scan' and raw.get('profile') == 'shameless':
         allowed |= {SEMANTIC_DIAGNOSTIC}
+    if kind == 'scan' and isinstance(raw.get('token_bill'), dict) and raw['token_bill'].get('checked') is True:
+        allowed |= {TOKEN_BILL_DIAGNOSTIC}
     diagnostics = []
     for item in raw.get('collector_diagnostics', []):
         id_, state, error = (item.get(key) for key in ('collector_id', 'state', 'error_class'))
@@ -83,6 +86,8 @@ def redact_scan(scan, rules, *, include_digests=False):
         report['semantic_exposure'] = project_semantic_exposure(scan.get('semantic_exposure'), vendor['semantic_audit'])
     if quality := project_network_quality(scan.get('network_quality'), vendor['network_qc']):
         report['network_quality'] = quality
+    if bill := project_token_bill(scan.get('token_bill'), vendor['model_pricing']):
+        report['token_bill'] = bill
     evidence = next(rule['evidence_level'] for rule in vendor['rules'] if rule['id'] == 'R1')
     categories = vendor['probes']['process_patterns']['reversed_sample']
     processes = scan.get('probes', {}).get('process_patterns', {}).get('value') or {}
@@ -133,6 +138,9 @@ def render_redacted_card(report, rules):
                       f"Dual stack: {network['dual_stack_consistency']}",
                       f"Proxy route: {network['proxy_route_consistency']}",
                       f"Network type (public hint): {network['network_type_hint']}"))
+    if bill := report.get('token_bill'):
+        lines.append(f"{bill['window_days']}-day estimated API cost: ${bill['estimated_api_usd']:.2f} / ${bill['plan_usd']:g} plan")
+        lines.append(f"Unpriced responses: {bill['unpriced_responses']} | incomplete files: {bill['read_errors']}")
     if report['redaction_mode'] == 'local_digests':
         lines.append('LOCAL DIGESTS REQUESTED - DO NOT SHARE THIS REPORT')
     return '\n'.join([border, *(f'| {line:<68} |' for line in lines), border])
@@ -150,21 +158,22 @@ def _asset(directory, name, tag=None):
 
 def render_offline_html(report, assets_dir):
     """Inline the trusted site template and a script-safe redacted report."""
-    template = _asset(assets_dir, 'index.html')
+    template = _asset(assets_dir, 'report.html')
     style = _asset(assets_dir, 'styles.css', 'style')
     data = _asset(assets_dir, 'data.js', 'script')
     app = _asset(assets_dir, 'app.js', 'script')
     payload = json.dumps(report, ensure_ascii=False, allow_nan=False).translate(_INLINE_ESCAPES)
     mount = '<script id="cloudmirror-report-data" type="application/json">'
     slots = {
-        '<meta charset="UTF-8">': f'<meta charset="UTF-8">\n<meta http-equiv="Content-Security-Policy" content="{CSP}">',
+        f'<meta http-equiv="Content-Security-Policy" content="{_TEMPLATE_CSP}">':
+            f'<meta http-equiv="Content-Security-Policy" content="{CSP}">',
         '<link rel="stylesheet" href="styles.css">': f'<style>\n{style}\n</style>',
         mount + '</script>': mount + payload + '</script>',
         '<script src="data.js"></script>': f'<script>\n{data}\n</script>',
         '<script src="app.js"></script>': f'<script>\n{app}\n</script>',
     }
     if any(template.count(slot) != 1 for slot in slots):
-        raise InputError('HTML-ASSET-TEMPLATE: index.html')
+        raise InputError('HTML-ASSET-TEMPLATE: report.html')
     return re.sub('|'.join(map(re.escape, slots)), lambda match: slots[match[0]], template)
 
 

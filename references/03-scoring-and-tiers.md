@@ -38,6 +38,10 @@
 
 本地观察不换算成「IP 纯净度」总分。可按需到 `ipqc.cc/claude` 交叉核验；在线测站同样会看到访问出口。
 
+### Token 账单与象限的口径
+
+价目与核查日期见 [`rules/anthropic.json` 的 `model_pricing`](../rules/anthropic.json)；核对材料为 [magpie 固定版本的 Anthropic 价目](https://github.com/yetone/magpie/blob/f5dfa328149cbfc07d173f0c6c3bb035c1f30c1b/internal/catalog/bundled/maker_prices.json)。云镜按本期选定口径保留 Fable 5 缓存读取 `$0.25 / 100 万 token`，上游快照此项列 `$1`，不要把云镜估算当官方结算。报告的环境轴只描述可观察的本机进程样本与出口一致性；少了必要观测就留空，不是服务端风险评价。
+
 ## 一、概念划界：两处执行、三类信号（不把不同维度混为一谈）
 
 按「**数据从哪里来、代码在哪运行**」拆分，同时把「**平台可能采取的处置**」和「**隐私影响**」单列：

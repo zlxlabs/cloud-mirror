@@ -18,6 +18,12 @@
       "category_hits": {"cn_region_city_refs": 38, "cn_currency_payment_refs": 9, "cn_dev_cloud_ecosystem": 51, "cn_remote_proxy_terms": 17, "cn_work_culture_refs": 22, "cjk_code_comments": 64},
       "exposure_level_hint": "moderate"
     },
+    "token_bill": {
+      "checked": true, "window_days": 30, "plan_usd": 200, "estimated_api_usd": 180,
+      "roi_multiple": 0.9, "roi_band": "under_plan", "deduped_responses": 240,
+      "total_tokens_m": 78, "unpriced_responses": 0, "read_errors": 0,
+      "by_family": {"opus": 130, "sonnet": 50, "haiku": 0, "fable": 0, "mythos": 0, "other": 0}
+    },
     "network_quality": {
       "checked": true,
       "domains": {
