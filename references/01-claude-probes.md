@@ -4,6 +4,14 @@
 > 规则版本：`2027.01.1` · 核查基准：`2027-01-01`
 <!-- cloudmirror:sync:version:end -->
 
+## 显式联网体检的 Claude 端点与地区依据
+
+<!-- cloudmirror:sync:network:start -->
+端点：`claude.ai`、`api.anthropic.com`、`platform.claude.com`、`console.anthropic.com`
+
+**【A】** [官方地区清单](https://www.anthropic.com/supported-countries)（核查 `2027-01-01`）。未列入的参考码：AF、BY、CN、CU、HK、IR、KP、MM、MO、RU、SY、VE、YE；有次国家级例外：UA。仅按出口国家码核对官方清单快照；乌克兰有次国家级例外，单凭国家码不下结论。未收录地区标未知；出口地不证明人或实体所在地，也不保证可用。
+<!-- cloudmirror:sync:network:end -->
+
 > **四档证据标签（全库统一）**：
 > - **【A｜官方披露】**：厂商公告、帮助中心、隐私政策、使用政策原文；
 > - **【B｜样本能力逆向】**：研究人员从特定版本安装包逆向出的静态代码/结构能力（**不等于每台设备都已上报或用于封号**）；

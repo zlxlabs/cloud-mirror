@@ -1,8 +1,10 @@
 """Validate rules, collect local evidence, and compare identifier snapshots."""
 
+import base64
 import csv
 import datetime as dt
 import hashlib
+import http.client
 import ipaddress
 import json
 import locale
@@ -11,12 +13,19 @@ import platform
 import plistlib
 import re
 import socket
+import ssl
 import subprocess
+import threading
+import time
+import urllib.parse
 import urllib.request
+from concurrent.futures import Future
+from contextlib import closing
 from pathlib import Path
 from xml.parsers.expat import ExpatError
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from sync_docs_data import load_rules as load_bundle
+from sync_docs_data import NETWORK_DIAGNOSTIC, load_rules as load_bundle
 
 SNAPSHOT_V2 = 'cloud-mirror.snapshot.v2'
 SNAPSHOT_V3 = 'cloud-mirror.snapshot.v3'
@@ -412,16 +421,18 @@ def _desktop_state(system, home):
     return ','.join(sorted(found)) or None
 
 
-def _timezone_locale(system):
-    now = dt.datetime.now().astimezone()
+def _local_timezone(system):
     timezone = os.environ.get('TZ')
-    # Match the original timezone selection before extending the locale data.
     if not timezone and system != 'windows':
         link = _optional(os.readlink, '/etc/localtime') if Path('/etc/localtime').is_symlink() else None
         if link and 'zoneinfo/' in link:
             timezone = link.split('zoneinfo/', 1)[1]
-    if not timezone:
-        timezone = _optional(_text, '/etc/timezone') if system == 'linux' else None
+    return timezone or (_optional(_text, '/etc/timezone') if system == 'linux' else None)
+
+
+def _timezone_locale(system):
+    now = dt.datetime.now().astimezone()
+    timezone = _local_timezone(system)
     install_lang = 'unavailable'
     if system == 'linux':
         install_lang = (os.environ.get('LC_ALL') or os.environ.get('LC_MESSAGES') or os.environ.get('LANG')
@@ -765,15 +776,169 @@ def _ignore_missing_dir(error):
         raise error
 
 
-def _network():
-    # Exactly one opt-in lookup. No egress identifier is passed to the sharing layer.
-    request = urllib.request.Request('https://ipinfo.io/json', headers={'User-Agent': 'CloudMirror'})
-    with urllib.request.urlopen(request, timeout=3.0) as reply:
-        data = json.loads(reply.read(65_536))
-    if not isinstance(data, dict) or not isinstance(data.get('ip'), str):
-        raise ValueError('invalid egress response')
-    ipaddress.ip_address(data['ip'])
-    return {'checked': True}
+def _network_request(host, path, proxy=None, family=socket.AF_UNSPEC, *, body=True):
+    """One HTTPS request, no redirects; only explicit HTTP CONNECT proxies are supported."""
+    try:
+        if proxy:
+            address = urllib.parse.urlsplit(proxy if '://' in proxy else 'http://' + proxy)
+            if address.scheme != 'http' or not address.hostname or address.path not in ('', '/') or address.query or address.fragment:
+                return 'network_error', b''
+            conn = http.client.HTTPSConnection(address.hostname, address.port or 80, timeout=4)
+            headers = {}
+            if address.username is not None:
+                creds = ':'.join(map(urllib.parse.unquote, (address.username, address.password or '')))
+                headers['Proxy-Authorization'] = 'Basic ' + base64.b64encode(creds.encode()).decode('ascii')
+            conn.set_tunnel(host, 443, headers)
+        else:
+            conn = http.client.HTTPSConnection(host, timeout=4)
+        with closing(conn):
+            if family != socket.AF_UNSPEC:
+                _, kind, proto, _, dest = socket.getaddrinfo(host, 443, family, socket.SOCK_STREAM)[0]
+                conn.sock = socket.socket(family, kind, proto)
+                conn.sock.settimeout(4)
+                conn.sock.connect(dest)
+                conn.sock = ssl.create_default_context().wrap_socket(conn.sock, server_hostname=host)
+            conn.request('GET', path, headers={'User-Agent': 'CloudMirror', 'Accept-Encoding': 'identity'})
+            with conn.getresponse() as response:
+                return response.status, response.read(16_384) if body and response.status == 200 else b''
+    except TimeoutError:
+        return 'timeout', b''
+    except (OSError, ValueError, http.client.HTTPException):
+        return 'network_error', b''
+
+
+def _edge_trace(host, proxy=None, family=socket.AF_UNSPEC):
+    status, body = _network_request(host, '/cdn-cgi/trace', proxy, family)
+    country = re.findall(rb'^loc=([A-Z]{2})\r?$', body, re.M)
+    colos = re.findall(rb'^colo=([A-Z]{3})\r?$', body, re.M)
+    country = country[0].decode() if len(country) == 1 and country[0] != b'XX' else None
+    return (status if isinstance(status, str) else 'observed' if country else 'no_country',
+            country, colos[0].decode() if len(colos) == 1 else None)
+
+
+def _http_state(status):
+    if not isinstance(status, int):
+        return status
+    if 200 <= status < 400:
+        return 'ok_2xx_3xx'
+    if 500 <= status < 600:
+        return 'server_5xx'
+    return {401: 'auth_401', 403: 'blocked_403', 429: 'rate_limited_429'}.get(status, 'other_http')
+
+
+def _metadata_reply(host, path, proxy):
+    # A socket timeout alone does not bound DNS resolution or a slow trickle of bytes.
+    reply = Future()
+
+    def request():
+        try:
+            reply.set_result(_network_request(host, path, proxy))
+        except Exception as exc:
+            reply.set_exception(exc)
+
+    threading.Thread(target=request, daemon=True).start()
+    try:
+        return reply.result(timeout=4)
+    except TimeoutError:
+        return 'timeout', b''
+
+
+def _network_metadata(proxy_for, country, spec):
+    for host, path in (('ipinfo.io', '/json'), ('ipwho.is', '/')):
+        status, body = _metadata_reply(host, path, proxy_for(host))
+        if status != 200:
+            continue
+        try:
+            data = json.loads(body)
+        except (ValueError, RecursionError):
+            continue
+        if not isinstance(data, dict) or data.get('success') is False:
+            continue
+        code = data.get('country_code' if host == 'ipwho.is' else 'country')
+        if not isinstance(code, str) or not re.fullmatch(r'[A-Z]{2}', code) or code == 'XX' or (country and code != country):
+            continue
+        connection = data.get('connection')
+        connection = connection if isinstance(connection, dict) else {}
+        org = ' '.join(value for value in (data.get('org'), connection.get('org'), connection.get('isp')) if isinstance(value, str))
+        asn = f"AS{connection['asn']}" if type(connection.get('asn')) is int else org.split(' ', 1)[0]
+        if not org and not asn:
+            continue
+        timezone = data.get('timezone')
+        timezone = timezone.get('id') if isinstance(timezone, dict) else timezone
+        for kind in ('cdn_or_tunnel', 'hosting_datacenter'):
+            if asn in spec['asn'][kind] or any(re.search(r'(?<!\w)' + re.escape(word) + r'(?!\w)', org.casefold())
+                                               for word in spec['keywords'][kind]):
+                return code, timezone, kind, host != 'ipinfo.io'
+        return code, timezone, 'isp_or_residential_unverified', host != 'ipinfo.io'
+    return None, None, 'unknown', True
+
+
+def _timezone_alignment(system, timezone):
+    if not isinstance(timezone, str) or not re.fullmatch(r'[A-Za-z0-9_+-]+(?:/[A-Za-z0-9_+-]+)*', timezone):
+        return 'unknown'
+    try:
+        now = dt.datetime.now(dt.timezone.utc)
+        offset = now.astimezone(ZoneInfo(timezone)).utcoffset()
+        local = _local_timezone(system)
+    except (OSError, UnicodeError, ZoneInfoNotFoundError, ValueError):
+        return 'unknown'
+    if local and '/' in local and '/' in timezone:
+        local_region, remote_region = local.split('/')[0], timezone.split('/')[0]
+        if local_region != remote_region and 'Etc' not in (local_region, remote_region):
+            return 'cross_region_diff'
+    return 'aligned' if now.astimezone().utcoffset() == offset else 'offset_diff'
+
+
+def _network(spec, system, diagnostics):
+    proxies = urllib.request.getproxies_environment()
+    proxy = proxies.get('https') or proxies.get('all')
+    proxy_env_set = any(name.lower() in ('https_proxy', 'http_proxy', 'all_proxy', 'no_proxy') for name in os.environ)
+
+    def proxy_for(host):
+        return None if urllib.request.proxy_bypass_environment(host, proxies) else proxy
+
+    domains, degraded = {}, []
+    for host in spec['domains']:
+        start = time.monotonic()
+        status, _ = _network_request(host, '/', proxy_for(host), body=False)
+        elapsed = time.monotonic() - start
+        trace, country, colo = _edge_trace(host, proxy_for(host))
+        domains[host] = dict(http_state=_http_state(status), country=country, colo=colo,
+                             latency='lt_500ms' if elapsed < .5 else '500ms_to_2s' if elapsed < 2 else 'gte_2s')
+        degraded.extend(state for state in (status, trace) if isinstance(state, str) and state != 'observed')
+    countries = [item['country'] for item in domains.values() if item['country']]
+    mismatch = len(set(countries)) > 1
+    edge_country = countries[0] if countries and not mismatch else None
+    route = ('country_mismatch' if mismatch else 'consistent' if len(countries) == len(domains)
+             else 'partial' if countries else 'unavailable')
+
+    host = spec['domains'][0]
+    v4, c4, _ = _edge_trace(host, family=socket.AF_INET)
+    v6, c6, _ = _edge_trace(host, family=socket.AF_INET6)
+    degraded.extend(state for state in (v4, v6) if state != 'observed')
+    proxied_country = domains[host]['country'] if proxy_for(host) else None
+    dual = ('country_mismatch' if c6 and (c4 not in (None, c6) or proxied_country not in (None, c6))
+            else 'consistent' if c4 and c6 else 'ipv4_only' if c4 else 'ipv6_only' if c6 else 'unknown')
+    split, direct = 'direct_only', None
+    if proxy_for(host):
+        state, direct, _ = _edge_trace(host)
+        if state != 'observed':
+            degraded.append(state)
+        split = ('direct_unreachable' if state in ('timeout', 'network_error') else 'unknown' if not direct or not proxied_country
+                 else 'proxied_same_country' if direct == proxied_country else 'proxied_split_country')
+    elif any(proxy_for(name) for name in domains):
+        split = 'unknown'
+
+    meta_country, timezone, network_type, meta_degraded = _network_metadata(proxy_for, edge_country, spec['network_types'])
+    country = None if mismatch else edge_country or meta_country
+    policy = spec['region_policy']
+    region = ('supported' if country in policy['supported'] else 'unsupported' if country in policy['unsupported'] else 'unknown')
+    if degraded or meta_degraded:
+        diagnostics.append(_diag(NETWORK_DIAGNOSTIC, 'read_error', 'timeout' if 'timeout' in degraded else 'io_error'))
+    return dict(checked=True, domains=domains, domain_route_consistent=route, egress_country=country,
+                region_support=region, timezone_alignment=_timezone_alignment(system, timezone) if country else 'unknown',
+                ipv4_state=v4, ipv6_state=v6, ipv4_country=c4, ipv6_country=c6, dual_stack_consistency=dual,
+                proxy_env_set=proxy_env_set, direct_country=direct, proxy_route_consistency=split, network_type_hint=network_type)
 
 
 def run_scan(rules, *, include_network=False):
@@ -798,9 +963,10 @@ def run_scan(rules, *, include_network=False):
         probes[id_] = _observe(diagnostics, id_, fn, *args) if supported else _unsupported(diagnostics, id_)
     battery = {'linux': _battery_linux, 'darwin': _battery_darwin, 'windows': _battery_windows}.get(system)
     probes['battery'] = _observe(diagnostics, 'battery', battery) if battery else _unsupported(diagnostics, 'battery')
+    result = dict(snapshot, probes=probes)
     if include_network:
-        probes['network'] = _observe(diagnostics, 'network', _network)
-    return dict(snapshot, probes=probes)
+        result['network_quality'] = _network(rules['vendors']['anthropic']['network_qc'], system, diagnostics)
+    return result
 
 
 _LEGACY_SOURCES = {

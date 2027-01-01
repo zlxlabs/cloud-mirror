@@ -1,4 +1,5 @@
 import copy
+import datetime as dt
 import errno
 import hashlib
 import json
@@ -10,7 +11,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, call, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.dont_write_bytecode = True
@@ -188,6 +189,18 @@ class SyncProcessTests(unittest.TestCase):
         self.change_json(name, lambda d: d['scan']['collector_diagnostics'][0].update(error_class='private-host-canary.example'))
         self.run_red(message='error_class')
 
+    def test_network_example_rejects_unknown_state_and_sensitive_values(self):
+        name = 'report-schema.example.json'
+        originals = read_json(self.root / 'rules' / name)
+        for field, value in (('egress_country', '198.51.100.42'), ('ipv6_country', '2001:db8::42'),
+                             ('network_type_hint', 'RAW_CANARY_ORG</script>'), ('proxy_env_set', 1)):
+            with self.subTest(field=field):
+                self.change_json(name, lambda d: d['scan']['network_quality'].update({field: value}))
+                self.run_red(message='scan.network_quality')
+                self.change_json(name, lambda d: d.update(originals))
+        self.change_json(name, lambda d: d['diff'].update(network_quality=originals['scan']['network_quality']))
+        self.run_red(message='diff: unknown field')
+
     def test_crlf_checked_out_mirrors_pass_check(self):
         # Windows git checkouts with core.autocrlf=true produce CRLF mirror files.
         for name in MIRRORS:
@@ -197,6 +210,159 @@ class SyncProcessTests(unittest.TestCase):
         target = self.root / MIRRORS[0]
         target.write_bytes(target.read_bytes() + b'X')
         self.run_red(message='RULES-STALE-OUTPUT')
+
+
+class NetworkTests(unittest.TestCase):
+    spec = read_json(ROOT / 'rules/anthropic.json')['network_qc']
+    hosts = spec['domains']
+    socket = engine.socket
+
+    def scan(self, reply, env=None, ticks=None):
+        diagnostics = []
+        with (patch.dict(os.environ, env or {}, clear=True),
+              patch.object(engine, '_network_request', side_effect=reply) as request,
+              patch.object(engine, '_local_timezone', return_value='Europe/Paris'),
+              patch.object(engine.time, 'monotonic', side_effect=ticks or [0, .2] * 4),
+              patch.object(engine, 'ZoneInfo', return_value=dt.timezone.utc)):
+            quality = engine._network(self.spec, 'linux', diagnostics)
+        return quality, diagnostics, request.call_args_list
+
+    def test_domain_matrix_country_mismatch_and_latency(self):
+        statuses = [200, 401, 403, 429]
+        countries = ['US', 'US', 'JP', 'US']
+
+        def reply(host, path, proxy=None, family=self.socket.AF_UNSPEC, **_):
+            if host == 'ipinfo.io':
+                return 200, b'{"country":"US","org":"AS16509 Example Org","timezone":"America/New_York"}'
+            index = self.hosts.index(host)
+            if path == '/':
+                return statuses[index], b''
+            return 200, f'loc={countries[index]}\r\ncolo=SJC\r\nip=198.51.100.42\n'.encode()
+
+        quality, diagnostics, requests = self.scan(reply, ticks=[0, .499, 0, .5, 0, 1.99, 0, 2])
+        self.assertEqual(quality['domain_route_consistent'], 'country_mismatch')
+        self.assertEqual(quality['region_support'], 'unknown')
+        self.assertIsNone(quality['egress_country'])
+        self.assertEqual(quality['network_type_hint'], 'hosting_datacenter')
+        self.assertEqual([row['http_state'] for row in quality['domains'].values()],
+                         ['ok_2xx_3xx', 'auth_401', 'blocked_403', 'rate_limited_429'])
+        self.assertEqual([row['latency'] for row in quality['domains'].values()],
+                         ['lt_500ms', '500ms_to_2s', '500ms_to_2s', 'gte_2s'])
+        self.assertEqual([row['country'] for row in quality['domains'].values()], countries)
+        self.assertEqual({row['colo'] for row in quality['domains'].values()}, {'SJC'})
+        self.assertEqual(requests[:8], [item for host in self.hosts for item in (
+            call(host, '/', None, body=False), call(host, '/cdn-cgi/trace', None, self.socket.AF_UNSPEC))])
+        self.assertEqual(requests[8:], [call(self.hosts[0], '/cdn-cgi/trace', None, family)
+                                       for family in (self.socket.AF_INET, self.socket.AF_INET6)] + [call('ipinfo.io', '/json', None)])
+        self.assertEqual(diagnostics, [])
+
+    def test_region_proxy_split_direct_families_and_metadata_backup(self):
+        proxy = 'http://canaryuser:canarypass@proxy.example:8080'
+
+        def reply(host, path, via=None, family=self.socket.AF_UNSPEC, **_):
+            if host == 'ipinfo.io':
+                return 'timeout', b''
+            if host == 'ipwho.is':
+                return 200, b'{"country_code":"CN","connection":{"asn":13335,"org":"Canary Org"},"timezone":{"id":"Asia/Shanghai"}}'
+            if path == '/':
+                return 503, b''
+            # Both forced direct families are JP, but the terminal's proxy is in CN.
+            return 200, b'loc=CN\ncolo=HKG\n' if via else b'loc=JP\ncolo=NRT\nip=2001:db8::42\n'
+
+        quality, diagnostics, requests = self.scan(reply, {'HTTPS_PROXY': proxy})
+        for field, value in dict(domain_route_consistent='consistent', region_support='unsupported',
+                                 timezone_alignment='cross_region_diff', ipv4_state='observed', ipv6_state='observed',
+                                 dual_stack_consistency='country_mismatch', proxy_route_consistency='proxied_split_country',
+                                 proxy_env_set=True, ipv6_country='JP', direct_country='JP', network_type_hint='cdn_or_tunnel').items():
+            self.assertEqual(quality[field], value, field)
+        self.assertEqual({row['http_state'] for row in quality['domains'].values()}, {'server_5xx'})
+        self.assertEqual(requests[-3:], [call(self.hosts[0], '/cdn-cgi/trace', None, self.socket.AF_UNSPEC),
+                                        call('ipinfo.io', '/json', proxy), call('ipwho.is', '/', proxy)])
+        self.assertEqual(diagnostics, [engine._diag('NETWORK-QC-DEGRADED', 'read_error', 'io_error')])
+        bypassed, _, requests = self.scan(reply, {'HTTPS_PROXY': proxy, 'NO_PROXY': '*'})
+        self.assertEqual(bypassed['proxy_route_consistency'], 'direct_only')
+        self.assertTrue(bypassed['proxy_env_set'])
+        self.assertTrue(all(request.args[2] is None for request in requests))
+
+    def test_loss_of_country_timeout_partial_and_single_stack(self):
+        def reply(host, path, proxy=None, family=self.socket.AF_UNSPEC, **_):
+            if host == self.hosts[0] and family == self.socket.AF_INET:
+                return 200, b'loc=US\n'
+            if host == self.hosts[0] and path == '/cdn-cgi/trace' and proxy:
+                return 200, b'loc=US\n'
+            if host == self.hosts[1] and path == '/cdn-cgi/trace':
+                return 200, b'loc=JP\nloc=US\ncolo=CANARY\n'
+            return ('timeout' if host in self.hosts[:2] else 'network_error'), b''
+
+        quality, diagnostics, _ = self.scan(reply, {'all_proxy': 'http://proxy.example:8080'})
+        self.assertEqual(quality['domain_route_consistent'], 'partial')
+        self.assertEqual(quality['region_support'], 'supported')
+        self.assertEqual(quality['proxy_route_consistency'], 'direct_unreachable')
+        self.assertEqual(quality['dual_stack_consistency'], 'ipv4_only')
+        self.assertEqual(quality['ipv6_state'], 'timeout')
+        self.assertEqual(quality['network_type_hint'], 'unknown')
+        self.assertEqual(quality['timezone_alignment'], 'unknown')
+        self.assertEqual(quality['domains'][self.hosts[1]], dict(http_state='timeout', latency='lt_500ms', country=None, colo=None))
+        self.assertEqual(quality['domains'][self.hosts[2]]['http_state'], 'network_error')
+        self.assertEqual(diagnostics, [engine._diag('NETWORK-QC-DEGRADED', 'read_error', 'timeout')])
+        offline, diagnostics, _ = self.scan(lambda *_args, **_kwargs: ('network_error', b''))
+        self.assertEqual(offline['domain_route_consistent'], 'unavailable')
+        self.assertEqual(offline['dual_stack_consistency'], 'unknown')
+        self.assertEqual(offline['region_support'], 'unknown')
+        self.assertEqual(diagnostics, [engine._diag('NETWORK-QC-DEGRADED', 'read_error', 'io_error')])
+
+    def test_ipv6_only_same_country_proxy_and_restricted_subregions_stay_unknown(self):
+        def reply(host, path, _via=None, family=self.socket.AF_UNSPEC, **_):
+            if host == 'ipinfo.io':
+                return 200, b'{"country":"UA","org":"AS64500 Example Broadband","timezone":"Europe/Kyiv"}'
+            if family == self.socket.AF_INET:
+                return 'network_error', b''
+            if path == '/':
+                return 302 if host == self.hosts[0] else 404, b''
+            return 200, b'loc=UA\ncolo=WAW\n'
+
+        quality, _, _ = self.scan(reply, {'https_proxy': 'http://proxy.example'})
+        self.assertEqual(quality['dual_stack_consistency'], 'ipv6_only')
+        self.assertEqual(quality['proxy_route_consistency'], 'proxied_same_country')
+        self.assertEqual(quality['region_support'], 'unknown')
+        self.assertEqual(quality['network_type_hint'], 'isp_or_residential_unverified')
+        self.assertEqual(quality['domains'][self.hosts[0]]['http_state'], 'ok_2xx_3xx')
+        self.assertEqual(quality['domains'][self.hosts[1]]['http_state'], 'other_http')
+
+    def test_timezone_alignment_uses_offsets_without_claiming_geographic_match(self):
+        offset = dt.datetime.now().astimezone().utcoffset()
+        other = offset + dt.timedelta(hours=1)
+        with (patch.object(engine, '_local_timezone', return_value=None),
+              patch.object(engine, 'ZoneInfo', side_effect=[dt.timezone(offset), dt.timezone(other)])):
+            self.assertEqual(engine._timezone_alignment('linux', 'Europe/Paris'), 'aligned')
+            self.assertEqual(engine._timezone_alignment('linux', 'Europe/Paris'), 'offset_diff')
+        with patch.object(engine, 'ZoneInfo', side_effect=engine.ZoneInfoNotFoundError('missing tzdata')):
+            self.assertEqual(engine._timezone_alignment('windows', 'Europe/Paris'), 'unknown')
+
+    def test_forced_family_socket_and_tls_sni_at_transport_boundary(self):
+        conn, raw, context = MagicMock(), MagicMock(), MagicMock()
+        response = conn.getresponse.return_value.__enter__.return_value
+        response.status, response.read.return_value = 200, b'loc=JP\n'
+        for family, dest in ((self.socket.AF_INET, ('198.51.100.42', 443)),
+                             (self.socket.AF_INET6, ('2001:db8::42', 443, 0, 0))):
+            with (self.subTest(family=family), patch.object(engine.http.client, 'HTTPSConnection', return_value=conn),
+                  patch.object(self.socket, 'getaddrinfo', return_value=[(family, self.socket.SOCK_STREAM, 6, '', dest)]) as dns,
+                  patch.object(self.socket, 'socket', return_value=raw) as sock,
+                  patch.object(engine.ssl, 'create_default_context', return_value=context)):
+                self.assertEqual(engine._edge_trace(self.hosts[0], family=family), ('observed', 'JP', None))
+                dns.assert_called_once_with(self.hosts[0], 443, family, self.socket.SOCK_STREAM)
+                sock.assert_called_once_with(family, self.socket.SOCK_STREAM, 6)
+                raw.connect.assert_called_with(dest)
+                context.wrap_socket.assert_called_with(raw, server_hostname=self.hosts[0])
+                self.assertIs(conn.sock, context.wrap_socket.return_value)
+                conn.request.assert_called_with('GET', '/cdn-cgi/trace', headers={'User-Agent': 'CloudMirror', 'Accept-Encoding': 'identity'})
+        with patch.object(engine.http.client, 'HTTPSConnection', return_value=conn) as constructor:
+            self.assertEqual(engine._network_request(self.hosts[0], '/', 'socks5://proxy.example'), ('network_error', b''))
+            constructor.assert_not_called()
+            self.assertEqual(engine._network_request(self.hosts[0], '/', 'http://user:pass@proxy.example:8080', body=False), (200, b''))
+            constructor.assert_called_once_with('proxy.example', 8080, timeout=4)
+            conn.set_tunnel.assert_called_once_with(self.hosts[0], 443, {'Proxy-Authorization': 'Basic dXNlcjpwYXNz'})
+            self.assertNotIn('Proxy-Authorization', conn.request.call_args.kwargs['headers'])
 
 
 class CollectorTests(unittest.TestCase):

@@ -67,21 +67,26 @@ function chromeSession(bin, profile, signal) {
 test('BROWSER-FILE-SMOKE-FAILED: real CLI reports and docs render and export offline', { timeout: 120_000 }, async (t) => {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'cloudmirror-file-smoke-'));
   const scanPath = path.join(dir, 'scan.html');
+  const networkPath = path.join(dir, 'network.html');
   const diffPath = path.join(dir, 'local-diff.html');
   const snapshotPath = path.join(dir, 'before.json');
   const jsonPath = path.join(dir, 'scan.json');
   const docsUrl = fileUrl(path.join(ROOT, 'docs/index.html'));
   const rawId = 'CANARY-CLOUDMIRROR-BROWSER';
   const digest = createHash('sha256').update(rawId).digest('hex').slice(0, 16);
-  const canaries = [rawId, '/private/canary-browser', 'CANARYHOST', '203.0.113.77', digest, '</script><img onerror=alert(1)>'];
+  const proxyCanary = 'http://canaryuser:canarypass@proxy.example:8080';
+  const canaries = [rawId, '/private/canary-browser', 'CANARYHOST', '203.0.113.77', digest, '</script><img onerror=alert(1)>',
+    '198.51.100.42', '2001:db8::42', proxyCanary, 'canaryuser', 'canarypass', 'RAW_CANARY_ORG'];
   const noCanaries = (text) => {
     for (const value of canaries) assert.ok(!text.includes(value), `browser payload leaks ${value}`);
   };
-  const cli = (...args) => execFileSync('python3', [path.join(ROOT, 'scripts/client_check.py'), ...args], {
+  const cliOptions = {
     encoding: 'utf8', timeout: 20_000,
     env: { ...process.env, HOME: dir, CLAUDE_CONFIG_DIR: path.join(dir, '.claude') },
     stdio: ['ignore', 'pipe', 'pipe'],
-  });
+  };
+  const cliPath = path.join(ROOT, 'scripts/client_check.py');
+  const cli = (...args) => execFileSync('python3', [cliPath, ...args], cliOptions);
 
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   writeFileSync(path.join(dir, '.claude.json'), JSON.stringify({ userID: rawId }));
@@ -89,6 +94,42 @@ test('BROWSER-FILE-SMOKE-FAILED: real CLI reports and docs render and export off
   const scan = JSON.parse(stdout);
   writeFileSync(jsonPath, stdout);
   noCanaries(readFileSync(scanPath, 'utf8'));
+  const networkStdout = execFileSync('python3', ['-c', `
+import os, runpy, socket, sys
+from pathlib import Path
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(sys.argv[1]).parent))
+from cloudmirror import engine
+
+def deny_socket(event, _):
+    if event.startswith('socket.') and event != 'socket.gethostname':
+        raise AssertionError(event)
+
+sys.addaudithook(deny_socket)
+for key in list(os.environ):
+    if key.lower().endswith('_proxy'):
+        del os.environ[key]
+os.environ['HTTPS_PROXY'] = sys.argv.pop(2)
+
+def reply(host, path, proxy=None, family=socket.AF_UNSPEC, **kwargs):
+    if host == 'ipinfo.io':
+        return 200, b'{"ip":"198.51.100.42","country":"CN","org":"AS16509 RAW_CANARY_ORG","timezone":"Asia/Shanghai"}'
+    if path == '/':
+        return (401 if host == 'api.anthropic.com' else 200), b''
+    assert path == '/cdn-cgi/trace'
+    return 200, b'loc=CN\\ncolo=HKG\\nip=198.51.100.42' if proxy else b'loc=JP\\ncolo=NRT\\nip=2001:db8::42'
+
+engine._network_request = reply
+sys.argv = sys.argv[1:]
+runpy.run_path(sys.argv[0], run_name='__main__')
+`, cliPath, proxyCanary, '--scan', '--network', '--report-html', networkPath], cliOptions);
+  const networkReport = JSON.parse(networkStdout);
+  assert.equal(networkReport.network_quality.region_support, 'unsupported');
+  assert.equal(networkReport.network_quality.dual_stack_consistency, 'country_mismatch');
+  assert.equal(networkReport.network_quality.proxy_route_consistency, 'proxied_split_country');
+  assert.equal(networkReport.network_quality.network_type_hint, 'hosting_datacenter');
+  noCanaries(networkStdout);
+  noCanaries(readFileSync(networkPath, 'utf8'));
   cli('--snapshot', snapshotPath);
   const local = JSON.parse(cli('--diff', snapshotPath, '--report-html', diffPath, '--include-digests'));
   assert.equal(local.local_digests.claude_json_user_id.before_digest, digest);
@@ -112,6 +153,10 @@ test('BROWSER-FILE-SMOKE-FAILED: real CLI reports and docs render and export off
       window.cspViolations = [];
       addEventListener('securitypolicyviolation', (event) => window.cspViolations.push(event.violatedDirective));
       window.cardText = [];
+      Object.defineProperty(navigator, 'clipboard', { value: { writeText(text) {
+        window.copiedMarkdown = text;
+        return Promise.resolve();
+      } } });
       const fillText = CanvasRenderingContext2D.prototype.fillText;
       CanvasRenderingContext2D.prototype.fillText = function (text, ...args) {
         window.cardText.push(text);
@@ -151,6 +196,7 @@ test('BROWSER-FILE-SMOKE-FAILED: real CLI reports and docs render and export off
     assert.equal(await activeView(), 'report');
     assert.equal(await js('location.hash'), '#report');
     assert.equal(await reportHeading(), '本机体检单');
+    assert.equal(await js(`document.querySelectorAll('.network-qc').length`), 0);
     assert.match(await js(`document.querySelector('.share-card').innerText`), /CloudMirror/);
     assert.equal(await js(`document.querySelector('#badge-rules').textContent`), `规则库 v${scan.rules_version}`);
     assert.equal(await js(`document.querySelector('#badge-tool').textContent`), `工具 ≥ v${scan.tool_version}`);
@@ -172,6 +218,49 @@ test('BROWSER-FILE-SMOKE-FAILED: real CLI reports and docs render and export off
     assert.ok(preview > 0, 'PNG preview must load under the strict CSP');
     assert.deepEqual(await js('cspViolations'), []);
     noUnexpectedRequests(fileUrl(scanPath));
+
+    await open(fileUrl(networkPath));
+    assert.equal(await activeView(), 'report');
+    assert.equal(await js(`document.querySelectorAll('.net-matrix tbody tr').length`), 4);
+    assert.deepEqual(await js(`Array.from(document.querySelectorAll('.star-link'), a => [a.href, a.target, a.rel, !!a.querySelector('svg')])`),
+      Array.from({ length: 2 }, () => ['https://github.com/zlxlabs/cloud-mirror', '_blank', 'noopener noreferrer', true]));
+    assert.deepEqual(await js(`JSON.parse(document.getElementById('cloudmirror-report-data').textContent).network_quality`), networkReport.network_quality);
+    const networkText = await js(`document.querySelector('.network-qc').innerText`);
+    for (const text of ['claude.ai', '401', 'HKG', '时区', 'IPv4', 'IPv6', '跨国分裂', '机房', '权威 DNS', 'WebRTC', 'ipqc.cc/claude']) {
+      assert.ok(networkText.includes(text), text);
+    }
+    noCanaries(networkText);
+    noUnexpectedRequests(fileUrl(networkPath));
+
+    const taintedNetwork = { ...networkReport, network_quality: {
+      ...networkReport.network_quality, egress_country: canaries[6], ipv6_country: canaries[7], organization: canaries[11],
+      proxy_env_set: proxyCanary, domains: { ...networkReport.network_quality.domains, [canaries[6]]: { raw: canaries[5] } },
+    } };
+    await js(`(async () => {
+      document.querySelector('#report-reset').click();
+      const rendered = ${waitForCard};
+      const transfer = new DataTransfer();
+      transfer.items.add(new File([${JSON.stringify(JSON.stringify(taintedNetwork))}], 'network.json'));
+      document.querySelector('.dropzone').dispatchEvent(new DragEvent('drop', { dataTransfer: transfer, cancelable: true }));
+      await rendered;
+    })()`);
+    const networkShare = await js(`(async () => {
+      document.querySelectorAll('.share-actions button')[2].click();
+      document.querySelectorAll('.share-actions button')[1].click();
+      const image = document.querySelector('#wechat-image');
+      await image.decode();
+      return {png: image.src, markdown: window.copiedMarkdown, drawn: cardText.join(' '), body: document.body.innerText};
+    })()`);
+    assert.match(networkShare.png, /^data:image\/png;base64,iVBORw0KGgo/);
+    for (const text of [networkShare.markdown, networkShare.drawn, networkShare.body]) {
+      assert.match(text, /网络出口体检/);
+      assert.match(text, /api\.anthropic\.com/);
+      assert.match(text, /ipqc\.cc\/claude/);
+      noCanaries(text);
+    }
+    noCanaries(Buffer.from(networkShare.png.split(',')[1], 'base64').toString('utf8'));
+    assert.deepEqual(await js('cspViolations'), []);
+    noUnexpectedRequests(fileUrl(networkPath));
 
     await open(fileUrl(diffPath));
     assert.equal(await activeView(), 'report');

@@ -24,6 +24,10 @@ const CANARIES = [
   'canaryuser',
   'CANARYHOST',
   '203.0.113.77',
+  '198.51.100.42',
+  '2001:db8::42',
+  'canarypass',
+  'RAW_CANARY_ORG',
   'deadbeefcafebabe0123',
   '</script><img onerror=alert(1)>',
 ];
@@ -59,7 +63,10 @@ test('docs/index.html stays a classic, offline page', () => {
   const css = read('docs/styles.css');
   const js = read('docs/app.js');
   assert.equal(html.includes('type="module"'), false);
-  assert.equal(/https?:\/\//.test(html), false, 'index.html must not reference external URLs');
+  const starLinks = [...html.matchAll(/<a class="btn star-link" href="https:\/\/github\.com\/zlxlabs\/cloud-mirror" target="_blank" rel="noopener noreferrer">\s*<svg[^>]*>/g)];
+  assert.equal(starLinks.length, 2, 'only the header and report Star anchors may point offsite');
+  assert.deepEqual([...html.matchAll(/https?:\/\//g)].map((match) => match.index),
+    starLinks.map((match) => match.index + match[0].indexOf('https://')));
   assert.equal(/https?:\/\//.test(css), false, 'styles.css must not reference external URLs');
   assert.equal(/@import|url\(/.test(css), false, 'styles.css must not load remote assets');
   assert.equal(/<link[^>]+rel="stylesheet"[^>]*https?:/.test(html), false);
@@ -74,7 +81,44 @@ test('docs/index.html stays a classic, offline page', () => {
 test('front-end assets stay within the size budget', () => {
   const total = ['docs/index.html', 'docs/styles.css', 'docs/app.js', 'docs/data.js']
     .reduce((sum, rel) => sum + readFileSync(path.join(ROOT, rel)).length, 0);
-  assert.ok(total < 160 * 1024, `assets total ${total} bytes`);
+  assert.ok(total < 130_000, `assets total ${total} bytes`);
+});
+
+test('network share rebuilds the checked scan projection from generated rule data', () => {
+  const valid = examples.scan.network_quality;
+  assert.deepEqual(rules.report_examples.scan.network_quality, valid);
+  const raw = withCanaries(examples.scan);
+  raw.network_quality = {
+    ...valid, raw_body: 'RAW_CANARY_ORG', egress_country: '198.51.100.42', ipv6_country: '2001:db8::42',
+    proxy_env_set: 'http://canaryuser:canarypass@proxy.example:8080', network_type_hint: 'RAW_CANARY_ORG',
+    domains: {
+      ...valid.domains,
+      'cli-canary.invalid': { country: '198.51.100.42' },
+      'api.anthropic.com': { http_state: 'constructor', latency: '2001:db8::42', country: 'U\n', colo: 'AB\n' },
+      'console.anthropic.com': { country: 'US', colo: 'LAX', http_state: 'ok_2xx_3xx', raw: '</script><img onerror=alert(1)>' },
+    },
+  };
+  const parsed = validateReportInput(JSON.stringify(raw));
+  assert.equal(parsed.ok, true);
+  const clean = sanitizeReportForShare(parsed.report, parsed.kind, rules).networkQuality;
+  assert.deepEqual(Object.keys(clean.domains), Object.keys(valid.domains));
+  assert.deepEqual(clean.domains['api.anthropic.com'], { http_state: 'network_error', latency: 'unknown', country: null, colo: null });
+  assert.equal(clean.proxy_env_set, false);
+  assert.equal(clean.egress_country, null);
+  assert.equal(clean.ipv6_country, null);
+  assert.equal(clean.network_type_hint, 'unknown');
+  assertNoCanary(JSON.stringify(clean), 'network projection');
+  const share = buildShareCardModel({ type: 'report', ...parsed }, rules);
+  const markdown = renderShareMarkdown(share);
+  for (const marker of ['网络出口体检', 'claude.ai', 'SJC', '跨国分裂', '时区', 'IPv6', '代理与直连', '网络类型', 'ipqc.cc/claude', 'WebRTC']) {
+    assert.ok(markdown.includes(marker), marker);
+  }
+  assertNoCanary(markdown, 'network Markdown');
+  assertNoCanary(JSON.stringify(share), 'PNG paint model');
+  for (const network_quality of [undefined, null, { checked: false }, { checked: 1 }]) {
+    assert.equal(sanitizeReportForShare({ ...raw, network_quality }, 'scan', rules).networkQuality, null);
+  }
+  assert.equal(sanitizeReportForShare({ ...examples.diff, network_quality: valid }, 'diff', rules).networkQuality, null);
 });
 
 test('simulator: every toggle lights exactly its own rules; presets select only their toggles', () => {
