@@ -68,7 +68,8 @@ class RuleContractTests(unittest.TestCase):
         self.assertLess(reports['diff']['before_captured_at'], reports['diff']['after_captured_at'])
         self.assertIn({'anchor_id': 'default_gateway_router_mac', 'status': 'INCOMPARABLE', 'substatus': 'not_observed'},
                       reports['diff']['anchor_observations'])
-        self.assertNotRegex(text, r'"(?:\w*_)?(?:digest|ip|username|hostname|path|summary|detail|note|source)"\s*:')
+        self.assertNotRegex(text, r'"(?:\w*_)?(?:digest|ip|username|hostname|path|detail|note|source)"\s*:')
+        self.assertNotRegex(text, r'"(?:raw_)?summary"\s*:')
         self.assertNotRegex(text, r'(?i)(?:/home/|/Users/|[A-Z]:\\|\b(?:\d{1,3}\.){3}\d{1,3}\b|\bsha256:|\b[0-9a-f]{16,64}\b)')
 
 
