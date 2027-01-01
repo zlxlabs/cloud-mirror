@@ -19,6 +19,13 @@ ROOT = Path(__file__).resolve().parents[1]
 REPO_URL = 'https://github.com/zlxlabs/cloud-mirror'
 
 
+def _utf8_streams():
+    """Windows consoles default to cp1252/gbk; Chinese output must never crash the CLI."""
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, 'reconfigure'):
+            stream.reconfigure(encoding='utf-8', errors='replace')
+
+
 def _offer_star():
     if any(key in os.environ for key in ('CLOUDMIRROR_NO_STAR_PROMPT', 'CI')) or not all(
         stream.isatty() for stream in (sys.stdin, sys.stdout, sys.stderr)
@@ -50,6 +57,7 @@ def _offer_star():
 
 
 def main():
+    _utf8_streams()
     parser = argparse.ArgumentParser(description='CloudMirror: local observations and snapshot comparisons')
     action = parser.add_mutually_exclusive_group()
     action.add_argument('--scan', action='store_true', help='Observe this machine (network checks run unless --offline)')

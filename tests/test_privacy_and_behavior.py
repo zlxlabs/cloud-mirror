@@ -601,10 +601,32 @@ class ProfileTests(unittest.TestCase):
         # The offline HTML embeds the public keyword list itself, so only transcript-specific canaries apply.
         for value in (SECRET_PROMPT, PROJECT_DIR, TRANSCRIPT, 'broken.jsonl', '</script> 203', '203.0.113.9', '这是中文注释'):
             self.assertNotIn(value, document)
-        self.assertIn('Profile: 臭不要脸型', child.stdout)
+        self.assertIn('Profile: shameless', child.stdout)
+        self.assertTrue(child.stdout.isascii(), 'the shareable ASCII card must stay pure ASCII')
         self.assertIn('Semantic exposure (local counts only): strong', child.stdout)
         self.assertEqual(json.loads(re.search(r'id="cloudmirror-report-data" type="application/json">(.*?)</script>',
                                               report_path.read_text(encoding='utf-8'), re.S)[1])['semantic_exposure']['read_errors'], 2)
+
+
+class ConsoleEncodingTests(unittest.TestCase):
+    def test_card_survives_a_cp1252_console_and_keeps_ascii(self):
+        env = dict(os.environ, PYTHONIOENCODING='cp1252', CLOUDMIRROR_NO_STAR_PROMPT='1', CI='',
+                   CLAUDE_CONFIG_DIR=str(self.tmp / '.claude'))
+        env.pop('PYTHONUTF8', None)
+        for extra in (['--card'], ['--profile', 'shameless', '--card']):
+            with self.subTest(args=extra):
+                child = subprocess.run([sys.executable, str(ROOT / 'scripts/client_check.py'), '--scan', '--offline', '--no-star-prompt', *extra],
+                                       env=env, cwd=self.tmp, capture_output=True, timeout=90)
+                self.assertEqual(child.returncode, 0, child.stderr.decode('utf-8', 'replace'))
+                self.assertNotIn(b'Traceback', child.stderr)
+                self.assertNotIn(b'UnicodeEncodeError', child.stderr)
+                child.stdout.decode('utf-8')
+                self.assertTrue(child.stdout.isascii() if '--card' in extra else True)
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
 
 
 class StarPromptTests(unittest.TestCase):

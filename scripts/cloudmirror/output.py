@@ -112,15 +112,15 @@ def render_redacted_card(report, rules):
              f'Sample process categories: {len(report["observations"])}',
              'Server-side linkage and decisions are not observable.']
     if (profile := report.get('profile')) in PROFILES:
-        lines.append(f"Profile: {rules['vendors']['anthropic']['profiles'][profile]['label']} ({profile})")
+        lines.append(f'Profile: {profile}')
     if rhythm := report.get('behavior_rhythm'):
         lines.extend((f"Session rhythm (mtime only): {rhythm['recent_updated_files']} files / {rhythm['active_days_with_mtime']} days"
                       if rhythm['found'] else 'Session rhythm (mtime only): projects directory not found',
-                      f"Night 01-05 share: {rhythm['night_share']:.0%} · top-3 project share: {rhythm['top3_project_file_share']:.0%}"))
+                      f"Night 01-05 share: {rhythm['night_share']:.0%} | top-3 project share: {rhythm['top3_project_file_share']:.0%}"))
     if exposure := report.get('semantic_exposure'):
-        lines.append(f"Semantic exposure (local counts only): {exposure['exposure_level_hint']} · CJK band {exposure['cjk_ratio_band']}")
+        lines.append(f"Semantic exposure (local counts only): {exposure['exposure_level_hint']} | CJK band {exposure['cjk_ratio_band']}")
         lines.append('Category hits: ' + ', '.join(f'{key} {count}' for key, count in exposure['category_hits'].items()))
-        lines.append(f"Sampled {exposure['sampled_files']} files / {exposure['sampled_user_messages']} messages · read errors {exposure['read_errors']}")
+        lines.append(f"Sampled {exposure['sampled_files']} files / {exposure['sampled_user_messages']} messages | read errors {exposure['read_errors']}")
     if network := report.get('network_quality'):
         lines.append('Network quality (no reputation score)')
         for host, row in network['domains'].items():
