@@ -101,6 +101,8 @@
 .plan-flags { align-items: center; }
 .extra-cost { align-items: center; margin-top: 8px; }
 .extra-cost input, #bill-extra { width: 7em; padding: 6px 8px; font: inherit; border: 1px solid #b5a48b; border-radius: 4px; background: #fffdf7; }
+.ban-count-wrap { margin-top: 10px; padding-top: 10px; border-top: 1px dashed #d2c3aa; }
+.ban-count-wrap input[type=number] { border: 1px solid #b5a48b; border-radius: 4px; background: #fffdf7; }
 .quiz-options .btn[aria-pressed="true"], .region-picks .btn[aria-pressed="true"] { border-color: var(--rust); background: #f5e2d2; color: #762314; }
 .quiz-options .btn:disabled { opacity: .55; cursor: not-allowed; }
 .quiz-options.env { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }

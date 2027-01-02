@@ -364,6 +364,9 @@ def _validate_receipt_quotes(quotes):
         'prospect': 10,
         'banned_paid': 10,
         'banned_free': 10,
+        'banned_overhead': 4,
+        'overhead_trap': 3,
+        'overhead_under': 4,
         'scan_only_steady': 5,
         'scan_only_check': 5,
         'lv0': 10,
@@ -377,7 +380,7 @@ def _validate_receipt_quotes(quotes):
         _strings(items, f'receipt_quotes.{key}')
         _require(len(items) == count, f'receipt_quotes.{key}: expected {count} quotes, got {len(items)}')
         total += len(items)
-    _require(total == 120, f'receipt_quotes: expected 120 total quotes, got {total}')
+    _require(total == 131, f'receipt_quotes: expected 131 total quotes, got {total}')
 
 
 def _validate_anthropic(vendor):
