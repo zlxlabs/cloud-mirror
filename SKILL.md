@@ -7,30 +7,60 @@ description: CloudMirror（云镜）——基于公开逆向报告、厂商公�
 
 > **核心定位**：把已公开的客户端采集能力与隐私事件翻译成人话，帮你复核本机实际观察到了什么、哪些信息不可见。**本工具无法判断服务端是否关联账号，也无法预测封禁或替代官方申诉。**
 
-### 接活前：版本检查
-- 用户要求 `--offline` 或不联网就跳过；否则先运行 `python3 scripts/client_check.py --check-update`（通常命中 24 小时缓存）。
+### 接活前：版本检查（不阻塞显式选档直通）
+- **显式选档直通通道**：若用户首条消息已明确指定档位（例如从官网一键复制、指令里已带 `--profile friendly|intrusive|shameless`），**直接按指定档位执行，绝不贴三档表反问选档、不被 `--check-update` 阻塞主流程**。
+- 仅在用户未选档且未要求 `--offline` 时，可顺手运行 `python3 scripts/client_check.py --check-update`（Windows 无 `python3` 用 `py -3`；通常命中 24 小时缓存）。
 - 检查只匿名读取 GitHub 上的版本文件（对端可见出口 IP）；它不下载或执行更新代码。
 - 若返回 `upgrade_available`，展示工具和规则的版本变化，并请用户选：立刻升级 / 暂不（自动退避提醒） / 本次跳过 / 永久关闭检查。
 - 仅明确同意才运行 `--upgrade`；「暂不」用 `--update-snooze`，「永久关闭」用 `--update-disable`，「本次跳过」不改设置。
 
 ## 执行流程总览（Agent 按这四步走）
 
-1. **先选三档**：把下方「三档对照表」原样给用户看，让用户明确选一档；用户不选就按默认的**隐私友好型**执行，绝不擅自升档。
-2. **按档执行**：只运行该档允许的命令，并统一加 `--no-star-prompt`（也可用 `CLOUDMIRROR_NO_STAR_PROMPT=1`），避免 CLI 在交互终端代替 Agent 征询。
-3. **按 A/B/C/D 证据等级用大白话解读**：查 `references/`，如实汇报检查范围、观察结果、未知项与证据等级。
+1. **先选档或直通**：首条消息已带 `--profile` 或明确档位时**直接进入第 2 步**；否则把下方「三档对照表」原样给用户看，让用户明确选一档（不选默认**基础体检（隐私友好型）**，绝不擅自升档）。
+2. **按档执行**：在独立目录（如 `~/cloud-mirror`，严禁克隆进用户当前工作项目目录）只运行该档允许的命令，统一加 `--no-star-prompt`（也可用 `CLOUDMIRROR_NO_STAR_PROMPT=1`），需要报告时用带时间戳文件名（如 `--report-html cloudmirror-local-YYYYMMDD-HHMMSS.html`）防撞 `OUTPUT-EXISTS`，并从 stderr 读取 `REPORT-HTML-PATH: <绝对路径>`。Windows 无 `python3` 时用 `py -3`。
+3. **按 4 段式大白话汇报**：用下方模板交付人话结论（用户追问证据等级时再按 `references/` 展开 A/B/C/D）。
 4. **礼貌邀请点 Star**：先汇报完结果，再问一次，用户同意才执行。
 
 在线交互图解：<https://cloudmirror.dev/>
 
 ---
 
-## 三档对照表（与文章口径一致，先给用户看）
+## 4 段式大白话汇报模板与交付样例
+
+> 默认**不要**把原始 JSON、英文枚举（如 `country_mismatch`、`INCOMPARABLE`、`read_error`）和 A/B/C/D 术语堆满屏；用户追问依据时再按 A/B/C/D 展开。
+
+1. **最明显的 1–3 个踩雷线索**：直接说人话结果（若测到直连或非支持区，顺带提醒：「这是终端的出口，可能与你浏览器代理不同」）。
+2. **能清什么 vs 清不掉什么**：清应用缓存只能清应用软标，系统/硬件硬标与出口还在；需要验证换机或清理效果时，请前后各拍一次 `--snapshot` 再 `--diff`。
+3. **没查到什么 / 未知项**：本档未采集、读取失败或无样本的项必须明说「不知道 / 没查成」，不能当成「安全 / 为零」。
+4. **报告绝对路径 + 打开命令**：从 stderr 的 `REPORT-HTML-PATH:` 行复制完整绝对路径，给出当前系统的直接打开命令：
+   - macOS：`open "<绝对路径>"`
+   - Windows PowerShell：`Start-Process "<绝对路径>"`
+   - Linux：`xdg-open "<绝对路径>"`
+
+**交付样例（仅示结构，数值以实测为准）：**
+
+```text
+1) 最明显的 2 个线索：
+   - 后台有常见代理/调试进程信号（不等于违规，开发机很常见）。
+   - 终端直连出口落在非支持地区；提醒：这是终端的出口，可能与你浏览器代理不同。
+2) 清理与对比边界：
+   - 清缓存只动得了应用软标，系统/硬件标识与网络出口还在。想验换机或清理效果，清理前跑 --snapshot、清理后跑 --diff。
+3) 没查到什么 / 未知项：
+   - 有 1 项硬件序列号读取失败，属于「没查成」，不代表没有；服务端规则（手机号/支付卡/账号关联）本地看不到。
+4) 本机报告（已脱敏，0 上传）：
+   - 路径：~/cloud-mirror/cloudmirror-local-20270102-153000.html（实际以 stderr 的 REPORT-HTML-PATH 绝对路径为准）
+   - 打开：open "~/cloud-mirror/cloudmirror-local-20270102-153000.html"
+```
+
+---
+
+## 三档对照表（与网页口径一致，未选档时先给用户看）
 
 | 档位 | 命令 | 看什么 | 隐私边界 |
 | --- | --- | --- | --- |
-| **隐私友好型（默认）** | `python3 scripts/client_check.py --scan --no-star-prompt` | 时区语言、官方遥测开关；出口 IP 归属与健康度（默认联网，`--offline` 可 0 联网）；本地会话文件的修改时间节奏（仅 mtime） | 不碰进程、端口、`hosts`、MAC、硬件机器码；**绝不打开对话正文** |
-| **隐私侵入型** | `python3 scripts/client_check.py --scan --profile intrusive --no-star-prompt` | 上一档全部 + 完整端侧探针：进程、监听端口、`hosts`、网卡与路由器网关 MAC、硬件机器码、电池、客户端配置残留；完整支持 `--snapshot` / `--diff` 前后比对 | **仍然绝不打开对话正文** |
-| **臭不要脸型** | `python3 scripts/client_check.py --scan --profile shameless --no-star-prompt` | 上一档全部 + 本地历史对话的**脱敏语义暴露面**：6 个白名单类别的命中计数、中文占比档位、暴露面浓度提示 | 只有显式选本档才读 `.jsonl` 用户消息；**输出里绝无原句、匹配词原文、文件名或项目名** |
+| **基础体检（隐私友好型 · 默认）** | `python3 scripts/client_check.py --scan --no-star-prompt` | 时区语言、官方遥测开关；出口 IP 归属与健康度（默认联网，`--offline` 可 0 联网）；本地会话文件的修改时间节奏（仅 mtime） | 不碰进程、端口、`hosts`、MAC、硬件机器码；**绝不打开对话正文** |
+| **深度体检（隐私侵入型 · 推荐）** | `python3 scripts/client_check.py --scan --profile intrusive --no-star-prompt` | 上一档全部 + 完整端侧探针：进程、监听端口、`hosts`、网卡与路由器网关 MAC、硬件机器码、电池、客户端配置残留；完整支持 `--snapshot` / `--diff` 前后比对 | **仍然绝不打开对话正文** |
+| **深度+会话统计（臭不要脸型）** | `python3 scripts/client_check.py --scan --profile shameless --no-star-prompt` | 上一档全部 + 本地历史对话的**脱敏语义暴露面**：6 个白名单类别的命中计数、中文占比档位、暴露面浓度提示 | 只有显式选本档才读 `.jsonl` 用户消息；**输出里绝无原句、匹配词原文、文件名或项目名** |
 
 三档都只读、不上传、零第三方依赖（Python 3.10+ 标准库）。`--snapshot` / `--diff` 始终 0 联网；`--offline` 与 `--network` 互斥。
 

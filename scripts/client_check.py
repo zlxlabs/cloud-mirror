@@ -173,6 +173,7 @@ def main():
             if args.report_html:
                 permissions = output.write_html_report(args.report_html, result, ROOT / 'docs', force=args.force)
                 print('HTML-PERMISSIONS: ' + json.dumps(permissions), file=sys.stderr)
+                print('REPORT-HTML-PATH: ' + str(args.report_html.expanduser().resolve()), file=sys.stderr)
     except engine.InputError as exc:
         print(exc, file=sys.stderr)
         return 2

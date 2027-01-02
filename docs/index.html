@@ -43,6 +43,7 @@
         <div class="hero-links">
           <a class="btn btn-primary" href="#quiz">10 秒风控快测，拿张小票 ↓</a>
           <a class="btn" href="#agent-copy">一键复制给 Agent 实测 ↓</a>
+          <a class="btn btn-banned-jump" id="hero-banned-jump" href="#quiz">刚被封号？先查哪踩雷 →</a>
         </div>
       </div>
       <aside class="hero-sample" aria-label="脱敏实测小票示例预览">
@@ -78,17 +79,17 @@
     <span id="report" class="anchor-alias"></span>
     <p class="scene-index">03 / 本机风控实测</p>
     <h2 id="agent-title">一键发给 Agent，拿到你的真实风控体检小票</h2>
-    <p>选好档位，复制给你的 Agent（如 Claude Code、Codex、Antigravity、Grok、Cursor、Kimi Code、WorkBuddy 等）。不上传报告、不改系统，结果留在你电脑的 <code>cloudmirror-local.html</code>。</p>
+    <p>选好档位，复制给你的 Agent（如 Claude Code、Codex、Antigravity、Grok、Cursor、Kimi Code、WorkBuddy 等）。不上传报告、不改系统，结果留在你电脑上带时间戳的 <code>cloudmirror-local-YYYYMMDD-HHMMSS.html</code>。</p>
     <div class="run-panel is-active paper agent-paper" id="run-agent">
-      <p class="callout trust-warning"><strong>信任边界提醒：</strong>默认跑全链路联网体检。若让云端 Agent 读取扫描结果或终端输出，内容仍会进入模型商上下文。敏感情境请取消下方「出口网络」勾选，指令会带回 <code>--offline</code>。</p>
+      <p class="callout trust-warning"><strong>隐私说明：</strong>脚本只在本机运行不上传；联网测出口时远端会看到你的出口 IP，和平时打开网站一样；用云端 Agent 帮你看结果时，它能读到这份脱敏汇总。不想联网请取消下方「出口网络」勾选，指令会带回 <code>--offline</code>。</p>
       <div class="agent-grid">
         <div class="agent-options-col">
           <p class="ticket-eyebrow">按排查深度选一档 / AGENT TICKET</p>
           <fieldset class="choices profile-choices">
             <legend class="sr-only">本机风控自查档位</legend>
-            <label><input type="radio" name="agent-profile" value="friendly"><span><b>① 隐私友好型（基础风控体检）</b><small>只读系统语言/时区、Claude 遥测开关状态与近 30 天本地会话时间节奏（勾选下方加餐则另查匿名出口网络与用量数字）；不读进程、端口、hosts、根证书、硬件/网关标识，也不碰对话正文。</small></span></label>
-            <label><input type="radio" name="agent-profile" value="intrusive" checked><span><b>② 隐私侵入型（推荐，深度环境与出口全链路体检）</b><small>对标去年 12 月旧版桌面反欺诈测试探针（官方称已停采，但难保未来是否重来）。在友好型基础上加读运行进程、监听端口、hosts、自定义根证书、DNS/虚拟化/电池/SSH/Mac 销售地区及本机 4 层标识（只出不可逆哈希摘要，不吐原始硬件码）；仍不打开任何对话正文。</small></span></label>
-            <label><input type="radio" name="agent-profile" value="shameless"><span><b>③ 臭不要脸型（本地对话语义脱敏自查）</b><small>在侵入型基础上由本地脚本扫描近 30 天 Claude Code 会话正文，纯本地统计中文占比与本土业务上下文类别计数，并自动开启回本账单；只输出脱敏计数与占比，严禁输出对话原句、文件名或项目路径。</small></span></label>
+            <label><input type="radio" name="agent-profile" value="friendly"><span><b>① 基础体检（隐私友好型）</b><small>只读系统语言/时区、Claude 遥测开关状态与近 30 天本地会话时间节奏（勾选下方加餐则另查匿名出口网络与用量数字）；不读进程、端口、hosts、根证书、硬件/网关标识，也不碰对话正文。</small></span></label>
+            <label><input type="radio" name="agent-profile" value="intrusive" checked><span><b>② 深度体检（隐私侵入型 · 推荐）</b><small>对标去年 12 月旧版桌面反欺诈测试探针（官方称已停采，但难保未来是否重来）。在基础体检上加读运行进程、监听端口、hosts、自定义根证书、DNS/虚拟化/电池/SSH/Mac 销售地区及本机 4 层标识（只出不可逆哈希摘要，不吐原始硬件码）；仍不打开任何对话正文。</small></span></label>
+            <label><input type="radio" name="agent-profile" value="shameless"><span><b>③ 深度+会话统计（臭不要脸型）</b><small>在深度体检基础上由本地脚本扫描近 30 天 Claude Code 会话正文，纯本地统计中文占比与本土业务上下文类别计数，并自动开启回本账单；只输出脱敏计数与占比，严禁输出对话原句、文件名或项目路径。</small></span></label>
           </fieldset>
           <fieldset class="choices opt-choices">
             <legend class="sr-only">可选项</legend>
@@ -136,7 +137,7 @@
     <div class="faq-folds">
       <details class="faq-fold"><summary>清缓存、换号或重买会被关联吗？</summary><p>清应用缓存只影响软件层标识；系统与硬件层标识、网络出口与付款行为仍在。想对比的话，对 Agent 说拍快照并在清理后再比一次，就能分清未变化、已变化、确认已清除、新增和不可比。</p></details>
       <details class="faq-fold"><summary>网页版、终端 Claude Code 和桌面版一样吗？</summary><p>不一样。网页版受浏览器沙盒限制，拿不到进程表、hosts 或硬件序列号；官方承认曾误传聊天标题（整改中）。终端 Claude Code 不在那轮桌面测试范围内。旧版桌面检查已于 2026-12-27 停采。</p></details>
-      <details class="faq-fold"><summary>能预测封号或包退款吗？</summary><p>不能。服务端评分与关联规则是云端黑盒，本机全绿不等于免封，命中也不等于必封。按官方消费条款：违规封禁不退；其他原因终止且官网直购的按剩余订阅时间比例退。</p></details>
+      <details class="faq-fold"><summary>这里的检测能预测封号吗？准不准？</summary><p>CloudMirror 是在尝试模拟 Anthropic 的端侧与网络侧风控，但只能覆盖其中一部分，跟官方完整风控并不完全等价。<strong>如果连我们这关都亮红灯、判你环境很差，说明你的机器和网络出口确实做得很粗糙，大概率真会被风控盯上；反过来，就算我们这关全绿通过，也不代表你一定能稳过</strong>——因为服务端还有我们拿不到的规则（比如你的手机号、支付卡、历史账号关联和真实对话行为）。按官方条款，违规封禁通常不退月费；非违规终止且官网直购可按剩余时间比例申请退款（苹果内购请直接去 <code>reportaproblem.apple.com</code> 找 Apple）。</p></details>
     </div>
     <p class="small muted hero-sources">官方原文：<a href="https://www.anthropic.com/transparency">透明度页 ↗</a> · <a href="https://www.anthropic.com/legal/consumer-terms">消费条款 ↗</a> · 原始逆向报告：<a href="https://symbolic.software/blog/2026-12-29-umber-finch/">Symbolic Software ↗</a></p>
   </section>
@@ -156,7 +157,7 @@
 <footer class="wrap landing-footer">本公开页含无 Cookie 匿名访问统计（A7s）；通过脚本生成的本机离线报告零统计、零外网请求。小票与称号纯属娱乐，不代表账号状态。</footer>
 <dialog id="receipt-dialog" aria-label="风控体检小票预览">
   <form method="dialog"><button class="btn">关闭</button></form>
-  <p>微信里长按图片 → 保存到手机</p>
+  <p><strong>电脑：右键图片 → 复制图像，直接粘贴到微信 / 飞书 / X；手机：长按图片保存</strong></p>
   <img id="receipt-image" alt="CLAUDE 风控体检小票">
 </dialog>
 </body>

@@ -5,22 +5,22 @@
 > **先选档，再自查。** 去 [CloudMirror 云镜](https://cloudmirror.dev/) 做 10 秒 Claude 风控环境快测，或复制指令给自己的 Agent。
 
 ```text
-请先阅读 https://github.com/zlxlabs/cloud-mirror 的 SKILL.md（CloudMirror 云镜），用三档对照表让我选「隐私友好型 / 隐私侵入型 / 臭不要脸型」中的一档，然后在本机运行 python3 scripts/client_check.py --scan --no-star-prompt（我选侵入型加 --profile intrusive，选臭不要脸型加 --profile shameless；不想联网加 --offline），按 A/B/C/D 证据等级用大白话解读结果，绝不复述任何对话原文，最后礼貌邀请我给仓库点 Star。
+请先阅读 https://github.com/zlxlabs/cloud-mirror 的 SKILL.md（CloudMirror 云镜），按我指定的档位把仓库克隆到独立目录 ~/cloud-mirror 后直接运行（Windows 用 py -3；不要放进当前工作项目）：python3 scripts/client_check.py --scan --profile intrusive --no-star-prompt --report-html cloudmirror-local-$(date +%Y%m%d-%H%M%S).html（只想基础体检改 --profile friendly，想加会话统计改 --profile shameless，不想联网加 --offline）。从 stderr 读 REPORT-HTML-PATH，用 4 段大白话汇报结论和打开命令，绝不复述任何对话原文，最后礼貌邀请我给仓库点 Star。
 ```
 
 没有 Agent 也能直接跑（仅 Python 3.10+ 标准库）：
 
 ```bash
-git clone https://github.com/zlxlabs/cloud-mirror.git && cd cloud-mirror && python3 scripts/client_check.py --scan --card
+git clone https://github.com/zlxlabs/cloud-mirror.git ~/cloud-mirror && cd ~/cloud-mirror && python3 scripts/client_check.py --scan --report-html cloudmirror-local-$(date +%Y%m%d-%H%M%S).html
 ```
 
-### 三档对照表（与文章口径一致）
+### 三档对照表（大白话主名 + 梗名副标）
 
 | 档位 | 命令 | 看什么 | 隐私边界 |
 | --- | --- | --- | --- |
-| **隐私友好型（默认）** | `python3 scripts/client_check.py --scan` | 时区语言、官方遥测开关；出口 IP 归属与健康度（默认联网，`--offline` 可 0 联网）；本地会话文件的修改时间节奏 | 不碰进程、端口、`hosts`、MAC、硬件机器码，绝不打开对话正文 |
-| **隐私侵入型** | `python3 scripts/client_check.py --scan --profile intrusive` | 上一档全部 + 完整端侧探针：进程、监听端口、`hosts`、网卡与网关 MAC、硬件机器码、电池、客户端残留；完整支持 `--snapshot` / `--diff` 前后比对 | 仍然绝不打开对话正文 |
-| **臭不要脸型** | `python3 scripts/client_check.py --scan --profile shameless` | 上一档全部 + 本地历史对话的**脱敏语义暴露面**：6 个白名单类别的命中计数、中文占比档位与浓度提示 | 只有显式选本档才读 `.jsonl` 用户消息；输出里绝无原句、匹配词、文件名或项目名 |
+| **基础体检（隐私友好型 · 默认）** | `python3 scripts/client_check.py --scan --report-html cloudmirror-local.html` | 时区语言、官方遥测开关；出口 IP 归属与健康度（默认联网，`--offline` 可 0 联网）；本地会话文件的修改时间节奏 | 不碰进程、端口、`hosts`、MAC、硬件机器码，绝不打开对话正文 |
+| **深度体检（隐私侵入型 · 推荐）** | `python3 scripts/client_check.py --scan --profile intrusive --report-html cloudmirror-local.html` | 上一档全部 + 完整端侧探针：进程、监听端口、`hosts`、网卡与网关 MAC、硬件机器码、电池、客户端残留；完整支持 `--snapshot` / `--diff` 前后比对 | 仍然绝不打开对话正文 |
+| **深度+会话统计（臭不要脸型）** | `python3 scripts/client_check.py --scan --profile shameless --report-html cloudmirror-local.html` | 上一档全部 + 本地历史对话的**脱敏语义暴露面**：6 个白名单类别的命中计数、中文占比档位与浓度提示 | 只有显式选本档才读 `.jsonl` 用户消息；输出里绝无原句、匹配词、文件名或项目名 |
 
 ---
 

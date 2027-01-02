@@ -15,6 +15,18 @@
 .hero-points { list-style: none; padding: 0; margin: 0 0 4px; display: grid; gap: 6px; }
 .hero-points li { margin: 0; font-weight: 700; }
 .hero-links { margin-top: 16px; }
+.btn-banned-jump { border-style: dashed; border-color: var(--rust); color: var(--rust); background: rgba(165, 50, 33, .05); }
+.btn-banned-jump:hover { background: rgba(165, 50, 33, .12); }
+.sample-hint { margin: 0 0 8px; padding: 5px 10px; border: 1px dashed var(--rust); border-radius: 3px; background: rgba(165, 50, 33, .07); color: var(--rust); font-size: .82rem; font-weight: 700; }
+.quiz-options.status-picks { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.quiz-options.usage-picks { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.entry-sub { margin-top: 10px; padding-top: 10px; border-top: 1px dashed #d2c3aa; }
+.entry-sub > .kicker { margin-bottom: 6px; font-size: .74rem; color: #524637; }
+.quiz-block[hidden] { display: none; }
+.quiz-result-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.quiz-example-badge { font-size: .75rem; font-weight: 800; color: var(--rust); border: 1.5px solid var(--rust); background: rgba(165, 50, 33, .08); padding: 2px 8px; border-radius: 999px; }
+.client-source-note { margin: 10px 0 0; font-size: .85rem; color: #524637; }
+.client-source-note a { color: var(--rust); font-weight: 700; }
 .hero-sample { border: 2px solid #25221c; background: #f9f0dc; padding: 18px 20px; border-radius: 4px; box-shadow: 6px 6px 0 #ddcbb0; min-width: 0; width: 100%; max-width: 480px; justify-self: start; }
 .sample-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
 .sample-eyebrow { color: var(--rust); font-size: .7rem; font-weight: 800; letter-spacing: .09em; }
@@ -150,7 +162,8 @@
 }
 @media (max-width: 760px) {
   .landing-nav { align-items: flex-start; flex-direction: column; gap: 8px; }
-  .quiz-options.env { grid-template-columns: 1fr; }
+  .quiz-options.env, .quiz-options.status-picks { grid-template-columns: 1fr; }
+  .quiz-options.usage-picks { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .tab { flex: 1 1 auto; justify-content: center; padding: 6px 8px; }
   .dict-search input { min-width: 0; width: 100%; }
 }
