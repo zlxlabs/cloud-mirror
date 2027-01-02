@@ -31,7 +31,7 @@ description: CloudMirror（云镜）——只读本机风控体检、回本账�
 2. **桌面 vs 远端打开状态**：
    - `html_open_status == "launched"`：直接告知「已在浏览器为你打开小票页面（若默认用编辑器打开了源码，请右键改用浏览器打开）」。
    - `html_open_status == "failed"`：附上 `report_html_path` 绝对路径与 `open_cmd`。
-   - `display_env == "headless_ssh"`：**绝不提或执行 `xdg-open`**，明示远端 `report_html_path` 绝对路径与 `remote_retrieval_hint`（`scp` 或编辑器远程文件树下载）。
+   - `display_env == "headless_ssh"`：**绝不提或执行 `xdg-open`**，明示远端 `report_html_path` 绝对路径、`scp`/编辑器远程文件树下载方式，以及 `CLOUDMIRROR-DELIVERY.serve_html_cmd` 供用户在自己终端一键开启 10 分钟安全临时预览（加 `--tailscale` 可 Tailnet 内直连）；**Agent 不得在前台阻塞启动长时预览服务**，只把命令交给用户自行运行。
 3. **最明显 1–3 个问题线索 + 未知项/边界**：大白话讲清踩雷点和没查成的项（直连/非支持区提醒「这是终端出口，可能与浏览器代理不同」；没查成绝不当安全或为零；清缓存只清软标，验效果请做前后快照对比；不堆原始 JSON 与英文枚举，追问证据时再展开 A/B/C/D）。
 4. **跨宿主交互卡片协议（防静默 + 防轰炸 + 禁露内部字段）**：
    - 凡需用户拍板或收尾动作时，**若当前宿主提供原生交互提问工具（如 `ask_question`、`AskUserQuestion`、`request_user_input` 等）且当前模式允许，必须调用该工具给出 2–4 个具体选项**；仅当宿主无此类工具或调用失败时，降级为简洁编号选项并停下等待。超时、跳过、空回复均不授权任何额外动作。

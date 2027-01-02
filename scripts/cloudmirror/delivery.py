@@ -262,13 +262,21 @@ def build_delivery(kind, report, rules, *, report_html_path=None, snapshot_path=
     if exit_code == 0 and tier in ('none', 'env_limit'):
         actions.append(dict(action='star'))
     actions.append(dict(action='done'))
+    serve_html_cmd = (_command(*CLI, '--serve-html', str(report_html_path))
+                      if display_env == 'headless_ssh' and report_html_path else None)
+    remote_hint = (
+        f'若通过 SSH，有两种安全查看方式：① 在远端终端运行 {serve_html_cmd} 开启 10 分钟临时本地预览'
+        '（VS Code / Cursor Remote-SSH 自动转发端口，纯 SSH 用 ssh -L，有 Tailscale 可加 --tailscale）；'
+        '② 或直接用 scp / 编辑器远程文件树下载 HTML 到本机打开。'
+        if serve_html_cmd else None
+    )
     return dict(schema='cloud-mirror.delivery.v1', kind=kind, profile=profile,
                 report_html_path=str(report_html_path) if report_html_path is not None else None,
                 snapshot_path=str(snapshot_path) if snapshot_path is not None else None,
                 display_env=display_env, html_open_status=html_open_status,
                 open_cmd=None if display_env == 'headless_ssh' else open_cmd,
-                remote_retrieval_hint=('若通过 SSH，可用 scp 复制 HTML，或在编辑器的远程文件树中下载。'
-                                       if display_env == 'headless_ssh' and report_html_path else None),
+                serve_html_cmd=serve_html_cmd,
+                remote_retrieval_hint=remote_hint,
                 receipt_preview=_receipt_preview(kind, report, rules, profile), diagnostics_tier=tier, env_limits=limits,
                 issue_candidates=issues, next_actions=actions)
 

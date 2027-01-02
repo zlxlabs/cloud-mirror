@@ -1,6 +1,7 @@
 import contextlib
 import datetime as dt
 import errno
+import http.client
 import io
 import json
 import os
@@ -11,6 +12,8 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -21,7 +24,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 
 import client_check
-from cloudmirror import delivery, engine, output
+from cloudmirror import delivery, engine, output, serve_html
 
 PREFIX = 'CLOUDMIRROR-DELIVERY: '
 
@@ -519,3 +522,261 @@ class DeliveryTests(unittest.TestCase):
         self.assertIn('[y/N]', stderr.getvalue())
         run.assert_not_called()
         browser.assert_not_called()
+
+
+class ServeHtmlTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.home = Path(temporary.name).resolve()
+        self.env = dict(os.environ, HOME=str(self.home), USERPROFILE=str(self.home), LOCALAPPDATA=str(self.home),
+                        XDG_CACHE_HOME=str(self.home / 'xdg'), SSH_CONNECTION='203.0.113.7 PRIVATE_HOST')
+
+    def cli(self, *args, code=0, timeout=15):
+        result = subprocess.run([sys.executable, str(ROOT / 'scripts/client_check.py'), *args], cwd=ROOT, env=self.env,
+                                capture_output=True, encoding='utf-8', timeout=timeout)
+        self.assertEqual(result.returncode, code, result.stderr)
+        return result
+
+    def test_validate_bind_host_allows_loopback_and_tailscale_only(self):
+        for allowed in ('127.0.0.1', '::1', '100.64.0.1', '100.127.255.254'):
+            with self.subTest(allowed=allowed):
+                self.assertEqual(serve_html.validate_bind_host(allowed), allowed)
+        for forbidden in ('0.0.0.0', '::', '192.0.2.10', '198.51.100.10', '8.8.8.8', '100.63.255.255',
+                          '100.128.0.0', '::ffff:127.0.0.1', 'localhost', ''):
+            with self.subTest(forbidden=forbidden):
+                with self.assertRaisesRegex(ValueError, 'refusing unsafe bind host'):
+                    serve_html.validate_bind_host(forbidden)
+
+    def test_detect_tailscale_ipv4_validates_cgnat_and_fails_fast(self):
+        ok = SimpleNamespace(returncode=0, stdout='100.64.0.1\n', stderr='')
+        with patch.object(serve_html.subprocess, 'run', return_value=ok) as run:
+            self.assertEqual(serve_html.detect_tailscale_ipv4(), '100.64.0.1')
+            self.assertEqual(run.call_args.args[0], ['tailscale', 'ip', '-4'])
+            self.assertEqual(run.call_args.kwargs['timeout'], 3)
+        for proc in (
+            SimpleNamespace(returncode=1, stdout='', stderr='logged out'),
+            SimpleNamespace(returncode=0, stdout='\n', stderr=''),
+            SimpleNamespace(returncode=0, stdout='127.0.0.1\n', stderr=''),
+            SimpleNamespace(returncode=0, stdout='192.0.2.10\n', stderr=''),
+            SimpleNamespace(returncode=0, stdout='0.0.0.0\n', stderr=''),
+        ):
+            with self.subTest(proc=proc), patch.object(serve_html.subprocess, 'run', return_value=proc):
+                with self.assertRaises(RuntimeError) as caught:
+                    serve_html.detect_tailscale_ipv4()
+                self.assertIn('0.0.0.0', str(caught.exception))
+        with patch.object(serve_html.subprocess, 'run', side_effect=FileNotFoundError('tailscale')):
+            with self.assertRaises(RuntimeError):
+                serve_html.detect_tailscale_ipv4()
+
+    def test_serve_single_html_enforces_token_security_headers_and_idle_exit(self):
+        html_file = self.home / 'report.html'
+        body = '<!doctype html><html><body>CloudMirror OK</body></html>'.encode('utf-8')
+        html_file.write_bytes(body)
+        ready = {}
+        started = threading.Event()
+        result_box = {}
+
+        def on_ready(url, host, port, token):
+            ready.update(url=url, host=host, port=port, token=token)
+            started.set()
+
+        def worker():
+            result_box['rc'] = serve_html.serve_single_html(html_file, port=0, idle_timeout=1, on_ready=on_ready)
+
+        with patch.object(socket, 'getfqdn', side_effect=AssertionError('socket.getfqdn must not be called')):
+            t0 = time.monotonic()
+            thread = threading.Thread(target=worker, daemon=True)
+            thread.start()
+            self.assertTrue(started.wait(timeout=5), 'server did not become ready')
+            self.assertEqual(ready['host'], '127.0.0.1')
+            self.assertGreater(ready['port'], 0)
+            self.assertGreaterEqual(len(ready['token']), 22)
+            self.assertEqual(ready['url'], f"http://127.0.0.1:{ready['port']}/{ready['token']}/")
+
+            def request(method, path):
+                conn = http.client.HTTPConnection(ready['host'], ready['port'], timeout=3)
+                try:
+                    conn.request(method, path)
+                    resp = conn.getresponse()
+                    data = resp.read()
+                    headers = {k.lower(): v for k, v in resp.getheaders()}
+                    return resp.status, headers, data
+                finally:
+                    conn.close()
+
+            for path in (f"/{ready['token']}/", f"/{ready['token']}"):
+                status, headers, data = request('GET', path)
+                self.assertEqual(status, 200)
+                self.assertEqual(data, body)
+                self.assertEqual(headers['cache-control'], 'no-store')
+                self.assertEqual(headers['x-content-type-options'], 'nosniff')
+                self.assertEqual(headers['referrer-policy'], 'no-referrer')
+
+            status, headers, data = request('HEAD', f"/{ready['token']}/")
+            self.assertEqual(status, 200)
+            self.assertEqual(data, b'')
+            self.assertEqual(int(headers['content-length']), len(body))
+            self.assertEqual(headers['cache-control'], 'no-store')
+            self.assertEqual(headers['x-content-type-options'], 'nosniff')
+            self.assertEqual(headers['referrer-policy'], 'no-referrer')
+
+            for bad_path in ('/', '/wrong-token/', '/../etc/passwd', f"/{ready['token']}/extra", f"/{ready['token']}//"):
+                with self.subTest(bad_path=bad_path):
+                    status, headers, _ = request('GET', bad_path)
+                    self.assertEqual(status, 404)
+                    self.assertEqual(headers['cache-control'], 'no-store')
+                    self.assertEqual(headers['x-content-type-options'], 'nosniff')
+                    self.assertEqual(headers['referrer-policy'], 'no-referrer')
+
+            thread.join(timeout=5)
+            self.assertFalse(thread.is_alive(), 'server did not exit after idle timeout')
+            self.assertEqual(result_box.get('rc'), 0)
+            self.assertLess(time.monotonic() - t0, 5.0)
+
+    def test_load_safe_html_rejects_symlink_dir_and_oversized_file(self):
+        real = self.home / 'real.html'
+        real.write_text('<h1>ok</h1>', encoding='utf-8')
+        self.assertEqual(serve_html.load_safe_html_file(real), b'<h1>ok</h1>')
+
+        if os.name != 'nt':
+            link = self.home / 'link.html'
+            link.symlink_to(real)
+            with self.assertRaises(ValueError):
+                serve_html.load_safe_html_file(link)
+            proc = self.cli('--serve-html', str(link), code=2)
+            self.assertIn('SERVE-HTML-ERROR:', proc.stderr)
+
+        with self.assertRaises(ValueError):
+            serve_html.load_safe_html_file(self.home)
+
+        big = self.home / 'big.html'
+        with big.open('wb') as handle:
+            handle.truncate(serve_html.MAX_HTML_BYTES + 1)
+        with self.assertRaises(ValueError):
+            serve_html.load_safe_html_file(big)
+
+    def test_resolve_latest_report_html_picks_newest_regular_report(self):
+        cache_base = self.home / 'cache-root'
+        tmp_dir = self.home / 'tmp'
+        tmp_dir.mkdir()
+        env = {
+            'HOME': str(self.home),
+            'USERPROFILE': str(self.home),
+            'XDG_CACHE_HOME': str(cache_base),
+            'LOCALAPPDATA': str(cache_base),
+            'TMPDIR': str(tmp_dir),
+            'TEMP': str(tmp_dir),
+            'TMP': str(tmp_dir),
+        }
+        with patch.dict(os.environ, env, clear=True), patch.object(tempfile, 'tempdir', None):
+            with self.assertRaises(FileNotFoundError):
+                serve_html.resolve_latest_report_html()
+            reports = cache_base / 'cloudmirror' / 'reports'
+            reports.mkdir(parents=True)
+            older = reports / 'cloudmirror-local-20260101-000001-aaaa.html'
+            newer = reports / 'cloudmirror-local-20260101-000002-bbbb.html'
+            ignored = reports / 'notes-20260101-000003.html'
+            older.write_text('old', encoding='utf-8')
+            newer.write_text('new', encoding='utf-8')
+            ignored.write_text('ignored', encoding='utf-8')
+            os.utime(older, (1000, 1000))
+            os.utime(newer, (2000, 2000))
+            os.utime(ignored, (4000, 4000))
+            if os.name != 'nt':
+                link = reports / 'cloudmirror-local-20260101-000004-cccc.html'
+                link.symlink_to(older)
+                os.utime(link, (5000, 5000), follow_symlinks=False)
+            self.assertEqual(serve_html.resolve_latest_report_html(), newer.resolve())
+            with patch.object(sys, 'platform', 'win32'):
+                self.assertEqual(serve_html.resolve_latest_report_html(), newer.resolve())
+
+    def test_delivery_includes_serve_html_cmd_only_on_headless_ssh_with_report(self):
+        rules = engine.load_rules(ROOT / 'rules')
+        report_path = self.home / 'cloudmirror-local-20260101-000001-aaaa.html'
+        ssh_payload = delivery.build_delivery('scan', {'profile': 'friendly'}, rules,
+                                              report_html_path=report_path, display_env='headless_ssh')
+        expected_cmd = shlex.join(['python3', 'scripts/client_check.py', '--serve-html', str(report_path)])
+        if sys.platform == 'win32':
+            self.assertIn('--serve-html', ssh_payload['serve_html_cmd'])
+        else:
+            self.assertEqual(ssh_payload['serve_html_cmd'], expected_cmd)
+        hint = ssh_payload['remote_retrieval_hint']
+        self.assertIn(ssh_payload['serve_html_cmd'], hint)
+        self.assertIn('ssh -L', hint)
+        self.assertIn('--tailscale', hint)
+        self.assertIn('scp', hint)
+        self.assertIn('编辑器', hint)
+        self.assertNotIn('xdg-open', hint)
+
+        ssh_no_report = delivery.build_delivery('scan', {'profile': 'friendly'}, rules,
+                                                report_html_path=None, display_env='headless_ssh')
+        self.assertIsNone(ssh_no_report['serve_html_cmd'])
+        self.assertIsNone(ssh_no_report['remote_retrieval_hint'])
+
+        desktop_payload = delivery.build_delivery('scan', {'profile': 'friendly'}, rules,
+                                                  report_html_path=report_path, display_env='linux_desktop',
+                                                  open_cmd='xdg-open x.html')
+        self.assertIsNone(desktop_payload['serve_html_cmd'])
+        self.assertIsNone(desktop_payload['remote_retrieval_hint'])
+
+    def test_cli_serve_html_argument_validation_and_end_to_end(self):
+        html_file = self.home / 'cli-report.html'
+        html_file.write_text('<!doctype html><html><body>CLI OK</body></html>', encoding='utf-8')
+        bad_combos = (
+            ('--tailscale', '--scan', '--offline'),
+            ('--serve-port', '0', '--scan', '--offline'),
+            ('--serve-timeout', '600', '--scan', '--offline'),
+            ('--serve-html', str(html_file), '--scan'),
+            ('--serve-html', str(html_file), '--agent'),
+            ('--serve-html', str(html_file), '--report-html', 'auto'),
+            ('--serve-html', str(html_file), '--offline'),
+            ('--serve-html', str(html_file), '--network'),
+            ('--serve-html', str(html_file), '--token-bill'),
+            ('--serve-html', str(html_file), '--card'),
+            ('--serve-html', str(html_file), '--include-digests'),
+            ('--serve-html', str(html_file), '--serve-timeout', '0'),
+            ('--serve-html', str(html_file), '--serve-timeout', '3601'),
+            ('--serve-html', str(html_file), '--serve-port', '-1'),
+            ('--serve-html', str(html_file), '--serve-port', '65536'),
+        )
+        for combo in bad_combos:
+            with self.subTest(combo=combo):
+                self.cli(*combo, code=2)
+
+        missing_latest = self.cli('--serve-html', 'latest', code=2)
+        self.assertIn('SERVE-HTML-ERROR:', missing_latest.stderr)
+
+        proc = subprocess.Popen(
+            [sys.executable, str(ROOT / 'scripts/client_check.py'), '--serve-html', str(html_file), '--serve-timeout', '1'],
+            cwd=ROOT, env=self.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding='utf-8',
+        )
+        try:
+            url_line = proc.stdout.readline().strip()
+            self.assertTrue(url_line.startswith('SERVE-HTML-URL: http://127.0.0.1:'), url_line)
+            url = url_line.removeprefix('SERVE-HTML-URL: ').strip()
+            host_port, token = url.removeprefix('http://').rstrip('/').split('/', 1)
+            host, port_text = host_port.split(':', 1)
+            conn = http.client.HTTPConnection(host, int(port_text), timeout=3)
+            try:
+                conn.request('GET', f'/{token}/')
+                resp = conn.getresponse()
+                self.assertEqual(resp.status, 200)
+                self.assertEqual(resp.read().decode('utf-8'), '<!doctype html><html><body>CLI OK</body></html>')
+                self.assertEqual(resp.getheader('Cache-Control'), 'no-store')
+                self.assertEqual(resp.getheader('X-Content-Type-Options'), 'nosniff')
+                self.assertEqual(resp.getheader('Referrer-Policy'), 'no-referrer')
+            finally:
+                conn.close()
+            stdout_rest = proc.stdout.read()
+            stderr_out = proc.stderr.read()
+            proc.wait(timeout=6)
+            self.assertEqual(proc.returncode, 0, stderr_out)
+            self.assertIn('ssh -L', stdout_rest)
+            self.assertIn('自动退出', stdout_rest)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=5)
+            proc.stdout.close()
+            proc.stderr.close()
