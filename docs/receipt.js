@@ -215,12 +215,29 @@
     ctx.fillStyle = RED;
     for (var i = 0; i < ql.length; i += 1) { ctx.fillText(ql[i], 126, qy); qy += lh; }
 
-    put(AXIS_LINE, 20, 90, 942, MUTED, 900, 600);
-    QUADRANT_ORDER.forEach(function (k, i) {
-      var x = 90 + (i % 2) * 450, y = 960 + Math.floor(i / 2) * 92, hit = k === spec.stampedKey;
-      box(x, y, 450, 92, hit ? RED : CARD, '#9b8d78');
-      put((hit ? '✓ ' : '') + spec.quadrants[k], 27, x + 22, y + 56, hit ? PAPER : INK, 406, 700);
-    });
+    if (Array.isArray(spec.riskGrid) && spec.riskGrid.length === 6 && !spec.stampedKey) {
+      put(spec.gridHeading || '本机 6 类风控因素红绿灯（0 隐私明细）', 20, 90, 942, MUTED, 900, 600);
+      var toneMap = {
+        alert: ['rgba(165,46,28,.10)', RED, RED],
+        ok: ['rgba(31,111,67,.09)', GREEN, GREEN],
+        neutral: [CARD, '#b5a48b', '#9b8d78', MUTED],
+      };
+      spec.riskGrid.forEach(function (item, i) {
+        var x = 90 + (i % 3) * 304, y = 960 + Math.floor(i / 3) * 100;
+        var t = toneMap[item && item.state] || toneMap.neutral;
+        box(x, y, 292, 90, t[0], t[1], 1.5);
+        box(x, y, 8, 90, t[2]);
+        put(String(item && item.label || ''), 19, x + 22, y + 34, MUTED, 252, 600);
+        put(String(item && item.status || ''), 24, x + 22, y + 72, t[3] || t[1], 252, 800);
+      });
+    } else {
+      put(AXIS_LINE, 20, 90, 942, MUTED, 900, 600);
+      QUADRANT_ORDER.forEach(function (k, i) {
+        var x = 90 + (i % 2) * 450, y = 960 + Math.floor(i / 2) * 92, hit = k === spec.stampedKey;
+        box(x, y, 450, 92, hit ? RED : CARD, '#9b8d78');
+        put((hit ? '✓ ' : '') + spec.quadrants[k], 27, x + 22, y + 56, hit ? PAPER : INK, 406, 700);
+      });
+    }
     ctx.strokeStyle = '#9b8d78'; ctx.lineWidth = 2; ctx.setLineDash([10, 7]);
     ctx.beginPath(); ctx.moveTo(90, 1174); ctx.lineTo(990, 1174); ctx.stroke(); ctx.setLineDash([]);
     put(spec.ctaLabel || '长按或扫码测测你在哪一格', 25, 90, 1230, INK, 700, 800);
@@ -259,7 +276,8 @@
       line3 = tail ? cost + '｜' + tail : cost;
       line4 = '你在哪一格？10 秒自测：' + host;
     } else {
-      line2 = '本机风控体检：' + (s.envStatus || '资料不足') + (s.profile ? '（' + s.profile + '）' : '');
+      var scanMeta = [s.riskSummary, s.profile].filter(Boolean).join(' · ');
+      line2 = '本机风控体检：' + (s.envStatus || '资料不足') + (scanMeta ? '（' + scanMeta + '）' : '');
       var extra = attach(s.region || '');
       line3 = '本机只读自查，0 上传' + (extra ? '｜' + extra : '');
       line4 = '刚被封或准备买？10 秒查雷点：' + host;

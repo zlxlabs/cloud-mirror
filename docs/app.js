@@ -466,22 +466,22 @@
     const row = environmentRow(clean);
     const partial = !!(bill.errors || bill.unpriced || bill.truncated);
     const hasUsage = bill.responses > bill.unpriced && bill.tokens > 0;
+    const numeric = hasUsage && Number.isFinite(ratio) ? ratio : null;
+    const lowP = !!(partial && numeric != null && numeric < 1);
+    const highP = !!(partial && numeric != null && numeric >= 1);
     const column = hasUsage ? (ratio >= 1 ? 'over' : partial ? null : 'under') : null;
     const displayRatio = !hasUsage ? '尚无可计价样本' : formatRatio(ratio);
-    return { ratio: displayRatio, numeric: hasUsage && Number.isFinite(ratio) ? ratio : null, partial, quadrant: row && column ? row + '_' + column : null, hasUsage: hasUsage };
+    return { ratio: displayRatio, numeric, partial, lowP, highP, quadrant: row && column ? row + '_' + column : null, hasUsage };
   }
 
   var REGION_SHORT = { CN: '中国', HK: '香港', MO: '澳门', TW: '台湾' };
   var regionNames;
   function regionShortName(code) {
     if (typeof code !== 'string' || !/^[A-Z]{2}$/.test(code)) return '';
-    var name = REGION_SHORT[code];
-    if (!name) {
-      regionNames = regionNames || new Intl.DisplayNames(['zh-Hans'], { type: 'region' });
-      var resolved = regionNames.of(code);
-      if (resolved && resolved !== code && resolved !== '未知地区') name = resolved;
-    }
-    return name || '';
+    if (REGION_SHORT[code]) return REGION_SHORT[code];
+    regionNames = regionNames || new Intl.DisplayNames(['zh-Hans'], { type: 'region' });
+    var r = regionNames.of(code);
+    return r && r !== code && r !== '未知地区' ? r : '';
   }
   function regionGreeting(code) {
     var name = regionShortName(code);
@@ -515,11 +515,38 @@
     };
   }
 
+  function networkFlags(q) {
+    var rows = q ? Object.values(q.domains || {}) : [];
+    return {
+      blocked: rows.filter((row) => row.http_state === 'blocked_403').length,
+      errs: rows.filter((row) => row.http_state === 'timeout' || row.http_state === 'network_error').length,
+      split: !!(q && (q.domain_route_consistent === 'country_mismatch' || q.dual_stack_consistency === 'country_mismatch' || q.proxy_route_consistency === 'proxied_split_country')),
+      unsupported: !!(q && q.region_support === 'unsupported'),
+    };
+  }
+
+  function buildRiskGrid(clean) {
+    var q = clean.networkQuality, r = clean.behaviorRhythm, isDiff = clean.kind === 'diff', f = networkFlags(q);
+    var c = (label, status, state) => ({ label, status, state });
+    var netTypes = { hosting_datacenter: ['机房特征', 'alert'], isp_or_residential_unverified: ['未见机房', 'ok'], cdn_or_tunnel: ['CDN/隧道', 'neutral'] };
+    var nt = q && netTypes[q.network_type_hint];
+    var tzAlert = q && (q.timezone_alignment === 'offset_diff' || q.timezone_alignment === 'cross_region_diff');
+    return [
+      c('① 本机进程', ...(clean.processState === 'seen' ? ['偏显眼', 'alert'] : clean.processState === 'clear' ? ['未见样本', 'ok'] : [isDiff ? '不重扫' : '本档未查', 'neutral'])),
+      c('② 域名与出口', ...(!q ? ['离线未测', 'neutral'] : (f.split || f.blocked || f.errs || f.unsupported) ? [f.split ? '出口分裂' : f.blocked ? '含 403' : f.errs ? '访问异常' : '地区不支持', 'alert'] : ['直达一致', 'ok'])),
+      c('③ 设备指纹', '已留档 · 非告警', 'neutral'),
+      c('④ 出口网络', ...(!q ? ['离线未测', 'neutral'] : nt || ['未判别', 'neutral'])),
+      c('⑤ 系统与地区', ...(!q ? ['未测对齐', 'neutral'] : tzAlert ? ['时区偏离', 'alert'] : q.timezone_alignment === 'aligned' ? ['基本一致', 'ok'] : ['未知', 'neutral'])),
+      c('⑥ 使用节律', ...(!r || !r.found ? ['未统计', 'neutral'] : r.nightShare >= 0.35 ? ['凌晨偏高', 'alert'] : ['作息正常', 'ok'])),
+    ];
+  }
+
   function receiptCaption(model) {
     var b = model.bill, qName = model.quadrant && model.quadrants && model.quadrants[model.quadrant];
     return receipt.buildCaption({
       source: 'local', kind: model.banned ? 'banned' : b ? 'bill' : 'scan', quote: model.heroQuote,
       title: qName || model.envStatus, envStatus: model.envStatus, profile: model.profileLabel,
+      riskSummary: !b && !model.banned ? model.riskSummary : '',
       plan: model.banned ? model.bannedUsd : b && b.plan, usd: b && b.usd, ratio: b && b.hasUsage ? b.ratio : '',
       tierName: b && b.tierName, partial: !!(b && b.partial), hasUsage: b ? b.hasUsage : undefined, free: !!model.isFree,
       region: model.regionGreeting, holder: model.holder, host: REPO_LABEL,
@@ -534,8 +561,11 @@
     var banned = !!info.banned;
     var isFree = !!info.isFree;
     var who = holderView(clean, holder, showRegion);
-    const bill = !banned && !isFree && plan > 0 ? billView(clean, plan) : null;
+    const bill = !banned && !isFree && info.showBill !== false && plan > 0 ? billView(clean, plan) : null;
     const usage = bill ? clean.tokenBill : null;
+    const riskGrid = buildRiskGrid(clean);
+    const alertItems = riskGrid.filter((item) => item.state === 'alert');
+    const riskSummary = alertItems.length ? alertItems.length + ' 类风控信号偏显眼' : '';
     const done = clean.anchors.filter((item) => clean.kind === 'scan' ? ['present', 'absent'].includes(item.status) : item.status !== 'INCOMPARABLE');
     const incompCount = clean.anchors.length - done.length;
     const envRow = clean.kind === 'scan' ? environmentRow(clean) : null;
@@ -554,8 +584,7 @@
     const sections = [{ role: 'risk', heading: `风控环境状态：${envStatus}`,
       lines: [`完成核查 ${done.length} 项 · 档位：${profileLabel} · 不带环境明细`, envHint] }];
     var quoteIndex = info.quoteIndex || 0;
-    var lowP = !!(bill && bill.partial && bill.numeric != null && bill.numeric < 1);
-    var highP = !!(bill && bill.partial && bill.numeric != null && bill.numeric >= 1);
+    var lowP = !!(bill && bill.lowP), highP = !!(bill && bill.highP);
     var tier = bill && bill.numeric != null && !lowP ? computePowerTier(bill.numeric, quotes) : null;
     var detail = info.detail || (plan ? ('月费 $' + formatMoney(plan)) : '免费号 $0');
     var month = clean.date && /^\d{4}-\d{2}/.test(clean.date) ? clean.date.slice(0, 7) + ' 实测账单' : '';
@@ -590,7 +619,12 @@
       holder: who.holder, regionGreeting: who.regionGreeting, displayHolder: who.displayHolder,
       regionHot: who.regionHot, shareLine: who.shareLine, verified: !!verified, kind: clean.kind,
       kindLabel: KIND_LABEL[clean.kind], profileLabel, doneCount: done.length, envRow: banned ? 'check' : envRow,
-      envStatus, envHint,
+      envStatus, envHint, riskGrid, riskSummary,
+      hiddenBillUsd: !banned && !bill && clean.tokenBill && clean.tokenBill.usd > 0 ? clean.tokenBill.usd : 0,
+      riskRankLabel: riskSummary || (envRow === 'steady' ? '已查项未见踩雷信号' : '建议联网或第二档复测'),
+      riskSubLine: alertItems.length
+        ? '重点关注：' + alertItems.map((it) => it.status === '出口分裂' ? '出口分裂' : it.label.replace(/^[①-⑥]\s*/, '')).join(' · ')
+        : '已核查 ' + done.length + ' 项 · 设备指纹仅作留档',
       bill: bill ? { window: usage.window, usd: usage.usd, plan, ratio: bill.ratio, partial: bill.partial,
         hasUsage: bill.hasUsage, lowP, highP, head: bh, detail, tierName: tier && tier.name, tierQuote: heroQuote, month, honesty: BILL_HONESTY } : null,
       title: 'CLAUDE 风控体检小票 · 本机实测版',
@@ -747,7 +781,7 @@
   }
 
   function drawLocalReceipt(model, meme) {
-    var b = model.bill, ban = model.banned, free = model.isFree, plan = b && formatMoney(b.plan);
+    var b = model.bill, ban = model.banned, free = model.isFree, plan = b && formatMoney(b.plan), pure = !ban && !b;
     return receipt.drawReceipt({
       timestampLabel: model.bjtLabel || receipt.beijingTime(model.generatedAtMs).label,
       generatedAtMs: model.generatedAtMs,
@@ -758,29 +792,32 @@
       stampBottom: model.verified ? '本机实测钢印' : '离线载入 · 未核验',
       stampHot: !!model.verified,
       stampDouble: true,
-      memeNote: !model.quadrant ? '示例配图 · 非账号判定' : '',
+      memeNote: !pure && !model.quadrant ? '示例配图 · 非账号判定' : '',
       tone: model.envRow === 'check' ? 'check' : model.envRow === 'steady' ? 'steady' : 'unknown',
       envChip: model.envStatus,
       costChip: ban ? (free ? '免费号 $0' : '实付 $' + formatMoney(model.bannedUsd || 0))
         : b ? b.detail : (model.profileLabel || '本机实测'),
-      extraChip: !free && model.appleTax ? '含苹果税' : '',
+      extraChip: !free && !pure && model.appleTax ? '含苹果税' : '',
       heroEyebrow: ban ? (free ? '零成本撞风控' : '封号战损（通常不退月费）')
-        : b ? '近 30 天月费回本倍率' : '本机风控体检',
+        : b ? '近 30 天月费回本倍率' : '本机风控体检结论',
       heroValue: ban ? (free ? '$0 秒封' : model.bannedUsd > 0 ? '血亏 $' + formatMoney(model.bannedUsd) : '已封号')
         : b ? (!b.hasUsage ? '尚无可计价样本' : b.lowP ? '部分统计' : (b.highP ? '至少 ' : '') + b.ratio)
         : (model.envStatus === '资料不足' ? '待补核查' : model.envStatus),
       rankLabel: ban ? (free ? '零元体验风控' : 'Dario 天使投资人')
         : b && b.lowP ? '暂不判回本'
-        : b && b.tierName ? b.tierName : '核查 ' + model.doneCount + ' 项',
+        : b && b.tierName ? b.tierName : model.riskRankLabel,
       subLine: ban ? (free ? '先查清环境再重开' : (model.bannedUsd > 0 ? '月付 $' + formatMoney(model.bannedUsd) + ' · ' : '') + '血本无归')
         : b ? '实付 $' + plan + (!b.hasUsage ? ' · 尚无可计价样本'
           : (b.highP ? ' · 至少估用 $' : ' · 估用 $') + b.usd.toFixed(2) + (b.lowP ? ' · ' + b.ratio + '（仅已计价）' : b.partial ? '（仅已计价部分）' : ''))
-        : (model.verified ? '本机实测 · 未开账单' : '离线导入 · 未开账单'),
-      cardFoot: (model.profileLabel ? model.profileLabel + ' · ' : '') + (b && model.quadrant ? model.quadrants[model.quadrant]
-        : (b && b.partial ? '仅按已计价部分估算' : model.envHint)),
+        : model.riskSubLine,
+      cardFoot: pure
+        ? (model.hiddenBillUsd > 0 ? '另：本地已计价部分估用 $' + model.hiddenBillUsd.toFixed(2) + '（默认不入主位）' : '只读本机信号，不代表官方封禁判定')
+        : (model.profileLabel ? model.profileLabel + ' · ' : '') + (b && model.quadrant ? model.quadrants[model.quadrant]
+          : (b && b.partial ? '仅按已计价部分估算' : model.envHint)),
       quote: model.heroQuote || MINIMAL_FALLBACK_QUOTE,
       quadrants: model.quadrants,
       stampedKey: model.quadrant,
+      riskGrid: pure ? model.riskGrid : null,
       siteLabel: REPO_LABEL,
       disclaimer: '本机单设备估算，非官方安全或封禁判定',
       qr: model.qr,
@@ -886,11 +923,8 @@
     const proc = isDiff ? '快照对比不重扫进程'
       : clean.processState === 'seen' ? '命中样本进程：' + (hits.length ? hits.map((hit) => (hit.category || hit.title) + ' ×' + hit.count).join('、') : '有线索')
       : PROCESS_SUMMARY[clean.processState].split('：')[0];
-    const domRows = q ? Object.values(q.domains) : [];
-    const blocked = domRows.filter((row) => row.http_state === 'blocked_403').length;
-    const errs = domRows.filter((row) => row.http_state === 'timeout' || row.http_state === 'network_error').length;
-    const split = q && (q.domain_route_consistent === 'country_mismatch' || q.dual_stack_consistency === 'country_mismatch' || q.proxy_route_consistency === 'proxied_split_country');
-    const domText = q ? `4 个核心域名已测（${ns(q.domain_route_consistent)}${blocked ? `，${blocked} 个 403` : ''}${errs ? `，${errs} 个超时/错误` : ''}${split ? '，存在出口分裂' : ''}）`
+    const f = networkFlags(q);
+    const domText = q ? `4 个核心域名已测（${ns(q.domain_route_consistent)}${f.blocked ? `，${f.blocked} 个 403` : ''}${f.errs ? `，${f.errs} 个超时/错误` : ''}${f.split ? '，存在出口分裂' : ''}）`
       : '本次离线，未测网络出口';
     const cnt = (tiers) => clean.anchors.filter((a) => tiers.includes(a.tier) && (isDiff ? a.status !== 'INCOMPARABLE' : a.status === 'present')).length;
     const rows = [
@@ -1050,6 +1084,8 @@
       OFFLINE_PLANS.unshift({ key: 'custom', text: '自填 $' + formatMoney(bill.plan), base: bill.plan, personal: false, custom: true });
     }
     let planKey = bill ? (STANDARD_BASE[bill.plan] || 'custom') : 'Ultra';
+    const initMetrics = bill ? billView(clean, bill.plan) : null;
+    let showBill = !!(bill && initMetrics && initMetrics.hasUsage && !initMetrics.lowP);
     let appleOn = false, extraRaw = '0', quoteIndex = Math.floor(Math.random() * 1000);
     let bannedOn = false, freeOn = false, detailed = false, holder = '', regionOn = true;
     let safeModel, viewModel, paintSeq = 0;
@@ -1061,6 +1097,13 @@
     const extraInput = el(doc, 'input', { id: 'offline-extra', type: 'number', min: '0', max: '5000', step: '1', value: '0', 'aria-label': '额外配套月成本' });
     const bannedInput = chk('local-banned');
     const freeInput = chk('local-free');
+    const billToggleInput = clean.kind === 'scan' && bill ? chk('local-show-bill') : null;
+    if (billToggleInput) {
+      billToggleInput.checked = showBill;
+      billToggleInput.addEventListener('change', () => { showBill = billToggleInput.checked; updateCard(); });
+    }
+    const costHint = h('p', 'bill-hint');
+    const costBody = h('div', 'bill-body');
     const costPanel = h('section', 'panel bill-panel');
     const posterImg = el(doc, 'img', { className: 'local-receipt-img', alt: 'CLAUDE 风控体检小票 · 本机实测版' });
     posterImg.style.cssText = 'display:block;width:100%;height:auto;border:1px solid #b5a48b;background:#f9f0dc';
@@ -1081,14 +1124,15 @@
       });
     }
     function updateCard() {
-      const showCost = !!(bill || (bannedOn && !freeOn));
-      const picked = showCost ? offlineCost() : null;
+      const expandCost = !!((bill && showBill) || (bannedOn && !freeOn));
+      const collapseBill = !!(bill && !showBill && !bannedOn);
+      const picked = expandCost ? offlineCost() : null;
       const pay = freeOn ? 0 : (picked ? picked.cost.totalUsd : 0);
-      const metrics = bill && !bannedOn && !freeOn ? billView(clean, pay) : null;
+      const metrics = bill && showBill && !bannedOn && !freeOn ? billView(clean, pay) : null;
       const allowRegion = regionOn && !!(clean.networkQuality && clean.networkQuality.egress_country);
       if (freeOn && appleOn) { appleOn = false; appleInput.checked = false; }
       const passInfo = {
-        quoteIndex, detail: freeOn ? '免费号 $0' : (picked ? picked.detail : '未附账单'),
+        quoteIndex, showBill, detail: freeOn ? '免费号 $0' : (picked ? picked.detail : '未附账单'),
         banned: bannedOn, isFree: freeOn, appleTax: !freeOn && !!(picked && picked.cost.appleTax),
         receiptQuotes: anthro.receipt_quotes,
       };
@@ -1098,11 +1142,19 @@
         viewModel.holder = holder;
         viewModel.warning = '自留明细（勿直接发群） · ' + (viewModel.warning || '含环境信息');
       }
-      costPanel.hidden = !showCost;
+      costPanel.hidden = !expandCost && !collapseBill;
+      costBody.hidden = !expandCost;
+      costHint.hidden = !collapseBill;
+      if (collapseBill) {
+        costHint.textContent = !initMetrics.hasUsage
+          ? '近 30 天尚无可计价样本，已默认只出纯风控小票；勾选上方开关可叠加。'
+          : initMetrics.lowP ? '已计价部分估用 ' + usd(bill.usd) + '（部分统计，默认不入主位）；勾选上方开关可叠加。'
+          : '已隐藏 30 天用量与月费，小票仅展示纯风控体检；勾选上方开关可切回回本四象限。';
+      }
       ratioText.textContent = bannedOn
         ? (freeOn ? '免费号 $0 · 刚被封号' : (picked ? picked.detail + ' · 刚被封号' : ''))
         : freeOn ? '免费号 $0'
-        : bill && picked ? picked.detail + ' · ' + (metrics ? metrics.ratio + (metrics.partial ? '（仅已计价部分）' : '') : '') : '';
+        : bill && showBill && picked ? picked.detail + ' · ' + (metrics ? metrics.ratio + (metrics.partial ? '（仅已计价部分）' : '') : '') : '';
       if (appleInput) appleInput.disabled = freeOn || (picked ? !picked.row.personal : false);
       if (!detailed) {
         shareCard.replaceChildren(
@@ -1111,9 +1163,9 @@
           h('div', 'sr-only', 0, [
             h('strong', 0, safeModel.title),
             h('span', 'stamp-text' + (safeModel.verified ? ' is-verified' : ''), safeModel.subtitle),
-            (safeModel.displayHolder || safeModel.holder) ? h('p', 'holder-line' + (safeModel.regionHot ? ' is-hot' : ''), safeModel.displayHolder || ('持票人：' + safeModel.holder)) : null,
+            safeModel.displayHolder ? h('p', 'holder-line' + (safeModel.regionHot ? ' is-hot' : ''), safeModel.displayHolder) : null,
             h('strong', 0, '风控环境状态：' + safeModel.envStatus + (safeModel.banned && safeModel.isFree ? ' · 免费号 $0' : '')),
-            safeModel.bill ? h('span', 0, safeModel.bill.head + (safeModel.bill.tierName ? ' · ' + safeModel.bill.tierName : '')) : null,
+            safeModel.bill ? h('span', 0, safeModel.bill.head + (safeModel.bill.tierName ? ' · ' + safeModel.bill.tierName : '')) : (!safeModel.banned ? h('span', 0, safeModel.riskRankLabel) : null),
             safeModel.heroQuote ? h('p', 'local-quote-hero', '「' + safeModel.heroQuote + '」') : null,
             safeModel.quadrant && safeModel.quadrants ? h('span', 'stamped', '✓ ' + safeModel.quadrants[safeModel.quadrant]) : null,
             h('p', 0, safeModel.shareLine),
@@ -1197,13 +1249,14 @@
       quoteButton,
     ]);
     const safeBar = h('p', 'safe-bar', '发群安全已确认：0 IP · 0 硬件码 · 0 路径 · 0 进程名 · 0 聊天正文');
+    const billToggle = billToggleInput ? h('label', 'region-toggle', 0, [billToggleInput, h('span', 0, '小票叠加 30 天用量与月费')]) : null;
     body.appendChild(h('div', 'share-grid', 0, [shareCard, h('div', 'share-side', 0, [
       h('h3', 0, 'CLAUDE 风控体检小票'),
       safeBar,
       h('p', 'muted small', '此处只生成脱敏安全版小票，放心发微信群 / 飞书 / X。自留明细已收进下方折叠区，防止误发。'),
-      localFlags, holderLabel, regionToggle, shareActions, shareStatus, shareText,
+      localFlags, holderLabel, regionToggle, billToggle, shareActions, shareStatus, shareText,
     ])]));
-    costPanel.append(...[
+    costBody.append(...[
       h('p', 'kicker', bill ? `锦上添花 · 近 ${bill.window} 天 · 本地 Claude Code` : '封号战损套餐（用来算亏了多少）'),
       bill ? h('h3', 0, '等值 API 费用 ' + usd(bill.usd)) : null,
       ratioText, planButtons,
@@ -1214,6 +1267,7 @@
       bill ? h('p', 'muted small', `参考价估算｜${bill.responses} 条响应 · ${bill.tokens.toFixed(2)} M · ${bill.unpriced} 未计价 · ${bill.errors} 异常${bill.truncated ? ` · ${bill.truncated} 裁剪` : ''}。`) : null,
       bill && bill.responses === 0 ? h('p', 'small', '没有可用响应，不代表实际用量为零。') : null,
     ].filter(Boolean));
+    costPanel.append(costHint, costBody);
     body.appendChild(costPanel);
     updateCard();
     const techStatus = el(doc, 'span', { className: 'small copy-feedback', role: 'status' });
@@ -1430,6 +1484,7 @@
       sanitizeHolder,
       regionGreeting,
       buildShareCardModel,
+      buildRiskGrid,
       renderShareMarkdown,
       receiptCaption,
       selectMemeKey,

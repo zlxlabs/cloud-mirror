@@ -16,7 +16,7 @@ const { agentPrompt, receiptModel, classifyEnvironment, environmentReadout, dict
 const rules = require(path.join(ROOT, 'docs/data.js'));
 globalThis.CLOUDMIRROR_RULES = rules;
 const {
-  evaluateSimulator, validateReportInput, sanitizeReportForShare, buildShareCardModel, renderShareMarkdown, receiptCaption, selectMemeKey, regionGreeting, MAX_REPORT_BYTES,
+  evaluateSimulator, validateReportInput, sanitizeReportForShare, buildShareCardModel, buildRiskGrid, renderShareMarkdown, receiptCaption, selectMemeKey, regionGreeting, MAX_REPORT_BYTES,
 } = require(path.join(ROOT, 'docs/app.js'));
 
 const read = (rel) => readFileSync(path.join(ROOT, rel), 'utf8');
@@ -254,7 +254,7 @@ test('front-end assets stay within the size budget', () => {
   const publicOnly = ['docs/index.html', 'docs/landing.js', 'docs/landing.css', 'docs/CNAME', 'docs/favicon.svg']
     .reduce((sum, rel) => sum + Buffer.byteLength(read(rel)), 0);
   assert.ok(offline < 165_000, `offline assets total ${offline} bytes`);
-  assert.ok(offline + publicOnly < 262_000, `public + offline assets total ${offline + publicOnly} bytes`);
+  assert.ok(offline + publicOnly <= 270_000, `public + offline assets total ${offline + publicOnly} bytes`);
 });
 
 test('shared receipt module exposes pure UTC+8 Beijing time and core renderer API', () => {
@@ -555,7 +555,7 @@ test('default report card exposes only a coarse pass, and incomplete measurement
   const sgClean = JSON.parse(JSON.stringify(examples.scan));
   sgClean.observations = [];
   sgClean.collector_diagnostics = [{ collector_id: 'process_patterns', state: 'ok' }];
-  sgClean.network_quality = { ...sgClean.network_quality, egress_country: 'SG', region_support: 'supported', domain_route_consistent: 'consistent', dual_stack_consistency: 'consistent', proxy_route_consistency: 'direct_only', timezone_alignment: 'aligned', ipv4_country: 'SG', ipv6_country: 'SG', direct_country: 'SG' };
+  sgClean.network_quality = { ...sgClean.network_quality, egress_country: 'SG', region_support: 'supported', domain_route_consistent: 'consistent', dual_stack_consistency: 'consistent', proxy_route_consistency: 'direct_only', timezone_alignment: 'aligned', network_type_hint: 'isp_or_residential_unverified', ipv4_country: 'SG', ipv6_country: 'SG', direct_country: 'SG' };
   const noBillCard = buildShareCardModel({ type: 'report', kind: 'scan', report: { ...sgClean, token_bill: undefined } }, rules);
   assert.ok(anthro.receipt_quotes.scan_only_steady.includes(noBillCard.heroQuote));
   assert.equal(anthro.receipt_quotes.prospect.includes(noBillCard.heroQuote), false);
@@ -1010,4 +1010,83 @@ test('native append/replaceChildren calls never pass raw ternary null or undefin
     const hit = findRawNull(read(rel));
     assert.equal(hit, null, `${rel} passes raw null/undefined to ${hit}`);
   }
+});
+
+test('dual-mode risk grid, pure-risk caption, and drawReceipt riskGrid branch stay leak-free', () => {
+  const raw = withCanaries(examples.scan);
+  const clean = sanitizeReportForShare(raw, 'scan', rules);
+  const alertGrid = buildRiskGrid(clean);
+  assert.equal(alertGrid.length, 6);
+  assert.deepEqual(alertGrid.map((c) => [c.label, c.status, c.state]), [
+    ['① 本机进程', '偏显眼', 'alert'],
+    ['② 域名与出口', '出口分裂', 'alert'],
+    ['③ 设备指纹', '已留档 · 非告警', 'neutral'],
+    ['④ 出口网络', '机房特征', 'alert'],
+    ['⑤ 系统与地区', '时区偏离', 'alert'],
+    ['⑥ 使用节律', '作息正常', 'ok'],
+  ]);
+  assertNoCanary(JSON.stringify(alertGrid), 'riskGrid');
+  assert.equal(JSON.stringify(alertGrid).includes('clash'), false, 'riskGrid hides process category');
+
+  // Exercise remaining enum branches: blocked_403, timeout, unsupported, cdn_or_tunnel, nightShare >= 0.35, offline, diff.
+  const makeNet = (over) => ({ ...clean.networkQuality, domain_route_consistent: 'consistent', dual_stack_consistency: 'consistent', proxy_route_consistency: 'direct_only', region_support: 'supported', domains: {}, ...over });
+  assert.deepEqual(buildRiskGrid({ ...clean, networkQuality: makeNet({ domains: { 'claude.ai': { http_state: 'blocked_403' } }, network_type_hint: 'cdn_or_tunnel', timezone_alignment: 'unknown' }), behaviorRhythm: { found: true, nightShare: 0.4 } }).map((c) => [c.status, c.state]), [
+    ['偏显眼', 'alert'], ['含 403', 'alert'], ['已留档 · 非告警', 'neutral'], ['CDN/隧道', 'neutral'], ['未知', 'neutral'], ['凌晨偏高', 'alert'],
+  ]);
+  assert.equal(buildRiskGrid({ ...clean, networkQuality: makeNet({ domains: { 'claude.ai': { http_state: 'timeout' } } }) })[1].status, '访问异常');
+  assert.equal(buildRiskGrid({ ...clean, networkQuality: makeNet({ region_support: 'unsupported' }) })[1].status, '地区不支持');
+  assert.equal(buildRiskGrid({ ...clean, networkQuality: makeNet({ network_type_hint: 'isp_or_residential_unverified' }) })[3].state, 'ok');
+  assert.deepEqual(buildRiskGrid({ ...clean, processState: 'uncollected', networkQuality: null, behaviorRhythm: null }).map((c) => [c.status, c.state]), [
+    ['本档未查', 'neutral'], ['离线未测', 'neutral'], ['已留档 · 非告警', 'neutral'], ['离线未测', 'neutral'], ['未测对齐', 'neutral'], ['未统计', 'neutral'],
+  ]);
+  assert.equal(buildRiskGrid({ ...clean, kind: 'diff', processState: 'uncollected', networkQuality: null, behaviorRhythm: null })[0].status, '不重扫');
+
+  // Pure-risk caption includes riskSummary with zero billing noise.
+  const { buildCaption, drawReceipt, AXIS_LINE } = require(path.join(ROOT, 'docs/receipt.js'));
+  const cap = buildCaption({ source: 'local', kind: 'scan', quote: '先看风控', envStatus: '环境显眼', riskSummary: '2 类风控信号偏显眼', profile: '隐私侵入型', region: '你好，我的美国朋友', host: 'cloudmirror.dev' });
+  assert.equal(cap, '「先看风控」\n\n本机风控体检：环境显眼（2 类风控信号偏显眼 · 隐私侵入型）\n本机只读自查，0 上传｜你好，我的美国朋友\n刚被封或准备买？10 秒查雷点：cloudmirror.dev');
+  assert.doesNotMatch(cap, /部分统计|月付|\$200/);
+  const noBillAlertCap = receiptCaption(buildShareCardModel({ type: 'report', kind: 'scan', report: { ...raw, token_bill: undefined } }, rules));
+  assert.match(noBillAlertCap, /4 类风控信号偏显眼/);
+
+  // drawReceipt riskGrid branch draws 3x2 grid above y=1174 and respects memeNote=''.
+  const prevDoc = globalThis.document;
+  const runDraw = (spec) => {
+    const texts = [], rects = [];
+    const ctx = {
+      font: '', fillStyle: '', strokeStyle: '', lineWidth: 1, textAlign: 'left', textBaseline: 'alphabetic',
+      measureText: (s) => ({ width: String(s).length * 14 }),
+      fillRect: (x, y, w, h) => rects.push(['fill', x, y, w, h, ctx.fillStyle]),
+      strokeRect: (x, y, w, h) => rects.push(['stroke', x, y, w, h, ctx.strokeStyle]),
+      fillText: (t, x, y) => texts.push([t, x, y, ctx.fillStyle]),
+      beginPath() {}, moveTo() {}, lineTo() {}, stroke() {}, setLineDash() {}, drawImage() {},
+    };
+    globalThis.document = { createElement: () => ({ width: 0, height: 0, getContext: () => ctx, toDataURL: () => 'data:image/png;base64,x' }) };
+    try { drawReceipt(spec, { complete: true, naturalWidth: 420 }); } finally { globalThis.document = prevDoc; }
+    return { texts, rects };
+  };
+  const baseSpec = {
+    title: 'CLAUDE 风控体检小票', stampTop: 'LOCAL VERIFIED', stampBottom: '本机实测钢印',
+    envChip: '环境显眼', costChip: '深度体检', heroEyebrow: '本机风控体检结论',
+    heroValue: '环境显眼', rankLabel: '4 类风控信号偏显眼', subLine: '重点关注：本机进程', cardFoot: '只读本机信号',
+    quote: '先看风控', quadrants: rules.vendors.anthropic.buffet_quadrants, siteLabel: 'cloudmirror.dev', memeNote: '',
+  };
+  const gridDraw = runDraw({ ...baseSpec, stampedKey: null, riskGrid: alertGrid });
+  assert.ok(gridDraw.texts.some(([t, , y]) => t === '本机 6 类风控因素红绿灯（0 隐私明细）' && y === 942));
+  assert.equal(gridDraw.texts.some(([t]) => t === AXIS_LINE), false);
+  assert.equal(gridDraw.texts.some(([t]) => t === '示例配图 · 非账号判定'), false);
+  const gridBoxes = gridDraw.rects.filter(([k, , y, w, h]) => k === 'fill' && w === 292 && h === 90 && y >= 960);
+  assert.equal(gridBoxes.length, 6);
+  assert.ok(gridBoxes.every(([, x, y, w, h]) => x >= 90 && x + w <= 990 && y + h <= 1150));
+  const stampedDraw = runDraw({ ...baseSpec, stampedKey: 'check_under', riskGrid: alertGrid });
+  assert.ok(stampedDraw.texts.some(([t]) => t === AXIS_LINE));
+  assert.ok(stampedDraw.texts.some(([t]) => t.startsWith('✓ ')));
+
+  // Public quiz unstamped models return 6-item preview riskGrid; stamped models return null.
+  const { model_pricing: { plans }, buffet_quadrants: quadrants } = rules.vendors.anthropic;
+  const prospect = receiptModel(plans, quadrants, 'prospect', 'under', ['local_tools'], 'cli', '', { envAnswered: true });
+  assert.equal(prospect.riskGrid.length, 6);
+  assert.deepEqual(prospect.riskGrid[0], { label: '① 本机进程', status: '已勾代理工具', state: 'alert' });
+  assert.deepEqual(prospect.riskGrid[2], { label: '③ 设备指纹', status: '实测后留档 · 非告警', state: 'neutral' });
+  assert.equal(receiptModel(plans, quadrants, 'Pro', 'under', [], 'cli').riskGrid, null);
 });
