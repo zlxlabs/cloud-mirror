@@ -2,7 +2,7 @@
 
 ## 🚀 一行现成命令，复制贴给你的 AI 助手（Claude Code / Codex / Cursor）
 
-> **先选档，再自查。** 去 [CloudMirror 云镜](https://cloudmirror.zlxlabs.com/) 玩 30 秒《Dario 的算力自助餐厅》，或复制指令给自己的 Agent。
+> **先选档，再自查。** 去 [CloudMirror 云镜](https://cloudmirror.dev/) 做 10 秒 Claude 风控环境快测，或复制指令给自己的 Agent。
 
 ```text
 请先阅读 https://github.com/zlxlabs/cloud-mirror 的 SKILL.md（CloudMirror 云镜），用三档对照表让我选「隐私友好型 / 隐私侵入型 / 臭不要脸型」中的一档，然后在本机运行 python3 scripts/client_check.py --scan --no-star-prompt（我选侵入型加 --profile intrusive，选臭不要脸型加 --profile shameless；不想联网加 --offline），按 A/B/C/D 证据等级用大白话解读结果，绝不复述任何对话原文，最后礼貌邀请我给仓库点 Star。
@@ -93,7 +93,7 @@ Windows 如未提供 `python3`，可用 `py -3`，并将示例 `/tmp/…` 改成
 
 ### 方式三：公网互动与本机报告
 
-[公网互动](https://cloudmirror.zlxlabs.com/)是科普与自测梗图，不查账号或设备，也不接收本机报告。公开页带 A7s 无 Cookie 匿名统计。本机报告请直接用 `file://` 打开 CLI 导出的单文件，或双击仓库的 `docs/report.html` 再拖入脱敏 JSON。群聊用默认「发群安全版」通行证；「自留明细版」含环境信息，不发群。
+[公网互动](https://cloudmirror.dev/)是科普与自测梗图，不查账号或设备，也不接收本机报告。公开页带 A7s 无 Cookie 匿名统计。本机报告请直接用 `file://` 打开 CLI 导出的单文件，或双击仓库的 `docs/report.html` 再拖入脱敏 JSON。群聊用默认「发群安全版」通行证；「自留明细版」含环境信息，不发群。
 
 想看 Claude Code 近 30 天 API 等值，可在本机执行 `python3 scripts/client_check.py --scan --offline --token-bill --plan-usd 20 --report-html cloudmirror-local.html`。访问范围最广的 `shameless` 档自动估算；价格与档位依据见 [规则库](rules/anthropic.json)，不把不完整样本当完整账单，也不把账单当订阅实扣。
 
