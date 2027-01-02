@@ -1,6 +1,7 @@
 """Local artifact locations, desktop handoff, and the Agent delivery projection."""
 
 import datetime as dt
+import errno
 import json
 import os
 import re
@@ -25,27 +26,74 @@ _USER_ERRORS = {'RULES-PATH', 'RULES-PERMISSION', 'OUTPUT-EXISTS', 'OUTPUT-SYMLI
                 'INVALID-PROFILE', 'CLI-USAGE'}
 
 
-def resolve_auto_path(kind):
-    folder, tag, extension = _AUTO_NAMES[kind]
+_READONLY_ERRNOS = frozenset((errno.EACCES, errno.EROFS, errno.EPERM))
+
+
+def _auto_root_candidates():
     if sys.platform == 'win32':
         base = Path(os.environ.get('LOCALAPPDATA') or tempfile.gettempdir())
-    else:
-        base = Path.home() / '.cache'
-    root = base / 'cloudmirror'
+        return [(base / 'cloudmirror', False)]
+    candidates = []
+    xdg = os.environ.get('XDG_CACHE_HOME')
+    if xdg and xdg.strip():
+        candidates.append((Path(xdg).expanduser() / 'cloudmirror', False))
+    candidates.append((Path.home() / '.cache' / 'cloudmirror', False))
+    candidates.append((Path(tempfile.gettempdir()) / f'cloudmirror-{os.getuid()}', True))
+    unique = []
+    seen = set()
+    for root, strict_root in candidates:
+        if root not in seen:
+            seen.add(root)
+            unique.append((root, strict_root))
+    return unique
+
+
+def _check_auto_dir(path, *, strict_mode):
+    info = path.lstat()
+    if not stat.S_ISDIR(info.st_mode) or getattr(info, 'st_file_attributes', 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+        raise PermissionError('unsafe auto output directory')
+    if os.name != 'nt':
+        mode = stat.S_IMODE(info.st_mode)
+        # Older update-state writers may already own the shared cache root with mode 0755.
+        if info.st_uid != os.getuid() or mode & 0o022 or (strict_mode and mode != 0o700):
+            raise PermissionError('auto output directory is not private')
+
+
+def _prepare_auto_dir(root, folder, *, strict_root):
     directory = root / folder
     if directory.resolve().is_relative_to(ROOT):
         raise PermissionError('auto output must be outside the installation')
-    base.mkdir(parents=True, exist_ok=True)
-    for path in (root, directory):
-        path.mkdir(mode=0o700, exist_ok=True)
-        info = path.lstat()
-        if not stat.S_ISDIR(info.st_mode) or getattr(info, 'st_file_attributes', 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
-            raise PermissionError('unsafe auto output directory')
-        if os.name != 'nt':
-            mode = stat.S_IMODE(info.st_mode)
-            # Older update-state writers may already own the shared cache root with mode 0755.
-            if info.st_uid != os.getuid() or mode & 0o022 or (path == directory and mode != 0o700):
-                raise PermissionError('auto output directory is not private')
+    root.parent.mkdir(parents=True, exist_ok=True)
+    for path, strict_mode in ((root, strict_root), (directory, True)):
+        try:
+            _check_auto_dir(path, strict_mode=strict_mode)
+            continue
+        except FileNotFoundError:
+            pass
+        try:
+            path.mkdir(mode=0o700)
+        except FileExistsError:
+            pass
+        _check_auto_dir(path, strict_mode=strict_mode)
+    if os.name != 'nt':
+        fd, probe = tempfile.mkstemp(prefix='.cloudmirror-probe-', dir=directory)
+        try:
+            os.close(fd)
+        finally:
+            Path(probe).unlink(missing_ok=True)
+    return directory
+
+
+def resolve_auto_path(kind):
+    folder, tag, extension = _AUTO_NAMES[kind]
+    candidates = _auto_root_candidates()
+    for index, (root, strict_root) in enumerate(candidates):
+        try:
+            directory = _prepare_auto_dir(root, folder, strict_root=strict_root)
+            break
+        except OSError as exc:
+            if sys.platform == 'win32' or exc.errno not in _READONLY_ERRNOS or index == len(candidates) - 1:
+                raise
     stamp = dt.datetime.now().strftime('%Y%m%d-%H%M%S')
     return directory.resolve() / f'cloudmirror-{tag}-{stamp}-{secrets.token_hex(2)}.{extension}'
 

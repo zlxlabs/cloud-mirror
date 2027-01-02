@@ -1,5 +1,6 @@
 import contextlib
 import datetime as dt
+import errno
 import io
 import json
 import os
@@ -130,6 +131,181 @@ class DeliveryTests(unittest.TestCase):
         self.assertEqual(path, next_path)
         self.assertEqual(json.loads(existing.read_bytes()), {'fixture': 1})
         self.assertEqual(json.loads(next_path.read_bytes()), {'fixture': 2})
+
+    def test_auto_output_respects_xdg_cache_home_outside_repo(self):
+        if os.name == 'nt':
+            return
+        xdg = self.home / 'xdg-cache'
+        self.env['XDG_CACHE_HOME'] = str(xdg)
+        report = self.cli('--agent', '--scan', '--offline', '--report-html', 'auto', '--no-open')
+        report_path = Path(self.payload(report)['report_html_path'])
+        snapshot = self.cli('--agent', '--snapshot', 'auto')
+        snapshot_path = Path(self.payload(snapshot)['snapshot_path'])
+        for path, folder, tag, ext in (
+            (report_path, 'reports', 'local', 'html'),
+            (snapshot_path, 'snapshots', 'before', 'json'),
+        ):
+            self.assertTrue(path.is_file())
+            self.assertFalse(path.is_relative_to(ROOT))
+            self.assertEqual(path.parent, xdg / 'cloudmirror' / folder)
+            self.assertRegex(path.name, rf'^cloudmirror-{tag}-\d{{8}}-\d{{6}}-[0-9a-f]{{4}}\.{ext}$')
+            self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+            self.assertEqual(stat.S_IMODE(path.parent.stat().st_mode), 0o700)
+            self.assertEqual(stat.S_IMODE(path.parent.parent.stat().st_mode), 0o700)
+        self.assertFalse((self.home / '.cache' / 'cloudmirror').exists())
+
+    def test_readonly_home_cache_falls_back_to_private_temp_dir(self):
+        if os.name == 'nt':
+            return
+        self.env.pop('XDG_CACHE_HOME', None)
+        cache = self.home / '.cache'
+        cache.mkdir(mode=0o700)
+        cache.chmod(0o500)
+        self.addCleanup(cache.chmod, 0o700)
+        sandbox_tmp = self.home / 'sandbox-tmp'
+        sandbox_tmp.mkdir(mode=0o700)
+        self.env['TMPDIR'] = str(sandbox_tmp)
+        expected_root = sandbox_tmp / f'cloudmirror-{os.getuid()}'
+        expected_dir = expected_root / 'reports'
+
+        with patch.dict(os.environ, self.env, clear=True), patch.object(tempfile, 'tempdir', None):
+            direct = delivery.resolve_auto_path('report')
+        self.assertEqual(direct.parent, expected_dir)
+        self.assertFalse(direct.is_relative_to(ROOT))
+        self.assertEqual(stat.S_IMODE(expected_root.stat().st_mode), 0o700)
+        self.assertEqual(stat.S_IMODE(expected_dir.stat().st_mode), 0o700)
+        self.assertEqual(list(expected_dir.glob('.cloudmirror-probe-*')), [])
+
+        result = self.cli('--agent', '--scan', '--offline', '--report-html', 'auto', '--no-open')
+        path = Path(self.payload(result)['report_html_path'])
+        self.assertTrue(path.is_file())
+        self.assertFalse(path.is_relative_to(ROOT))
+        self.assertEqual(path.parent, expected_dir)
+        self.assertRegex(path.name, r'^cloudmirror-local-\d{8}-\d{6}-[0-9a-f]{4}\.html$')
+        self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+        self.assertEqual(stat.S_IMODE(expected_root.stat().st_mode), 0o700)
+        self.assertEqual(stat.S_IMODE(expected_dir.stat().st_mode), 0o700)
+        self.assertFalse((cache / 'cloudmirror').exists())
+
+        # Existing 0700 cache dir that rejects writes (e.g., EROFS) also falls back via probe.
+        cache.chmod(0o700)
+        primary_root = cache / 'cloudmirror'
+        primary_root.mkdir(mode=0o700)
+        primary_reports = primary_root / 'reports'
+        primary_reports.mkdir(mode=0o700)
+        real_mkstemp = tempfile.mkstemp
+
+        def erofs_on_primary(*args, **kwargs):
+            if kwargs.get('dir') == primary_reports:
+                raise OSError(errno.EROFS, 'Read-only file system')
+            return real_mkstemp(*args, **kwargs)
+
+        with (patch.dict(os.environ, self.env, clear=True), patch.object(tempfile, 'tempdir', None),
+              patch.object(delivery.tempfile, 'mkstemp', side_effect=erofs_on_primary)):
+            probed = delivery.resolve_auto_path('report')
+        self.assertEqual(probed.parent, expected_dir)
+
+        # When every candidate root is unwritable, the original OSError surfaces.
+        def erofs_everywhere(*args, **kwargs):
+            raise OSError(errno.EROFS, 'Read-only file system')
+
+        with (patch.dict(os.environ, self.env, clear=True), patch.object(tempfile, 'tempdir', None),
+              patch.object(delivery.tempfile, 'mkstemp', side_effect=erofs_everywhere)):
+            with self.assertRaises(OSError) as caught:
+                delivery.resolve_auto_path('report')
+        self.assertEqual(caught.exception.errno, errno.EROFS)
+
+    def test_unsafe_cache_paths_fail_fast_without_fallback(self):
+        if os.name == 'nt':
+            return
+        sandbox_tmp = self.home / 'sandbox-tmp'
+        sandbox_tmp.mkdir(mode=0o700)
+        target = self.home / 'target'
+        target.mkdir(mode=0o700)
+        fallback_root = sandbox_tmp / f'cloudmirror-{os.getuid()}'
+
+        def make_env(xdg):
+            return dict(self.env, XDG_CACHE_HOME=str(xdg), TMPDIR=str(sandbox_tmp))
+
+        cases = (
+            ('root_symlink', 'unsafe auto output directory'),
+            ('dangling_symlink', 'unsafe auto output directory'),
+            ('folder_symlink', 'unsafe auto output directory'),
+            ('root_wide_mode', 'auto output directory is not private'),
+            ('folder_not_0700', 'auto output directory is not private'),
+            ('inside_repo', 'auto output must be outside the installation'),
+            ('fallback_wide_mode', 'auto output directory is not private'),
+            ('fallback_symlink', 'unsafe auto output directory'),
+        )
+        for case, expected_msg in cases:
+            with self.subTest(case=case):
+                case_dir = self.home / case
+                case_dir.mkdir(mode=0o700)
+                if case == 'root_symlink':
+                    (case_dir / 'cloudmirror').symlink_to(target)
+                    env = make_env(case_dir)
+                elif case == 'dangling_symlink':
+                    (case_dir / 'cloudmirror').symlink_to(case_dir / 'missing')
+                    env = make_env(case_dir)
+                elif case == 'folder_symlink':
+                    root = case_dir / 'cloudmirror'
+                    root.mkdir(mode=0o700)
+                    (root / 'reports').symlink_to(target)
+                    env = make_env(case_dir)
+                elif case == 'root_wide_mode':
+                    root = case_dir / 'cloudmirror'
+                    root.mkdir(mode=0o700)
+                    root.chmod(0o775)
+                    env = make_env(case_dir)
+                elif case == 'folder_not_0700':
+                    root = case_dir / 'cloudmirror'
+                    root.mkdir(mode=0o700)
+                    reports = root / 'reports'
+                    reports.mkdir(mode=0o700)
+                    reports.chmod(0o755)
+                    env = make_env(case_dir)
+                elif case == 'inside_repo':
+                    env = make_env(ROOT / '.cache-test-must-fail')
+                elif case == 'fallback_wide_mode':
+                    cache = case_dir / '.cache'
+                    cache.mkdir(mode=0o700)
+                    cache.chmod(0o500)
+                    self.addCleanup(cache.chmod, 0o700)
+                    fallback_root.mkdir(mode=0o700)
+                    fallback_root.chmod(0o755)
+                    env = dict(self.env, HOME=str(case_dir), TMPDIR=str(sandbox_tmp))
+                    env.pop('XDG_CACHE_HOME', None)
+                else:
+                    cache = case_dir / '.cache'
+                    cache.mkdir(mode=0o700)
+                    cache.chmod(0o500)
+                    self.addCleanup(cache.chmod, 0o700)
+                    fallback_root.symlink_to(target)
+                    env = dict(self.env, HOME=str(case_dir), TMPDIR=str(sandbox_tmp))
+                    env.pop('XDG_CACHE_HOME', None)
+
+                with patch.dict(os.environ, env, clear=True), patch.object(tempfile, 'tempdir', None):
+                    with self.assertRaisesRegex(PermissionError, expected_msg):
+                        delivery.resolve_auto_path('report')
+
+                if case in ('fallback_wide_mode', 'fallback_symlink'):
+                    if fallback_root.is_symlink():
+                        fallback_root.unlink()
+                    else:
+                        shutil.rmtree(fallback_root)
+                else:
+                    self.assertFalse(fallback_root.exists())
+                    self.assertFalse((self.home / '.cache' / 'cloudmirror').exists())
+
+        # CLI surfaces the security rejection as LOCAL-IO-ERROR without writing to fallback.
+        bad_xdg = self.home / 'cli-symlink-xdg'
+        bad_xdg.mkdir(mode=0o700)
+        (bad_xdg / 'cloudmirror').symlink_to(target)
+        self.env['XDG_CACHE_HOME'] = str(bad_xdg)
+        self.env['TMPDIR'] = str(sandbox_tmp)
+        result = self.cli('--agent', '--scan', '--offline', '--report-html', 'auto', '--no-open', code=2)
+        self.assertIn('LOCAL-IO-ERROR: write_html:PermissionError', result.stderr.splitlines())
+        self.assertFalse(fallback_root.exists())
 
     def test_desktop_default_launches_only_after_html_exists_and_no_open_does_not(self):
         def launched(argv, **kwargs):
