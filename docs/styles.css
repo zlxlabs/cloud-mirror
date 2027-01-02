@@ -1,5 +1,7 @@
 /* CloudMirror front end — light editorial look, system fonts only, no external assets. */
 *, *::before, *::after { box-sizing: border-box; }
+.holder-field { display: grid; gap: 6px; margin: 12px 0; }
+.holder-field input { width: 100%; padding: 8px; font: inherit; }
 
 :root {
   --bg: #fbfbfa;

@@ -117,6 +117,8 @@
 .quadrant-grid .axis-row { grid-column: 1 / -1; }
 .quiz-cta { margin-top: 12px; }
 .quiz-cta .btn { width: 100%; }
+.holder-field { display: grid; gap: 6px; margin: 12px 0; }
+.holder-field input { width: 100%; padding: 8px; font: inherit; }
 .quiz-actions { display: flex; flex-wrap: wrap; gap: 8px 10px; margin-top: 10px; }
 .rule-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .rule-card { border: 1px solid #b5a48b; border-left: 4px solid #524637; background: #fffdf7; padding: 12px 14px; }

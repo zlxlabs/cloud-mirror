@@ -260,7 +260,40 @@ runpy.run_path(sys.argv[0], run_name='__main__')
       return [image.naturalWidth, image.naturalHeight, image.alt];
     })()`);
     assert.deepEqual(preview, [1080, 1440, 'CLAUDE 风控体检小票 · 本机实测版'], 'offline safePass PNG must be 1080x1440 with updated alt');
+    assert.equal(await js(`cardText.join(' ').includes('持票人')`), false, 'offline default receipt omits holder');
+    assert.deepEqual(await js(`(async () => {
+      document.querySelector('#wechat-close').click();
+      const input = document.querySelector('#local-receipt-holder');
+      const draw = async () => {
+        cardText.length = 0;
+        document.querySelectorAll('.share-actions button')[1].click();
+        const image = document.querySelector('#wechat-image');
+        await image.decode();
+        const text = cardText.join(' ');
+        document.querySelector('#wechat-close').click();
+        return text;
+      };
+      input.focus();
+      input.value = '@zlx_测试';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      const signedDrawn = await draw();
+      const signedOk = document.activeElement === input
+        && document.querySelector('.share-card').textContent.includes('持票人：@zlx_测试')
+        && signedDrawn.includes('持票人：@zlx_测试');
+      input.value = '<script>alert(1)</script>';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      const xssDrawn = await draw();
+      const xssOk = document.querySelector('.share-card').textContent.includes('持票人：<script>alert(1)</script')
+        && xssDrawn.includes('持票人：<script>alert(1)</script');
+      input.value = '';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      const clearedDrawn = await draw();
+      const clearedOk = !document.querySelector('.share-card').textContent.includes('持票人')
+        && !clearedDrawn.includes('持票人');
+      return [signedOk, xssOk, clearedOk];
+    })()`), [true, true, true], 'offline holder input keeps focus, draws canvas/card, treats tags as text, and clears');
     assert.deepEqual(await js('cspViolations'), []);
+    assert.deepEqual(errors, []);
     noUnexpectedRequests(fileUrl(scanPath));
 
     await open(fileUrl(intrusivePath));
@@ -510,6 +543,44 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     assert.match(await js(`document.querySelector('#run-terminal').innerText`), /--snapshot before\.json --profile intrusive[\s\S]*--diff before\.json --report-html cloudmirror-diff\.html[\s\S]*不可比/);
     await js(`document.querySelector('[data-run-tab="agent"]').click()`);
 
+    assert.deepEqual(await js(`(async () => {
+      const waitDrawn = async (predicate) => {
+        const deadline = Date.now() + 3000;
+        while (Date.now() < deadline) {
+          const text = cardText.join(' ');
+          if (predicate(text)) return text;
+          await new Promise(resolve => setTimeout(resolve, 25));
+        }
+        return cardText.join(' ');
+      };
+      const initial = await waitDrawn((text) => text.includes('CLAUDE 风控体检小票'));
+      const initialOk = initial.includes('CLAUDE 风控体检小票') && !initial.includes('持票人');
+      const input = document.querySelector('#receipt-holder');
+      input.focus();
+      cardText.length = 0;
+      input.value = '@zlx_测试';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      const signedText = await waitDrawn((text) => text.includes('持票人 · HOLDER') && text.includes('@zlx_测试'));
+      const signedOk = document.activeElement === input
+        && document.querySelector('.quiz-result').textContent.includes('持票人：@zlx_测试')
+        && signedText.includes('持票人 · HOLDER') && signedText.includes('@zlx_测试');
+      cardText.length = 0;
+      input.value = '<script>alert(1)</script>';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      const xssText = await waitDrawn((text) => text.includes('<script>alert(1)</script'));
+      const xssOk = document.activeElement === input
+        && document.querySelector('.quiz-result').textContent.includes('持票人：<script>alert(1)</script')
+        && xssText.includes('<script>alert(1)</script');
+      cardText.length = 0;
+      input.value = '';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      const clearedText = await waitDrawn((text) => text.includes('CLAUDE 风控体检小票'));
+      const clearedOk = !document.querySelector('.quiz-result').textContent.includes('持票人：')
+        && clearedText.includes('CLAUDE 风控体检小票') && !clearedText.includes('持票人');
+      return [initialOk, signedOk, xssOk, clearedOk];
+    })()`), [true, true, true, true], 'public holder input keeps focus, draws badge, treats tags as text, and clears');
+    assert.deepEqual(await js('cspViolations'), []);
+    assert.deepEqual(errors, []);
     // One-screen self-check: entry -> env -> plan -> usage (hidden for prospect/banned).
     const play = (plan, usage, env) => js(`(async () => {
       const stage = document.querySelector('#quiz-stage');

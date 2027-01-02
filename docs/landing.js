@@ -152,7 +152,18 @@
     return tips.slice(0, 3);
   }
 
-  function receiptModel(plans, quadrants, planName, usage, selected, entry) {
+  function sanitizeHolder(raw) {
+    return Array.from(String(raw ?? '').replace(/[\u0000-\u001f\u007f]/g, '').replace(/\s+/gu, ' ').trim()).slice(0, 24).join('');
+  }
+
+  function receiptModel(plans, quadrants, planName, usage, selected, entry, holder = '') {
+    const model = receiptModelBase(plans, quadrants, planName, usage, selected, entry);
+    model.holder = sanitizeHolder(holder);
+    if (model.holder) model.shares = model.shares.map((share) => `${model.holder}｜${share}`);
+    return model;
+  }
+
+  function receiptModelBase(plans, quadrants, planName, usage, selected, entry) {
     const list = Array.isArray(selected) ? selected : [];
     const hasUnsure = list.includes(UNSURE_ID);
     const known = list.filter((id) => id !== UNSURE_ID);
@@ -253,7 +264,28 @@
       ctx.setLineDash([]);
     };
     text('CLOUDMIRROR 云镜 · RISK CHECK', 28, 90, 125, red);
-    text('CLAUDE 风控体检小票', 58, 90, 212);
+    text('CLAUDE 风控体检小票', model.holder ? 54 : 58, 90, 212);
+    if (model.holder) {
+      ctx.fillStyle = 'rgba(165, 46, 28, 0.06)';
+      ctx.fillRect(706, 94, 284, 130);
+      ctx.strokeStyle = red;
+      ctx.strokeRect(706, 94, 284, 130);
+      ctx.fillStyle = red;
+      ctx.textAlign = 'center';
+      ctx.font = `700 22px ${font}`;
+      ctx.fillText('持票人 · HOLDER', 848, 132);
+      let size = 34;
+      ctx.font = `700 ${size}px ${font}`;
+      while (size > 18 && ctx.measureText(model.holder).width > 256) ctx.font = `700 ${--size}px ${font}`;
+      let name = model.holder;
+      if (ctx.measureText(name).width > 256) {
+        while (name && ctx.measureText(name + '…').width > 256) name = Array.from(name).slice(0, -1).join('');
+        name += '…';
+      }
+      ctx.fillText(name, 848, 186);
+      ctx.textAlign = 'start';
+      ctx.strokeStyle = ink;
+    }
     rule(250);
     if (meme?.complete && meme.naturalWidth) ctx.drawImage(meme, 90, 290, 360, 360);
     else { ctx.strokeRect(90, 290, 360, 360); text('梗图加载中', 30, 270, 478, ink, 200, 400); }
@@ -546,7 +578,8 @@
       return [key, image];
     }));
     const stage = doc.getElementById('quiz-stage');
-    const state = { plan: Object.keys(plans)[0], usage: 'under', env: new Set(), entry: 'cli' };
+    const state = { plan: Object.keys(plans)[0], usage: 'under', env: new Set(), entry: 'cli', holder: '' };
+    let paintSeq = 0;
     const defaults = Object.entries(plans).find(([, usd]) => usd === anthro.model_pricing.default_plan_usd);
     if (defaults) state.plan = defaults[0];
     const dialog = doc.getElementById('receipt-dialog');
@@ -661,13 +694,33 @@
         node.type = 'button';
         node.className = 'btn';
         node.textContent = label;
-        node.addEventListener('click', () => copy(model.shares[i], copyArea, feedback, true));
+      node.addEventListener('click', () => copy(receiptModel(plans, quadrants, state.plan, state.usage, selectedEnv(), state.entry, state.holder).shares[i], copyArea, feedback, true));
         return node;
       }));
       const disclaimer = doc.createElement('p');
       disclaimer.className = 'small muted';
       disclaimer.textContent = DISCLAIMER;
-      side.append(meme, heading, darioNote, ticket, quote, note, adviceBox, matrix, ctaWrap, actions, disclaimer);
+      const holderField = doc.createElement('label');
+      holderField.className = 'holder-field';
+      holderField.textContent = '小票署名（可选）';
+      const holderInput = doc.createElement('input');
+      holderInput.id = 'receipt-holder';
+      holderInput.type = 'text';
+      holderInput.maxLength = 24;
+      holderInput.autocomplete = 'off';
+      holderInput.placeholder = '填昵称或 @ID 印在小票上，仅本地出图，不上传';
+      holderInput.value = state.holder;
+      const holderSummary = doc.createElement('p');
+      const updateHolder = () => {
+        state.holder = sanitizeHolder(holderInput.value);
+        holderSummary.textContent = state.holder ? `持票人：${state.holder}` : '';
+        repaint();
+      };
+      holderInput.addEventListener('input', updateHolder);
+      holderInput.addEventListener('compositionend', updateHolder);
+      holderSummary.textContent = state.holder ? `持票人：${state.holder}` : '';
+      holderField.append(holderInput);
+      side.append(meme, heading, darioNote, ticket, holderSummary, quote, note, adviceBox, matrix, ctaWrap, holderField, actions, disclaimer);
       const imageWrap = doc.createElement('figure');
       imageWrap.className = 'receipt-preview';
       const image = doc.createElement('img');
@@ -723,11 +776,15 @@
       repaint();
     }
     async function repaint() {
-      const model = receiptModel(plans, quadrants, state.plan, state.usage, selectedEnv(), state.entry);
+      const seq = ++paintSeq;
+      const model = receiptModel(plans, quadrants, state.plan, state.usage, selectedEnv(), state.entry, state.holder);
       const meme = memes[model.memeKey];
       try { await meme.decode(); } catch (error) { /* Broken image: the receipt still draws with a placeholder. */ }
-      if (stage.dataset.quadrant !== model.key) return;
-      png = await drawReceipt(model, quadrants, qr, meme);
+      if (seq !== paintSeq) return;
+      const nextPng = await drawReceipt(model, quadrants, qr, meme);
+      if (seq !== paintSeq) return;
+      png = nextPng;
+      if (dialog.open) preview.src = png;
       for (const image of stage.querySelectorAll('.receipt-preview img')) image.src = png;
       const link = stage.querySelector('.quiz-actions a');
       if (link) link.href = png;
@@ -819,5 +876,5 @@
   }
 
   if (typeof document !== 'undefined') init();
-  if (typeof module !== 'undefined' && module.exports) module.exports = { agentPrompt, receiptModel, classifyEnvironment, environmentReadout, dictionaryEntries, QUADRANT_ORDER, ENV_TOGGLES, DICTIONARY };
+  if (typeof module !== 'undefined' && module.exports) module.exports = { sanitizeHolder, agentPrompt, receiptModel, classifyEnvironment, environmentReadout, dictionaryEntries, QUADRANT_ORDER, ENV_TOGGLES, DICTIONARY };
 })();

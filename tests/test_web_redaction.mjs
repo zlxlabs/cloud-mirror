@@ -33,6 +33,37 @@ const CANARIES = [
   '</script><img onerror=alert(1)>',
 ];
 
+const landingHolder = require(path.join(ROOT, 'docs/landing.js')).sanitizeHolder;
+const localHolder = require(path.join(ROOT, 'docs/app.js')).sanitizeHolder;
+test('holder sanitization and receipt models', () => {
+  for (const sanitize of [landingHolder, localHolder]) {
+    assert.equal(sanitize(null), '');
+    assert.equal(sanitize('  A\n B\u007f  C  '), 'A B C');
+    assert.equal(sanitize('😀'.repeat(25)), '😀'.repeat(24));
+  }
+  const input = { type: 'report', kind: 'scan', report: examples.scan };
+  const empty = buildShareCardModel(input, rules);
+  assert.equal(renderShareMarkdown(empty).includes('持票人'), false);
+  const name = '<img onerror=alert(1)>';
+  const signed = buildShareCardModel(input, rules, name);
+  assert.equal(signed.holder, name);
+  assert.ok(renderShareMarkdown(signed).includes('持票人：' + name));
+  const { model_pricing: { plans }, buffet_quadrants: quadrants } = rules.vendors.anthropic;
+  const emptyPublic = receiptModel(plans, quadrants, 'Pro', 'under', [], 'cli');
+  assert.equal(emptyPublic.holder, '');
+  assert.equal(emptyPublic.shares.some((share) => share.startsWith('｜')), false);
+  assert.ok(emptyPublic.shares[0].startsWith('Pro $20/月｜'));
+  const xss = '<script>alert(1)</script>';
+  const expectedXss = Array.from(xss).slice(0, 24).join('');
+  for (const raw of [name, xss]) {
+    const expected = raw === xss ? expectedXss : raw;
+    const publicSigned = receiptModel(plans, quadrants, 'Pro', 'under', [], 'cli', raw);
+    assert.equal(publicSigned.holder, expected);
+    assert.equal(publicSigned.shares.length, 3);
+    assert.ok(publicSigned.shares.every((share) => share.startsWith(`${expected}｜`)));
+  }
+});
+
 function assertNoCanary(text, label) {
   for (const needle of CANARIES) assert.equal(text.includes(needle), false, `${label} leaks ${needle}`);
 }
