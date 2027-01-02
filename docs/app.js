@@ -720,13 +720,17 @@
     // Header
     put('CLOUDMIRROR 云镜 · RISK CHECK', 25, 90, 120, red, 700, 610);
     put('CLAUDE 风控体检小票', 52, 90, 196, ink, 700, 610);
-    put(model.kindLabel + ' · ' + model.profileLabel, 23, 90, 242, muted, 500, model.holder ? 300 : 610);
+    put(model.kindLabel + ' · ' + model.profileLabel, 23, 90, 242, muted, 500, model.holder ? 290 : 610);
     if (model.holder) {
       var holderText = '持票人：' + model.holder;
-      setFont(20, 700);
-      while (ctx.measureText(holderText).width > 300) holderText = Array.from(holderText).slice(0, -1).join('');
-      if (holderText !== '持票人：' + model.holder) holderText = Array.from(holderText).slice(0, -1).join('') + '…';
-      put(holderText, 20, 405, 242, red, 700, 300);
+      var holderSize = 20;
+      setFont(holderSize, 700);
+      while (holderSize > 18 && ctx.measureText(holderText).width > 310) setFont(--holderSize, 700);
+      if (ctx.measureText(holderText).width > 310) {
+        while (holderText && ctx.measureText(holderText + '…').width > 310) holderText = Array.from(holderText).slice(0, -1).join('');
+        holderText += '…';
+      }
+      put(holderText, holderSize, 395, 242, red, 700, 310);
     }
 
     // Steel seal stamp

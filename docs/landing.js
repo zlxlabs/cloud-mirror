@@ -264,20 +264,25 @@
       ctx.setLineDash([]);
     };
     text('CLOUDMIRROR 云镜 · RISK CHECK', 28, 90, 125, red);
-    text('CLAUDE 风控体检小票', 58, 90, 212);
+    text('CLAUDE 风控体检小票', model.holder ? 54 : 58, 90, 212);
     if (model.holder) {
+      ctx.fillStyle = 'rgba(165, 46, 28, 0.06)';
+      ctx.fillRect(706, 94, 284, 130);
       ctx.strokeStyle = red;
-      ctx.strokeRect(690, 94, 300, 130);
-      text('持票人 · HOLDER', 22, 710, 126, red, 260);
-      let size = 36;
-      ctx.font = `700 ${size}px ${font}`;
-      while (size > 18 && ctx.measureText(model.holder).width > 260) ctx.font = `700 ${--size}px ${font}`;
-      let name = model.holder;
-      while (name && ctx.measureText(name + '…').width > 260) name = Array.from(name).slice(0, -1).join('');
-      if (name !== model.holder) name += '…';
+      ctx.strokeRect(706, 94, 284, 130);
       ctx.fillStyle = red;
       ctx.textAlign = 'center';
-      ctx.fillText(name, 840, 185);
+      ctx.font = `700 22px ${font}`;
+      ctx.fillText('持票人 · HOLDER', 848, 132);
+      let size = 34;
+      ctx.font = `700 ${size}px ${font}`;
+      while (size > 18 && ctx.measureText(model.holder).width > 256) ctx.font = `700 ${--size}px ${font}`;
+      let name = model.holder;
+      if (ctx.measureText(name).width > 256) {
+        while (name && ctx.measureText(name + '…').width > 256) name = Array.from(name).slice(0, -1).join('');
+        name += '…';
+      }
+      ctx.fillText(name, 848, 186);
       ctx.textAlign = 'start';
       ctx.strokeStyle = ink;
     }

@@ -48,6 +48,20 @@ test('holder sanitization and receipt models', () => {
   const signed = buildShareCardModel(input, rules, name);
   assert.equal(signed.holder, name);
   assert.ok(renderShareMarkdown(signed).includes('持票人：' + name));
+  const { model_pricing: { plans }, buffet_quadrants: quadrants } = rules.vendors.anthropic;
+  const emptyPublic = receiptModel(plans, quadrants, 'Pro', 'under', [], 'cli');
+  assert.equal(emptyPublic.holder, '');
+  assert.equal(emptyPublic.shares.some((share) => share.startsWith('｜')), false);
+  assert.ok(emptyPublic.shares[0].startsWith('Pro $20/月｜'));
+  const xss = '<script>alert(1)</script>';
+  const expectedXss = Array.from(xss).slice(0, 24).join('');
+  for (const raw of [name, xss]) {
+    const expected = raw === xss ? expectedXss : raw;
+    const publicSigned = receiptModel(plans, quadrants, 'Pro', 'under', [], 'cli', raw);
+    assert.equal(publicSigned.holder, expected);
+    assert.equal(publicSigned.shares.length, 3);
+    assert.ok(publicSigned.shares.every((share) => share.startsWith(`${expected}｜`)));
+  }
 });
 
 function assertNoCanary(text, label) {
