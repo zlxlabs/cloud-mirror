@@ -584,54 +584,55 @@ class ServeHtmlTests(unittest.TestCase):
         def worker():
             result_box['rc'] = serve_html.serve_single_html(html_file, port=0, idle_timeout=1, on_ready=on_ready)
 
-        t0 = time.monotonic()
-        thread = threading.Thread(target=worker, daemon=True)
-        thread.start()
-        self.assertTrue(started.wait(timeout=5), 'server did not become ready')
-        self.assertEqual(ready['host'], '127.0.0.1')
-        self.assertGreater(ready['port'], 0)
-        self.assertGreaterEqual(len(ready['token']), 22)
-        self.assertEqual(ready['url'], f"http://127.0.0.1:{ready['port']}/{ready['token']}/")
+        with patch.object(socket, 'getfqdn', side_effect=AssertionError('socket.getfqdn must not be called')):
+            t0 = time.monotonic()
+            thread = threading.Thread(target=worker, daemon=True)
+            thread.start()
+            self.assertTrue(started.wait(timeout=5), 'server did not become ready')
+            self.assertEqual(ready['host'], '127.0.0.1')
+            self.assertGreater(ready['port'], 0)
+            self.assertGreaterEqual(len(ready['token']), 22)
+            self.assertEqual(ready['url'], f"http://127.0.0.1:{ready['port']}/{ready['token']}/")
 
-        def request(method, path):
-            conn = http.client.HTTPConnection(ready['host'], ready['port'], timeout=3)
-            try:
-                conn.request(method, path)
-                resp = conn.getresponse()
-                data = resp.read()
-                headers = {k.lower(): v for k, v in resp.getheaders()}
-                return resp.status, headers, data
-            finally:
-                conn.close()
+            def request(method, path):
+                conn = http.client.HTTPConnection(ready['host'], ready['port'], timeout=3)
+                try:
+                    conn.request(method, path)
+                    resp = conn.getresponse()
+                    data = resp.read()
+                    headers = {k.lower(): v for k, v in resp.getheaders()}
+                    return resp.status, headers, data
+                finally:
+                    conn.close()
 
-        for path in (f"/{ready['token']}/", f"/{ready['token']}"):
-            status, headers, data = request('GET', path)
-            self.assertEqual(status, 200)
-            self.assertEqual(data, body)
-            self.assertEqual(headers['cache-control'], 'no-store')
-            self.assertEqual(headers['x-content-type-options'], 'nosniff')
-            self.assertEqual(headers['referrer-policy'], 'no-referrer')
-
-        status, headers, data = request('HEAD', f"/{ready['token']}/")
-        self.assertEqual(status, 200)
-        self.assertEqual(data, b'')
-        self.assertEqual(int(headers['content-length']), len(body))
-        self.assertEqual(headers['cache-control'], 'no-store')
-        self.assertEqual(headers['x-content-type-options'], 'nosniff')
-        self.assertEqual(headers['referrer-policy'], 'no-referrer')
-
-        for bad_path in ('/', '/wrong-token/', '/../etc/passwd', f"/{ready['token']}/extra", f"/{ready['token']}//"):
-            with self.subTest(bad_path=bad_path):
-                status, headers, _ = request('GET', bad_path)
-                self.assertEqual(status, 404)
+            for path in (f"/{ready['token']}/", f"/{ready['token']}"):
+                status, headers, data = request('GET', path)
+                self.assertEqual(status, 200)
+                self.assertEqual(data, body)
                 self.assertEqual(headers['cache-control'], 'no-store')
                 self.assertEqual(headers['x-content-type-options'], 'nosniff')
                 self.assertEqual(headers['referrer-policy'], 'no-referrer')
 
-        thread.join(timeout=5)
-        self.assertFalse(thread.is_alive(), 'server did not exit after idle timeout')
-        self.assertEqual(result_box.get('rc'), 0)
-        self.assertLess(time.monotonic() - t0, 5.0)
+            status, headers, data = request('HEAD', f"/{ready['token']}/")
+            self.assertEqual(status, 200)
+            self.assertEqual(data, b'')
+            self.assertEqual(int(headers['content-length']), len(body))
+            self.assertEqual(headers['cache-control'], 'no-store')
+            self.assertEqual(headers['x-content-type-options'], 'nosniff')
+            self.assertEqual(headers['referrer-policy'], 'no-referrer')
+
+            for bad_path in ('/', '/wrong-token/', '/../etc/passwd', f"/{ready['token']}/extra", f"/{ready['token']}//"):
+                with self.subTest(bad_path=bad_path):
+                    status, headers, _ = request('GET', bad_path)
+                    self.assertEqual(status, 404)
+                    self.assertEqual(headers['cache-control'], 'no-store')
+                    self.assertEqual(headers['x-content-type-options'], 'nosniff')
+                    self.assertEqual(headers['referrer-policy'], 'no-referrer')
+
+            thread.join(timeout=5)
+            self.assertFalse(thread.is_alive(), 'server did not exit after idle timeout')
+            self.assertEqual(result_box.get('rc'), 0)
+            self.assertLess(time.monotonic() - t0, 5.0)
 
     def test_load_safe_html_rejects_symlink_dir_and_oversized_file(self):
         real = self.home / 'real.html'
@@ -656,10 +657,22 @@ class ServeHtmlTests(unittest.TestCase):
             serve_html.load_safe_html_file(big)
 
     def test_resolve_latest_report_html_picks_newest_regular_report(self):
-        with patch.dict(os.environ, self.env, clear=True):
+        cache_base = self.home / 'cache-root'
+        tmp_dir = self.home / 'tmp'
+        tmp_dir.mkdir()
+        env = {
+            'HOME': str(self.home),
+            'USERPROFILE': str(self.home),
+            'XDG_CACHE_HOME': str(cache_base),
+            'LOCALAPPDATA': str(cache_base),
+            'TMPDIR': str(tmp_dir),
+            'TEMP': str(tmp_dir),
+            'TMP': str(tmp_dir),
+        }
+        with patch.dict(os.environ, env, clear=True), patch.object(tempfile, 'tempdir', None):
             with self.assertRaises(FileNotFoundError):
                 serve_html.resolve_latest_report_html()
-            reports = self.home / 'xdg' / 'cloudmirror' / 'reports'
+            reports = cache_base / 'cloudmirror' / 'reports'
             reports.mkdir(parents=True)
             older = reports / 'cloudmirror-local-20260101-000001-aaaa.html'
             newer = reports / 'cloudmirror-local-20260101-000002-bbbb.html'
@@ -675,6 +688,8 @@ class ServeHtmlTests(unittest.TestCase):
                 link.symlink_to(older)
                 os.utime(link, (5000, 5000), follow_symlinks=False)
             self.assertEqual(serve_html.resolve_latest_report_html(), newer.resolve())
+            with patch.object(sys, 'platform', 'win32'):
+                self.assertEqual(serve_html.resolve_latest_report_html(), newer.resolve())
 
     def test_delivery_includes_serve_html_cmd_only_on_headless_ssh_with_report(self):
         rules = engine.load_rules(ROOT / 'rules')

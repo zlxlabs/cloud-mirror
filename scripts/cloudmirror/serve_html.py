@@ -5,6 +5,7 @@ import http.server
 import ipaddress
 import os
 import secrets
+import socketserver
 import stat
 import subprocess
 import threading
@@ -141,6 +142,15 @@ def load_safe_html_file(path: Path) -> bytes:
     return data
 
 
+class _SingleHtmlServer(http.server.ThreadingHTTPServer):
+    daemon_threads = True
+
+    def server_bind(self):
+        # Skip http.server.HTTPServer's socket.getfqdn(host) reverse DNS lookup.
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
+
 def _is_valid_token_path(raw_path: str, token_bytes: bytes) -> bool:
     if raw_path.startswith('/') and raw_path.endswith('/'):
         candidate = raw_path[1:-1]
@@ -211,8 +221,7 @@ def serve_single_html(
         def do_HEAD(self):
             self._handle(send_body=False)
 
-    server = http.server.ThreadingHTTPServer((host, port), _SingleFileHandler)
-    server.daemon_threads = True
+    server = _SingleHtmlServer((host, port), _SingleFileHandler)
     server.timeout = _POLL_TIMEOUT_SECONDS
     try:
         bound_host, bound_port = server.server_address[:2]
