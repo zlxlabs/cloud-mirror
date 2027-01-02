@@ -1,0 +1,776 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>全网疯传 Claude 185 个监控字段，我做了个工具测测你离封号多远 · CloudMirror 云镜</title>
+<meta name="description" content="从商业牌桌到端云三层信号，一篇看懂 AI 风控底层规则。配套开源 CloudMirror：支持网页 10 秒出梗图小票，或丢给 Agent 跑本机只读体检。">
+<link rel="canonical" href="https://zj1123581321.com/posts/270102-claude-risk-panorama-and-cloudmirror/">
+<meta property="og:title" content="全网疯传 Claude 185 个监控字段，我做了个工具测测你离封号多远">
+<meta property="og:description" content="从商业牌桌到端云三层信号，一篇看懂 AI 风控底层规则。配套开源 CloudMirror：支持网页 10 秒出梗图小票，或丢给 Agent 跑本机只读体检。">
+<meta property="og:url" content="https://cloudmirror.dev/guide/">
+<meta property="og:image" content="https://cloudmirror.dev/guide/assets/fig1-cover-hero.webp">
+<meta property="og:type" content="article">
+<meta property="article:published_time" content="2027-01-01">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="全网疯传 Claude 185 个监控字段，我做了个工具测测你离封号多远">
+<meta name="twitter:description" content="从商业牌桌到端云三层信号，一篇看懂 AI 风控底层规则。">
+<meta name="twitter:image" content="https://cloudmirror.dev/guide/assets/fig1-cover-hero.webp">
+<link rel="icon" type="image/svg+xml" href="../favicon.svg">
+<link rel="stylesheet" href="../styles.css">
+<style>
+  .guide-page {
+    --ink: #28231b;
+    --rust: #a53221;
+    --rust-dark: #842719;
+    --cream: #fff9ed;
+    --paper-bg: #f5eddf;
+    --bd: #b5a48b;
+    --bd-soft: #d5c6ae;
+    --rust-bg: rgba(165, 50, 33, 0.08);
+    background: var(--paper-bg);
+    color: var(--ink);
+    font-size: 16px;
+    line-height: 1.82;
+    overflow-x: hidden;
+  }
+  .guide-page a:not(.btn) {
+    color: var(--rust);
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
+  }
+  .guide-page a:not(.btn):hover {
+    color: var(--rust-dark);
+  }
+  .guide-nav {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px 16px;
+    padding-top: 16px;
+    padding-bottom: 16px;
+    border-bottom: 1px solid #897d69;
+  }
+  .guide-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 800;
+    color: var(--ink) !important;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+  .guide-nav nav {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 18px;
+    font-size: 0.9rem;
+    font-weight: 600;
+  }
+  .guide-nav nav a {
+    color: var(--ink) !important;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+  .guide-nav nav a:hover {
+    color: var(--rust) !important;
+    text-decoration: underline;
+  }
+  .guide-main {
+    max-width: 760px;
+    margin: 0 auto;
+    padding: 32px 20px 28px;
+  }
+  .paper {
+    border: 1px solid var(--bd);
+    border-radius: 4px;
+    background: var(--cream);
+    padding: 18px 20px;
+    box-shadow: 5px 5px 0 #ddcbb0;
+  }
+  .guide-header {
+    margin-bottom: 24px;
+    padding-bottom: 18px;
+    border-bottom: 2px solid var(--ink);
+  }
+  .guide-eyebrow {
+    margin: 0 0 10px;
+    color: var(--rust);
+    font-size: 0.78rem;
+    font-weight: 800;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+  }
+  .guide-header h1 {
+    margin: 0 0 14px;
+    font-size: clamp(1.65rem, 3.6vw, 2.3rem);
+    line-height: 1.28;
+    letter-spacing: -0.02em;
+    color: var(--ink);
+  }
+  .guide-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 12px;
+    margin: 0;
+    font-size: 0.85rem;
+    color: #5c5244;
+  }
+  .guide-tag {
+    display: inline-block;
+    padding: 1px 8px;
+    border: 1px solid var(--bd);
+    border-radius: 999px;
+    background: var(--cream);
+    color: var(--ink);
+    font-size: 0.76rem;
+    font-weight: 600;
+    line-height: 1.5;
+  }
+  .guide-article p {
+    margin: 0 0 16px;
+    overflow-wrap: break-word;
+  }
+  .guide-article h2 {
+    margin: 42px 0 16px;
+    padding-bottom: 8px;
+    border-bottom: 1.5px solid var(--bd);
+    font-size: clamp(1.32rem, 2.6vw, 1.62rem);
+    line-height: 1.35;
+    color: var(--ink);
+    scroll-margin-top: 20px;
+  }
+  .guide-article h3 {
+    margin: 30px 0 12px;
+    font-size: clamp(1.1rem, 2vw, 1.26rem);
+    line-height: 1.4;
+    color: var(--rust-dark);
+    scroll-margin-top: 20px;
+  }
+  .guide-article h4 {
+    margin: 22px 0 8px;
+    font-size: 1.02rem;
+    line-height: 1.45;
+    color: var(--ink);
+    scroll-margin-top: 20px;
+  }
+  .guide-article ul,
+  .guide-article ol {
+    margin: 0 0 18px;
+    padding-left: 1.45em;
+  }
+  .guide-article li {
+    margin: 0 0 8px;
+    overflow-wrap: break-word;
+  }
+  .guide-article li > ul {
+    margin: 8px 0 4px;
+  }
+  .guide-article strong {
+    color: #1f1a13;
+    font-weight: 700;
+  }
+  .guide-article code {
+    background: #ebdec8;
+    border: 1px solid #d5c6ae;
+    color: #4f2018;
+    font-size: 0.88em;
+    padding: 1px 5px;
+    border-radius: 3px;
+    overflow-wrap: anywhere;
+  }
+  .guide-sep {
+    border: 0;
+    border-top: 1px dashed var(--bd);
+    margin: 32px 0;
+  }
+  .guide-quote {
+    margin: 18px 0 22px;
+    padding: 14px 18px;
+    border: 1px solid var(--bd-soft);
+    border-left: 4px solid var(--rust);
+    border-radius: 0 4px 4px 0;
+    background: var(--cream);
+    color: #3a3126;
+  }
+  .guide-quote p:last-child {
+    margin-bottom: 0;
+  }
+  .guide-agent-quote {
+    background: #f2e8d4;
+    border-color: var(--bd);
+    border-left-width: 5px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .quote-tag {
+    display: inline-block;
+    margin-bottom: 6px;
+    padding: 1px 7px;
+    border-radius: 3px;
+    background: var(--rust);
+    color: var(--cream);
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+  }
+  .guide-figure {
+    margin: 24px 0;
+    padding: 8px;
+    border: 1px solid var(--bd);
+    border-radius: 4px;
+    background: #fffdf7;
+  }
+  .guide-figure-hero {
+    margin-top: 20px;
+  }
+  .guide-figure img {
+    display: block;
+    width: 100%;
+    max-width: 100%;
+    height: auto;
+    border-radius: 2px;
+  }
+  .guide-figure figcaption {
+    margin-top: 8px;
+    padding: 0 4px 2px;
+    font-size: 0.82rem;
+    line-height: 1.5;
+    color: #5c5244;
+    text-align: center;
+  }
+  .table-scroll {
+    margin: 20px 0 24px;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    border: 1px solid var(--bd);
+    border-radius: 4px;
+    background: #fffdf7;
+  }
+  .guide-table {
+    width: 100%;
+    min-width: 540px;
+    border-collapse: collapse;
+    font-size: 0.92rem;
+    line-height: 1.6;
+  }
+  .guide-table th,
+  .guide-table td {
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--bd-soft);
+    border-right: 1px solid #e6dac4;
+    text-align: left;
+    vertical-align: top;
+  }
+  .guide-table th:last-child,
+  .guide-table td:last-child {
+    border-right: 0;
+  }
+  .guide-table tbody tr:last-child td {
+    border-bottom: 0;
+  }
+  .guide-table th {
+    background: #eddfca;
+    color: var(--ink);
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  .guide-table td:first-child {
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  .guide-toc {
+    margin: 20px 0 28px;
+    padding: 14px 18px;
+  }
+  .guide-toc summary {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    cursor: pointer;
+    font-weight: 800;
+    color: var(--ink);
+    list-style: none;
+  }
+  .guide-toc summary::-webkit-details-marker {
+    display: none;
+  }
+  .toc-label::before {
+    content: "▸ ";
+    color: var(--rust);
+  }
+  .guide-toc[open] .toc-label::before {
+    content: "▾ ";
+  }
+  .toc-hint {
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: #5c5244;
+  }
+  .toc-list {
+    list-style: none;
+    margin: 12px 0 0;
+    padding: 12px 0 0;
+    border-top: 1px dashed var(--bd-soft);
+    font-size: 0.92rem;
+    line-height: 1.65;
+  }
+  .toc-list > li {
+    margin: 0 0 6px;
+  }
+  .toc-list > li > a {
+    font-weight: 600;
+  }
+  .toc-sub {
+    list-style: none;
+    margin: 4px 0 6px;
+    padding-left: 1.15em;
+    border-left: 2px solid var(--bd-soft);
+    font-size: 0.86rem;
+    color: #5c5244;
+  }
+  .toc-sub li {
+    margin: 0 0 4px;
+  }
+  .toc-list a {
+    color: var(--ink) !important;
+    text-decoration: none;
+  }
+  .toc-list a:hover {
+    color: var(--rust) !important;
+    text-decoration: underline;
+  }
+  .guide-cta {
+    margin: 24px 0;
+    border-left: 5px solid var(--rust);
+  }
+  .guide-cta-bottom {
+    margin-top: 36px;
+    padding: 22px 22px;
+  }
+  .guide-cta-bottom h2 {
+    margin: 4px 0 10px;
+    font-size: clamp(1.22rem, 2.4vw, 1.48rem);
+    line-height: 1.35;
+    border: 0;
+    padding: 0;
+  }
+  .guide-cta-kicker {
+    margin: 0 0 6px !important;
+    color: var(--rust);
+    font-size: 0.76rem;
+    font-weight: 800;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+  }
+  .guide-cta-text {
+    margin: 0 0 14px !important;
+    font-size: 0.94rem;
+    color: #463d31;
+  }
+  .guide-cta-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .btn-rust {
+    background: var(--rust);
+    border-color: var(--rust);
+    color: #fff !important;
+  }
+  .btn-rust:hover {
+    background: var(--rust-dark);
+    border-color: var(--rust-dark);
+  }
+  .btn-outline {
+    background: #fffdf7;
+    border-color: var(--ink);
+    color: var(--ink) !important;
+  }
+  .btn-outline:hover {
+    background: #f3e3c9;
+  }
+  .guide-blog-note {
+    margin: 14px 0 0 !important;
+    padding-top: 12px;
+    border-top: 1px dashed var(--bd-soft);
+    font-size: 0.85rem;
+    color: #5c5244;
+  }
+  .guide-footer {
+    border-top: 1px solid #897d69;
+    padding: 20px 20px 36px;
+    font-size: 0.83rem;
+    color: #5c5244;
+    line-height: 1.6;
+  }
+  .guide-footer a {
+    color: var(--ink) !important;
+  }
+  @media (max-width: 720px) {
+    .guide-page {
+      font-size: 15.5px;
+      line-height: 1.78;
+    }
+    .guide-nav {
+      padding: 10px 14px;
+      gap: 8px;
+      flex-wrap: nowrap;
+    }
+    .guide-brand {
+      font-size: 0.9rem;
+      gap: 6px;
+    }
+    .guide-brand .brand-icon {
+      width: 22px;
+      height: 22px;
+    }
+    .guide-nav nav {
+      flex-wrap: nowrap;
+      gap: 10px;
+      font-size: 0.78rem;
+    }
+    .guide-nav .nav-desktop-only {
+      display: none;
+    }
+    .guide-main {
+      padding: 20px 14px 20px;
+    }
+    .paper {
+      padding: 14px 14px;
+      box-shadow: 4px 4px 0 #ddcbb0;
+    }
+    .guide-figure {
+      padding: 5px;
+      margin: 18px 0;
+    }
+    .guide-cta-actions {
+      flex-direction: column;
+    }
+    .guide-cta-actions .btn {
+      width: 100%;
+    }
+    .guide-table {
+      font-size: 0.86rem;
+    }
+    .guide-table td:first-child {
+      white-space: normal;
+      min-width: 108px;
+    }
+  }
+  @media (max-width: 400px) {
+    .guide-nav nav {
+      gap: 8px;
+      font-size: 0.74rem;
+    }
+  }
+</style>
+<script>window.a7s=window.a7s||function(){(window.a7s.q=window.a7s.q||[]).push(arguments)};</script>
+<script defer data-site="s_lcese2s4" data-scroll-depth data-outbound-links data-url-privacy="standard" referrerpolicy="no-referrer" src="https://a7s.ai/js/a7s-privacy.js"></script>
+</head>
+<body class="guide-page">
+<a class="skip-link" href="#main">跳到正文</a>
+<header class="guide-nav wrap">
+  <a class="guide-brand" href="../"><svg class="brand-icon" aria-hidden="true" viewBox="0 0 64 64" width="28" height="28"><rect x="3" y="3" width="58" height="58" rx="14" fill="#a52e1c" stroke="#25221c" stroke-width="4"/><line x1="41" y1="41" x2="51" y2="51" stroke="#f9f0dc" stroke-width="5.5" stroke-linecap="round"/><circle cx="29" cy="29" r="16.5" fill="none" stroke="#f9f0dc" stroke-width="4.5"/><line x1="20" y1="22" x2="24" y2="18" stroke="#f9f0dc" stroke-width="2.5" stroke-linecap="round"/><path d="M22 36h14.5a4.4 4.4 0 00.6-8.8 6.8 6.8 0 00-12.7-1.1 4.9 4.9 0 00-2.4 9.9z" fill="#f9f0dc"/></svg><span>CloudMirror 云镜</span></a>
+  <nav aria-label="页面导航">
+    <a href="../#quiz">10 秒快测</a>
+    <a href="../#agent-copy"><span class="nav-desktop-only">给 </span>Agent 实测</a>
+    <a href="https://github.com/zlxlabs/cloud-mirror" target="_blank" rel="noopener noreferrer"><span class="nav-desktop-only">GitHub </span>★ Star</a>
+  </nav>
+</header>
+<main id="main" class="guide-main">
+  <article class="guide-article">
+    <header class="guide-header">
+      <p class="guide-eyebrow">CloudMirror 云镜 · 站内完整长文</p>
+      <h1>全网疯传 Claude 185 个监控字段，我做了个工具测测你离封号多远</h1>
+      <p class="guide-meta">
+        <time datetime="2027-01-01">2027-01-01</time>
+        <span aria-hidden="true">·</span>
+        <span class="guide-tag">Claude Code</span>
+        <span class="guide-tag">AI</span>
+        <span class="guide-tag">风控</span>
+        <span class="guide-tag">CloudMirror</span>
+      </p>
+    </header>
+<blockquote class="guide-quote"><p>这几天，Claude 桌面端被扒出了 185 个监控字段。中文社区一边骂它是木马，一边忙着翻译字段大表，甚至有人开始教大家改 <code>hosts</code> 拉黑域名防封。</p><p><strong>骂它越界没错，但光把 185 个字段拍在你脸上，却不讲清背后的风控逻辑，你看完除了焦虑什么也没学到——甚至可能听信野路子，亲手把自己送上枪口。</strong></p></blockquote>
+<figure class="guide-figure guide-figure-hero"><img src="assets/fig1-cover-hero.webp" alt="Claude Code 风控全景头图" width="1344" height="756" loading="eager" decoding="async" fetchpriority="high"><figcaption>Claude Code 风控全景头图</figcaption></figure>
+<aside class="guide-cta guide-cta-top paper" aria-label="快捷入口">
+  <div class="guide-cta-copy">
+    <p class="guide-cta-kicker">配套开源工具 · CLOUDMIRROR 云镜</p>
+    <p class="guide-cta-text">不想光看长文？可以先花 10 秒做公网风控快测出小票，或一键复制指令交给 Agent 跑本机只读体检。</p>
+  </div>
+  <div class="guide-cta-actions">
+    <a class="btn btn-rust" href="../#quiz">去首页 10 秒风控快测 →</a>
+    <a class="btn btn-outline" href="../#agent-copy">一键复制给 Agent 跑真机体检 →</a>
+  </div>
+</aside>
+<details id="guide-toc" class="guide-toc paper" open>
+  <summary><span class="toc-label">文章目录</span><span class="toc-hint">5 大章节 · 点击跳转</span></summary>
+  <ol class="toc-list">
+    <li><a href="#sec-1-table-stakes">一、先看牌桌：你明明付了钱，平台为什么还要防你？</a></li>
+    <li>
+      <a href="#sec-2-framework">二、底层框架：为什么只改 IP 和时区，连风控幼儿园都没入门？</a>
+      <ul class="toc-sub">
+        <li><a href="#sec-2-three-layers">1. 一次请求背后，平台能看到的三层信号</a></li>
+        <li><a href="#sec-2-ai-shift">2. AI 时代的风控，到底变了什么？</a></li>
+        <li><a href="#sec-2-myths">3. 破掉三个最害人的错觉</a></li>
+      </ul>
+    </li>
+    <li><a href="#sec-3-escalation">三、风控是怎么一步步升级，最后在 2026 年底翻车的？</a></li>
+    <li>
+      <a href="#sec-4-185-fields">四、把 185 个逆向字段，翻译成 6 个直白问题</a>
+      <ul class="toc-sub">
+        <li><a href="#sec-4-mobile-web">不止电脑：手机端和网页端查得同样细</a></li>
+        <li><a href="#sec-4-four-entries">四种入口怎么看？顺便记住一条铁律</a></li>
+      </ul>
+    </li>
+    <li><a href="#sec-5-cloudmirror">五、人类懂框架，本机自查交给 CloudMirror（云镜）</a></li>
+    <li><a href="#sec-epilogue">写在最后：绕了一大圈，还是「成本即护城河」</a></li>
+    <li><a href="#sec-links">相关阅读与开源工具</a></li>
+  </ol>
+</details>
+<script>
+if (window.matchMedia && window.matchMedia('(max-width: 720px)').matches) {
+  var _toc = document.getElementById('guide-toc');
+  if (_toc) _toc.removeAttribute('open');
+}
+</script>
+<p>去年 3 月，我逆着中文社区的风向写过两篇文章：<a href="https://zj1123581321.com/posts/260328-claude-code-risk-model-philosophy/" target="_blank" rel="noopener noreferrer">第一篇</a>劝大家别在手机上装 Claude 客户端，<a href="https://zj1123581321.com/posts/260331-claude-code-telemetry-dont-disable/" target="_blank" rel="noopener noreferrer">第二篇《别关遥测》</a>劝大家别跟风关遥测。</p>
+<p>当时不少人觉得我想多了。年底曝光出来，手机端确实塞了大量原生探针，桌面端也确实专门写了代码，扫你系统 <code>hosts</code> 里有没有拦截遥测域名。</p>
+<p>这不是我运气好，而是风控有它自己的底层规律。</p>
+<p>去年 10 月写完<a href="https://zj1123581321.com/posts/261008-claude-code-high-cost-maintenance/" target="_blank" rel="noopener noreferrer">《成本即护城河》</a>，我本来以为 Claude 风控这个系列可以收官了，没想到黑盒自己裂开了一条缝。趁着这个机会，我把整套 AI 风控的底层逻辑从头讲透：平台为什么防你、客户端和服务端怎么配合查你、这 185 个字段以及手机/网页端到底在查什么。</p>
+<p><strong>人读懂框架和规则就够了，具体的本机排查和细节对照，我都打包进了文末的开源工具 CloudMirror（云镜）——到时候直接交给你的 Agent，或者打开配套网页看就行。</strong></p>
+<hr class="guide-sep">
+<h2 id="sec-1-table-stakes">一、先看牌桌：你明明付了钱，平台为什么还要防你？</h2>
+<p>想看懂风控，先别看代码，先看账本。</p>
+<p>大模型每回你一句话，都在真金白银烧算力。但为了抢用户，厂商偏偏按包月卖。</p>
+<p>这就跟开自助餐厅一样。有人吃两盘就走，有人扶着墙进、扶着墙出，老板靠低频用户补贴重度用户，账还能算平。<strong>但如果你买了一张自助餐门票，不光在门口摆摊卖外卖，还顺手把后厨的独家菜谱抄回去在对面开店，老板就坐不住了。</strong></p>
+<p>Anthropic 目前的个人高阶订阅是 <strong>Max（100 美元/月）</strong> 和 <strong>Ultra（200 美元/月）</strong>。按官方 API 标价折算，一个 200 美元的重度包月号跑出<strong>几千甚至一两万美元的等值额度</strong>都不夸张。</p>
+<p>包月套利的巨额价差、对竞品蒸馏的通道封堵，再加上严格的地区限制，三股力量把黑产、竞品和受限区用户全逼进了同一批个人账号和代理池，牌桌上的四类人立刻开始互相踩脚：</p>
+<ul>
+<li><strong>中转站与号商</strong>：把包月额度榨干拆分倒卖，靠批量规模对冲封号损耗。</li>
+<li><strong>竞品蒸馏方</strong>：成本肯定也要算（包月号比官方 API 便宜得多），但相对而言钱反倒好解决，真正卡脖子的是不被封的稳定通道（Anthropic 2026 年报告已点名这类假账号与商业代理网络），只能靠多账号和个人号池藏匿主体、批量套取推理过程。前两年大家盯 Claude 和 OpenAI，如今 Gemini 追上来后也被盯上——谁站在最顶层，谁就躲不开这场消耗战。</li>
+<li><strong>欧美普通用户与企业 B 端</strong>：贡献口碑和合规收入的基本盘，也是能倒逼平台收回越界探针的核心力量。</li>
+<li><strong>受限地区的普通付费用户</strong>：最惨的夹心层。既没有号商的规模摊薄能力，又被迫和号商共用廉价代理和共享支付渠道，平台一清扫共享池，最先挨刀的往往是老实人。</li>
+</ul>
+<figure class="guide-figure"><img src="assets/fig-s1-table-stakes.webp" alt="商业账本与牌桌四类角色" width="1440" height="712" loading="lazy" decoding="async"><figcaption>商业账本与牌桌四类角色</figcaption></figure>
+<p>拿 Claude 当样本最典型。以前大家总调侃美国公司「嘴上是主义，心里是生意」，交钱就能糊弄过去；但 Anthropic 是真把立场直接写进了封号策略里——CEO Dario 公开力推对华芯片出口管制，官方地区政策也把非支持区卡得最死。</p>
+<p>封号严格到什么份上？Anthropic 2026 年上半年官方透明度报告摊过全量账：<strong>半年累计封禁 1,140 万个账号（含大量批量脚本与滥用免费号），收到 39.8 万次申诉，最后只有 4.2 万个申诉通过。</strong> 哪怕真去申诉，将近九成也拿不回来，大部分账号一旦被封就是彻底没了。</p>
+<p>落到日常体感里更直观：<strong>在 Codex（背后是 ChatGPT 账号体系）那边，用满一两年才算老号；在 Claude 这边，安稳活过一两个月，就已经有人喊「老号」了。</strong> 甚至连不少真实的美国本土付费用户都被误伤了。</p>
+<p>但别以为别家永远岁月静好。OpenAI（包括 Codex）2026 年用下来体感确实宽松不少，可 12 月 28 日到 31 日，它刚刚更新了帮助中心，明确提醒在非支持地区访问可能触发拦截或封停，绑定当地不支持的支付方式更会被直接拒用。</p>
+<p>只要地区合规压力、包月套利和批量蒸馏这三件事还在，所有头部模型面对的都是同一套题。</p>
+<p>看清牌桌，你就能理解——风控说复杂也复杂，说简单也简单，核心就两个字：<strong>取舍</strong>。</p>
+<p>站在防守方（平台）的视角，它每天都在权衡一件事：怎样精准拦住黑产和受限用户，同时又不打扰正常客户、不触碰欧美用户的隐私红线，也不撞上企业 B 端的安全审查？</p>
+<p>这杆秤往哪头偏，取决于手里有多硬的筹码。顶级模型本来就稀缺，只要 Anthropic 在核心编码体验上还握着领先优势，它就敢把天平往「宁可错杀，不愿放过」那头压。</p>
+<p>这里顺手破一个迷思：看到 185 个字段，很多人以为 Anthropic 的端侧探针有多黑科技。其实单论<strong>客户端采集的激进程度</strong>，它还远不如国内的金融和游戏大厂——国内超级 App 水下面查得比这狠得多。</p>
+<p>不是做不到，本质上是<strong>环境约束不同</strong>：欧美严格的隐私法规和企业安全审查，死死拴住了它在用户本地伸手的空间。</p>
+<p>而站在我们普通用户的视角，其实只需要记住一句话：<strong>把自己像一滴水一样融入大海，不要让自己变得特立独行。</strong></p>
+<p><strong>判断市面上一切「防封教程」靠不靠谱，先问一句：绝大多数真实的美国或新加坡普通用户会这么干吗？</strong> 极客偶尔会用官方开关或广告拦截工具，但很少有人会专门改 <code>hosts</code> 精准拉黑某一家软件的风控和遥测域名——你在本就敏感的环境里这么折腾，只会凭空多出「主动对抗」的异常分。</p>
+<p>落到实操上，目标永远是<strong>尽量减少异常特征、压低整体风险分</strong>。</p>
+<p>要么顺着天然自洽的环境走（比如新加坡出口本来就配东八区和中文系统），要么干脆用独立海外真机把整套环境拉齐；只改个界面语言这种<strong>顾头不顾腚</strong>的单点伪装，不仅降不了风险，反而容易凭空多出「前后矛盾」的新破绽。</p>
+<hr class="guide-sep">
+<h2 id="sec-2-framework">二、底层框架：为什么只改 IP 和时区，连风控幼儿园都没入门？</h2>
+<p>绝大多数人以为买个代理、改个 IP、把电脑时区和语言调成美国或新加坡，就已经把风控应付过去了。</p>
+<p><strong>因为在他们的意识里，压根就没有「客户端风控」和「服务端风控」的概念</strong>，总觉得平台能看到的只有你的网络地址和几个表面设置。这其实是把现代风控想得太简单了。</p>
+<h3 id="sec-2-three-layers">1. 一次请求背后，平台能看到的三层信号</h3>
+<figure class="guide-figure"><img src="assets/fig2-three-layers.webp" alt="一次请求背后，平台能看到的三层风控信号" width="1440" height="979" loading="lazy" decoding="async"><figcaption>一次请求背后，平台能看到的三层风控信号</figcaption></figure>
+<p>假设你现在打开 Claude，让它帮你改一个 Bug。这短短几秒里，平台拿到的信息清清楚楚分成三层。</p>
+<h4 id="sec-2-layer-1">第一层：你电脑或手机上的程序能主动摸到什么（客户端采集）</h4>
+<p>别以为不点定位、通讯录的「允许弹窗」，软件就拿你没办法。以前国内安全圈拆过某大厂超级 App 的风控模块，业内早就门儿清，只是绝大多数普通用户压根不知道：<strong>不能光看水面上的弹窗，水下面免权限就能拿到的特征，全都可以用来做风控样本。</strong></p>
+<p>拿我过去接触过的风控案例来说：电池循环次数和健康损耗、磁盘精确到字节的总容量和可用空间、Mac 出厂销售地区码（国行、港行还是美版），都不弹授权框。手机端的系统区域、安装字体数、iOS 卸载后留在系统钥匙串里的旧记录，同样如此。</p>
+<p>桌面端对部分网络信息也管得比手机松。你连的那台路由器的硬件地址（默认网关 MAC）在不少系统里免弹窗就能读到；较老系统或授过定位权限的桌面环境，还能扫到附近 Wi-Fi 的无线地址（BSSID）——地图公司早就把全球热点的 BSSID 和经纬度存进了数据库，一撞就知道你在哪栋楼。</p>
+<p>现代手机虽然把 Wi-Fi 列表和基站信息一并收进了定位权限，但在部分 Android 环境下免定位仍能读到 SIM 卡与网络国家码，一旦授过定位权限就更容易暴露真实位置。</p>
+<p>把行业常见的客户端能力和这次曝光的全端探针拉通看，客户端主动采集其实专干 <strong>5 件事</strong>：</p>
+<ol>
+<li><strong>防群控、验真人主力机</strong>：把真人长期在用的设备，和机房批量克隆出来的云机、农场裸机拆开；</li>
+<li><strong>防旧设备新号重生 &amp; 同局域网关联</strong>：老号封了同一台机器换新号卷土重来，或者工作室多台机器共用一台路由器，用底层特征把它们串起来；</li>
+<li><strong>核验真实地区与环境自洽</strong>：剥掉代理外衣，用基站/SIM 运营商（部分客户端在系统允许时甚至会扫周边 Wi-Fi）核实真实地区，再结合硬件销售地区和装机原始语言，抓只改时区语言的半吊子伪装；</li>
+<li><strong>抓中转倒卖与自动化操控（反 RPA）</strong>：扫代理和中转软件进程、国产远控、主窗口键鼠动作和手机投屏状态；</li>
+<li><strong>反屏蔽、反逆向</strong>：防你改 <code>hosts</code> 屏蔽风控、挂抓包证书或拆解伪造报告。</li>
+</ol>
+<h4 id="sec-2-layer-2">第二层：请求与付钱那一刻，大门口的三方联手（服务端入口与资金链）</h4>
+<p>很多人困惑：「我换了干净 IP、换了全新电脑、换了新邮箱，为什么一绑卡就秒封？」</p>
+<p>因为大门口从来不是 Anthropic 一家在盯着你，而是<strong>三方联手守门</strong>：</p>
+<ul>
+<li><strong>大门口保安（Cloudflare）</strong>：请求一发出，你的出口 IP、所属运营商、网络握手特征（能看出你是真浏览器还是脚本工具）全在它眼里；</li>
+<li><strong>收银台风控（Stripe Radar）</strong>：管钱和资金链。多个账号复用同一张虚拟卡、踩中被号商用脏的发卡行卡段、账单地址和 IP 国家打架，或者关联卡段出过大量拒付——还没等你写一行代码，付钱那一刻就已经在收银台被拉黑了；</li>
+<li><strong>跨站反欺诈（Sift）</strong>：Sift 是硅谷老牌商业反欺诈公司，采用「前端脚本/移动端 SDK 采指纹 + 后端汇总风控」的方式跨站抓黑产。Anthropic 甚至给它的网页脚本披上了自家第一方子域名 <code>s-cdn.anthropic.com</code> 的马甲，防着你用广告插件拦掉（目前仅 Claude Code 命令行未接入）。</li>
+</ul>
+<p><strong>哪怕你把软件自带的遥测开关关掉，大门口的网络握手、资金链校验以及后端反欺诈联动也照样躲不掉。</strong></p>
+<h4 id="sec-2-layer-3">第三层：把你过去半年的请求，和几十万个账号放一起看（服务端行为与 AI 审查）</h4>
+<p>就像社交平台抓「一小时加二三十个好友」。放到 AI 场景，最典型就两类：一种是几十个表面无关的账号，短时间内用高度相似的模板化话术大规模套取推理过程（刷号蒸馏）。</p>
+<p>另一种是同一个账号高频并发、毫无休眠地无缝切换不同人的话题、技术栈和提示词风格——典型就是中转池，跟正常个人开发者有明显作息、围绕固定项目连续推进的节奏截然不同。</p>
+<p>更狠的是，Anthropic 自己就是做大模型的，后台本来就会用自动化系统和 AI 分类器识别违规内容与批量蒸馏模式。</p>
+<p>单用中文其实还好（海外华人工程师多得是），至于你天天喂给它的强本土业务上下文（比如国内平台对接、中文业务代码库和本土工作流）会不会被一并纳入地区或异常画像，这一层完全是黑盒，本地逆向根本测不到，只能默认存在暴露风险。</p>
+<p><strong>你可以卸载客户端，但卸载不了服务器上过去半年发生过的事。</strong></p>
+<p>把这三层端云信号拉通，记住一条底层规律：<strong>从客户端免弹窗能读到的设备与传感器信息，到大门口的资金链，再到后台长期的对话与行为轨迹，全都可以拿来建模；维度越多越容易画准你的像，越难伪造的凭证（比如芯片级硬件验真、真实资金链、政府实名证件），分量就越重。</strong></p>
+<hr class="guide-sep">
+<h3 id="sec-2-ai-shift">2. AI 时代的风控，到底变了什么？</h3>
+<figure class="guide-figure"><img src="assets/fig-s2-ai-era-shift.webp" alt="AI 时代风控的三个根本性新变量" width="1440" height="699" loading="lazy" decoding="async"><figcaption>AI 时代风控的三个根本性新变量</figcaption></figure>
+<p>比起前 AI 时代的互联网风控，今天有三个根本性的新变量，分别改写了进攻方、防守方和攻防分界线：</p>
+<ol>
+<li><strong>对进攻方和社区：逆向门槛被打穿地板。</strong> 以前大厂的加密风控模块能在黑盒里藏好几年；现在有了 AI 辅助逆向，几天就能被社区拆个底朝天。</li>
+<li><strong>对防守方（平台）：Agent 权限和上下文暴涨。</strong> 传统网页被关在浏览器沙盒笼子里，传统 App 也大多受限于应用沙盒、接触不到你的整个本地工作环境；但今天的 Coding Agent 彻底跳出了这层边界，很多人还会开 YOLO 模式——<strong>完全放权、不做审批，让它以当前系统用户的权限直接读写文件、跑终端命令，想干什么都可以</strong>。再加上你主动喂进去的完整代码库和业务上下文，平台手里能调动的牌比传统网页和普通 App 多得多。</li>
+<li><strong>攻防分界线被改写：高并发和长在线不再等于黑产。</strong> 以前聊天时代，正常人一问一答、黑产高频狂刷，靠频次一抓一个准；到了 Agent 时代，<strong>正经重度开发者开着多个 Agent 挂后台跑任务，高并发、高消耗、长时间在线成了日常</strong>。</li>
+</ol>
+<p>平台风控反的并不是「自动化」本身，而是拆包月号倒卖的中转池和批量蒸馏。服务端越来越难单靠「用得快、用得久」把正常重度用户和黑产拆开，这也是平台被迫往客户端伸手的重要推手。</p>
+<hr class="guide-sep">
+<h3 id="sec-2-myths">3. 破掉三个最害人的错觉</h3>
+<p><strong>错觉一：盯着某个单点焦虑（比如时区不对、半夜写代码）。</strong></p>
+<p>大多数单点本身不算大问题。欧美本土的夜猫子程序员并不少见，出差旅行、买二手电脑、在虚拟机里干活的更是随处可见。</p>
+<p>想想<strong>银行防盗刷</strong>就懂了：你半夜刷一笔卡，银行未必冻卡；但如果你刚换了一台新手机、出现在陌生异地、一分钟内连刷五笔大额消费，卡立刻就锁了。风控玩的是统计学——把几十个不起眼的单点组合起来，纵向拉长<strong>时间维度</strong>看变化轨迹，横向放进<strong>同类型用户</strong>里做对比。</p>
+<p>你可以把它理解成黑盒里的<strong>动态信用分</strong>，再叠加几条碰了就死的硬红线（比如直接拒收虚拟接码号）。最直观的体感就在 KYC 上：<strong>为什么有人刚注册就秒弹实名认证，有人用半年从没见过实名弹窗？</strong> 因为前者在注册那一刻初始信用分就已经跌破了阈值，后者整个环境做得足够自然。</p>
+<p><strong>错觉二：「我这么用了半年没封，说明方案稳了。」</strong></p>
+<p>现代风控既有快速封禁（Anthropic 反蒸馏报告称，相关账号往往在开始蒸馏后不到两小时就被封），也经常秋后算账，或者因为你周围的环境变脏了才把你波及。</p>
+<p>两种情况极其常见：一种是行业里常用的<strong>分批留样与延迟收网</strong>——系统盯上一批 10 个关联账号（或同一特征簇），往往先封 5 个、故意留 5 个不动：一来防止黑产反推具体触发点，二来观察多号团伙在同批被封后怎么换 IP、清环境，把对抗动作喂回模型。</p>
+<p>你手里的号暂时没封，可能只是刚好落在了还没收网的那一半里。</p>
+<p>另一种更现实：<strong>你买了一个住宅 IP 用了半年平安无事，后来这家服务商被大 V 推荐火了，中转站和号商批量涌入，你什么都没改，但跟你挤在同一个池子里的人变了。</strong></p>
+<p><strong>错觉三：「号被封了，卸载重装、清缓存、换个邮箱就是新开始。」</strong></p>
+<p>很多人照着网上的清理教程折腾完，换个新号还是秒封，因为根本没摸清各端的<strong>前科锚点</strong>藏在哪。</p>
+<p>iOS 藏在卸载不掉的系统钥匙串里，电脑端藏在浏览器指纹与本地持久化凭据（比如卸载软件后还留在系统目录或钥匙串里的旧登录记录，此前桌面测试甚至还采过硬件唯一编号和部分系统的默认网关 MAC）里，服务端还死死记着你的出口 IP、支付卡段和手机号关联。</p>
+<hr class="guide-sep">
+<h2 id="sec-3-escalation">三、风控是怎么一步步升级，最后在 2026 年底翻车的？</h2>
+<p>建好了端云框架，再看 Anthropic 这些年是怎么一步步把风控加码到年底翻车的，因果一下子就接上了。下面这三档不是死板的时间表，而是平台自己要付出的<strong>体验代价与信任代价</strong>的递进：</p>
+<figure class="guide-figure"><img src="assets/fig3-three-tiers.webp" alt="风控越做越狠，平台自己要付什么代价" width="1440" height="908" loading="lazy" decoding="async"><figcaption>风控越做越狠，平台自己要付什么代价</figcaption></figure>
+<h3 id="sec-3-tier-1">第一档｜后台判断，用户基本无感</h3>
+<p>最常规的一层：在服务端查出口 IP 归属、支付卡发卡国、手机号，再在后台看基础的请求频次与作息。但随着中转站批量采购住宅代理池，加上 Coding Agent 普及后正经程序员也会长时间高强度并发干活，无感手段很快不够用了。</p>
+<h3 id="sec-3-tier-2">第二档｜让你证明自己，开始影响正常使用</h3>
+<p>无感手段挡不住，平台就开始往用户头上加摩擦。这里分清两类：网页端频繁弹 <strong>Cloudflare 人机验证</strong>，主要是访问入口的拦截摩擦；真正直接卡账号生死的阀门，是注册/验证阶段<strong>卡实体手机号</strong>（拒收虚拟接码号），以及让中文社区最头疼的 <strong>KYC 实名核验</strong>。</p>
+<p>在中文社区里，Claude 的 KYC 常见两种入口：一种是操作时直接弹出第三方身份验证商 <strong>Persona</strong> 的验证框（上传护照或身份证等带照片的官方证件，有时加现场自拍）；另一种是账号触发抽查或限制后，引导登录 Anthropic 官方自己的<strong>验证门户</strong>（Verification Portal）完成身份或合规核验。</p>
+<p>有意思的是，不少人遇到过「Persona 已经打上绿色对勾通过了，回到 Claude 一看，号还是封的」。道理很简单：<strong>证件是真的，和平台愿不愿意继续给你提供服务，是两件事。</strong> Persona 只负责验明真人，最终拍板封不封的，还是 Anthropic 自己的风控系统。</p>
+<h3 id="sec-3-tier-3">第三档｜直接检查设备，开始消耗用户信任</h3>
+<p>前两档依然没彻底摁住上游批号和旧机重生，Anthropic 决定直接往用户设备里伸手：2026 年 12 月 15 日到 27 日，它对不到一成的桌面端个人账号跑了加密设备检查测试，移动端安装包里也塞进了同类代码。</p>
+<p>这套东西藏得极深，不是明文写在软件里的，而是像在安装包里提前塞了个<strong>上了锁的盲盒</strong>：平时静止不动，等你登录约半分钟后，服务器如果决定抽查你，才临时下发远程密钥在内存里把它拆开、扫完加密传回去。</p>
+<p>这也是为什么静态扫安装包很难看出猫腻、没被抽中的绝大多数用户毫无体感，以及为什么官方一关开关就立刻停采。</p>
+<p>但在 AI 辅助逆向面前，这套盲盒没藏住几天。12 月底中文开发者（<code>@SuperWJZ</code> / LiteLoaderCC）率先公开了桌面加密模块 <code>umber-finch.bin</code> 的关键拆解，安全机构 Symbolic Software 随即梳理出 185 个跨 Windows/macOS/Linux 桌面系统的潜在字段，社区还顺手扒出网页、桌面和移动端都在跑第三方反欺诈脚本（Sift）。</p>
+<p>这一下直接踩爆了欧美用户的隐私红线，也触发了企业 B 端的安全审查：桌面测试于 12 月 27 日停采，新版随即移除了相关代码。</p>
+<p>紧接着，Claude Code 团队的 Addy Osmani 公开致歉，两名美国用户在加州北区联邦法院提起拟议集体诉讼，官方随后承诺删除本次测试收集的数据。</p>
+<hr class="guide-sep">
+<h2 id="sec-4-185-fields">四、把 185 个逆向字段，翻译成 6 个直白问题</h2>
+<p>测试虽然撤回了，但拆开这 185 个字段，我们头一次看清了平台风控团队最在乎什么。</p>
+<p>先给三个满天飞的数字对齐口径：安全研究员从桌面安装包里拆出 <strong>185 个跨系统潜在字段</strong>，但单台机器受操作系统和硬件条件限制，离线实测只跑出 <strong>136 个</strong>，而单次实机抓包看到服务器实际只点名检查了 <strong>26 项</strong>。</p>
+<p>就像一张同时印了男女全套项目的 185 项体检总表，单个系统本来就不可能全做，真正到检时医生还会再按需挑出 26 项。</p>
+<p>提前立好一句话：<strong>有能力查 ≠ 全收上去了 ≠ 命中某一项就会立刻封号。</strong> 下面每一条我都会顺手举一个正常用户的反例，正好用来说明「单点异常」和「全局建模打分」的区别。</p>
+<p>下面从这批已停用的桌面测试能力里挑出最核心的维度，翻译成 6 个你一眼就能看懂的问题（CloudMirror 仓库里细拆成 7 组，这里为了好读合并成 6 个）：</p>
+<figure class="guide-figure"><img src="assets/fig4-185-funnel.webp" alt="从 185 个潜在字段，到平台最关心的 6 个直白问题" width="1440" height="900" loading="lazy" decoding="async"><figcaption>从 185 个潜在字段，到平台最关心的 6 个直白问题</figcaption></figure>
+<h3 id="sec-4-q1">1. 你电脑上到底跑着些什么？</h3>
+<p>代码内置了 146 个软件进程名匹配模式（已辨识 106 个）和 Windows/Linux 下的 27 个本地监听端口，直接点名三类工具：翻墙代理（<code>Clash</code>、<code>v2ray</code>、<code>sing-box</code>）、中转与切号工具（<code>One-API</code>、<code>CLIProxyAPI</code>、<code>cc-switch</code>）、以及国产远控和多开浏览器（<code>ToDesk</code>、<code>向日葵</code>、<code>AdsPower</code>），同时检查对 Anthropic 接口的请求是直连还是走了代理、本地 DNS 类型和连接时延。</p>
+<p>它瞄准的非常明确：在本机挂代理绕路、搭中转池、或者用远控工具多开的工作室。</p>
+<p>这里有个细节要分清——欧美程序员开发调试也会开代理、起端口，或者用 TeamViewer、AnyDesk 远程；但装 <code>ToDesk</code>、<code>向日葵</code> 这类国产远控，或者在本机跑 <code>Clash</code>、<code>v2ray</code>，和中国用户的绑定关系极深（好在扫进程目前只出现在已撤回的桌面测试里；想彻底避开，要么只用命令行，要么把代理挪到路由器或直接上海外真机）。</p>
+<p>如果你真要长期远程连海外真机，更推荐两条路：</p>
+<ul>
+<li><strong>SSH 或远程终端管理工具（比如支持远程管理 CLI 的 Orca）直接遥控命令行</strong>：省掉图形远控软件，对跨境流量、带宽和稳定性的要求也比传画面低得多；</li>
+<li><strong>配一台几百块的硬件级 IP-KVM</strong>：外接虚拟显示器键鼠传画面，在系统里只显示为普通物理外设，而且遇到系统升级卡死还能兜底救援（具体搭法见<a href="https://zj1123581321.com/posts/261008-claude-code-high-cost-maintenance/" target="_blank" rel="noopener noreferrer">第三篇</a>）。</li>
+</ul>
+<h3 id="sec-4-q2">2. 你有没有动过它要访问的域名？</h3>
+<p>代码会直接扫描你的系统 <code>hosts</code> 文件，查你有没有在本地拦截官网、验证码、遥测（<code>Sentry</code>/<code>Datadog</code>/<code>Statsig</code>）和支付（<code>Stripe</code>）这四类域名。</p>
+<p>同时，它还会查本机有没有自定义根证书、调试器或注入库（都是用来抓包解密通信或篡改数据的常见工具），并用设备硬件密钥给整份报告做数字签名，防止有人截获旧报告重复提交，或者拿别的机器代交。</p>
+<p>改 <code>hosts</code> 强拦属于踩红线的「主动对抗」；至于走官方提供的环境变量开关关掉遥测，虽然不算违规，但也藏不住你的出口 IP 和账号行为，反而让你和绝大多数默认开着的人不一样，没必要多此一举（这也是去年<a href="https://zj1123581321.com/posts/260331-claude-code-telemetry-dont-disable/" target="_blank" rel="noopener noreferrer">《别关遥测》</a>的底层逻辑）。</p>
+<p>不过真实世界里，大公司配发的办公电脑也常自带企业根证书（公司 IT 用来审计内网流量），安全工程师本机也会装调试工具。</p>
+<figure class="guide-figure"><img src="assets/fig-s4-hosts-rules.webp" alt="桌面端测试扫描 hosts 的四类域名与官方开关对比" width="1440" height="1020" loading="lazy" decoding="async"><figcaption>桌面端测试扫描 hosts 的四类域名与官方开关对比</figcaption></figure>
+<h3 id="sec-4-q3">3. 换了账号，它还能认出这台电脑吗？</h3>
+<p>代码会提取重装软件也不会变的本机硬件唯一编号（摘要），在 Windows 和 Linux 下还会顺手读你连着的<strong>默认网关 MAC 地址摘要</strong>（连在同一台路由器下的设备会得到相同的局域网指纹）。</p>
+<p>这一项专打两个目标：一是「旧号被封后，同一台电脑换新号重生」，二是判断「一批账号是不是都挂在同一个局域网路由器后面」。反例也很常见——一家公司、一间宿舍或一个家庭共用同一台路由器，本就是日常。</p>
+<h3 id="sec-4-q4">4. 这台电脑是自己买的，还是机房批量开的？</h3>
+<p>代码会检查托管 Mac 机房的后台管理程序（比如 MacStadium、AWS EC2 Mac、Scaleway）、虚拟机、容器（Docker/WSL），甚至专门写了规则识别是不是跑在 <strong>阿里云、腾讯云、AWS</strong> 等云厂商里的 Windows 批量激活（KMS）机器（查的是连向云厂商内网激活服务器的特征，不是查你个人电脑是不是正版）。</p>
+<p>理由很简单：批量养号集群高度依赖云主机和托管机房；反过来，不少企业正版 Windows 本来就走 KMS 激活，合规程序员也天天在虚拟机和容器里写代码。</p>
+<h3 id="sec-4-q5">5. 系统改成了英文，机器最初是什么样？</h3>
+<p>代码会同时读 Windows 的原始安装语言和当前界面语言，或者 macOS 的硬件销售地区码和当前系统区域、时区。</p>
+<p>把界面语言改成英文、把时区调成美国只要 10 秒，但机器的出厂销售地区和初始装机语言很少有人去动，正好用来抓半吊子伪装。不过海淘二手 Mac、跨国出差和海外留学生用中文系统同样很常见。</p>
+<h3 id="sec-4-q6">6. 这台电脑用了多久，背后是真人在操作还是自动化脚本？</h3>
+<p>代码还会读取电池循环次数、健康衰减、系统装机年龄、用户主目录所在磁盘容量，并统计 <strong>Claude 桌面主窗口 5 秒内的键鼠交互次数</strong>（只计按键、点击、移动、滚轮次数，不记输入内容）。</p>
+<p>从工程逻辑看，这一组打的是两件事。电池损耗、装机年龄和磁盘容量，既用来区分「长期使用的真人主力电脑」和「机房刚克隆的全新云机」，组合起来也能辅助做<strong>封号后的同设备判定</strong>。</p>
+<p>5 秒键鼠交互计数则是典型的<strong>反自动化、反 RPA</strong>——真人在桌面窗口里通常有正常键鼠动作，批量脚本或无头程序往往没有真实交互，或节奏异常。</p>
+<p>反例同样常见：台式机压根没电池、新电脑也没损耗，切屏干别的事时 5 秒没碰键鼠也太寻常了。</p>
+<p>看清这些反例你就明白了：<strong>几乎每一条规则，真实合规用户都有可能踩中。风控从来不是靠某一个单点一票否决，而是把这些维度全丢进全局模型里综合打分。</strong></p>
+<hr class="guide-sep">
+<h3 id="sec-4-mobile-web">不止电脑：手机端和网页端查得同样细</h3>
+<figure class="guide-figure"><img src="assets/fig-s4-mobile-web-cli.webp" alt="iOS / Android / 桌面 / 网页 / CLI 全端风控敞口一览" width="1440" height="633" loading="lazy" decoding="async"><figcaption>iOS / Android / 桌面 / 网页 / CLI 全端风控敞口一览</figcaption></figure>
+<p>很多人以为这波风控只在电脑桌面版上搞了动作，其实从安全研究员对各端安装包的拆解看，手机端和网页端一点没闲着（移动端同类测试代码官方同样已停采并陆续移除）。</p>
+<ul>
+<li><strong>iOS 手机端（研究员逆向旧版拆出 55 项原生探针）</strong>：<ul><li>抓「真机生活化痕迹」：连你<strong>有没有配对 Apple Watch</strong>、屏幕亮度、深色模式、字体数和电量都能读——并不是没配手表就扣分，而是配了手表就是极强的「真人主力机」加分项，因为机房里几百台云控裸机不可能给每台配一块 Apple Watch；</li><li>查操控态：看你当前是不是在<strong>通话中</strong>、是不是正在<strong>录屏或 AirPlay 投屏</strong>（只读状态，不截画面，专防远程投屏群控）；</li><li>卸载不掉的前科标：往 <strong>iOS 系统钥匙串（Keychain）</strong> 里写持久标记，哪怕把 Claude App 彻底卸载重装，标记依然留在系统里。</li></ul></li>
+<li><strong>Android 手机端</strong>：系统开放度本来就比 iOS 更高。社区逆向拆包和版本比对显示，安卓版比 12 月 15 日的桌面测试还<strong>早 5 天</strong>（12 月 10 日版本）就塞进了约 60 KB 的加密风控载荷，体积比 iOS 大得多，已在 12 月 28 日新版移除。该载荷涵盖 <strong>Android ID、CPU 与硬件信息、SIM 卡、传感器、VPN/代理、Root、模拟器和调试状态检测</strong>，并与谷歌 Play Integrity、Sift 联动运行。</li>
+<li><strong>手机端最致命的底座——芯片级硬件验真</strong>：苹果的 App Attest 和谷歌的 Play Integrity，相当于在手机安全芯片里焊死了防伪章，每次登录直接由芯片盖章证明「这是台没越狱、装了官方原版 App 的真机」，软件改机几乎骗不过去。普通电脑没有这套统一的芯片公证，所以平台才被迫在电脑端伸手去扫进程和硬盘。</li>
+<li><strong>桌面端「三层叠罗汉」与网页端双层</strong>：因为 Claude 桌面端底层套着浏览器内核，所以除了 185 字段模块，它还跟网页端一样叠过自研登录指纹（看显卡、CPU、浏览器画布等 20 多项特征，已撤回），外加前文提过的第三方脚本 <strong>Sift</strong>——原理是悄悄请求一张肉眼看不见的 1×1 隐形小图，把采集到的近 80 项设备信息全拼在网址后面发回服务器。</li>
+</ul>
+<hr class="guide-sep">
+<h3 id="sec-4-four-entries">四种入口怎么看？顺便记住一条铁律</h3>
+<p>看完了电脑、手机和网页端各自能查什么，再把四种常见入口摆到一张表里，你一眼就明白各自的敞口在哪：</p>
+<div class="table-scroll"><table class="guide-table"><thead><tr><th>你平时用什么</th><th>截至 2027-01-01 的风控现状</th><th>普通用户记住一句话</th></tr></thead><tbody><tr><td><strong>手机 App（iOS/Android）</strong></td><td>12 月同类测试已停采（Android 新版已移除，iOS 剥离中）；仍活跃运行 Sift SDK，并带芯片级硬件验真与 iOS 钥匙串记录</td><td><strong>传感器越多，越难隐藏自己，风控也越容易做。</strong> 手机天生集成最密集的传感器与芯片防伪，卸载留痕复杂，<strong>依然最不建议装</strong>。</td></tr><tr><td><strong>电脑桌面版</strong></td><td>12 月测试已停且新版移除代码；网页内核仍保留第三方反欺诈脚本（Sift）配置</td><td>系统权限极广，是本次 185 字段曝光的重灾区。</td></tr><tr><td><strong>网页版（<code>claude.ai</code>）</strong></td><td>浏览器沙盒拦住了它直接读本机软件和 <code>hosts</code>，但 Sift 脚本在登录等页面仍会加载</td><td>比桌面和手机克制，但浏览器指纹与出口网络照样逃不掉。</td></tr><tr><td><strong>Claude Code 命令行</strong></td><td><strong>全端里唯一实测 0 次命中 Sift</strong>，不在加密设备测试范围内，默认设备标识为本地随机 <code>userID</code>（存在本地配置文件里、不绑定电脑硬件）</td><td>目前最干净的入口，但客户端克制不代表服务端放过你。</td></tr></tbody></table></div>
+<p>最后补一句贯穿我这四篇文章的铁律：<strong>「有没有能力做」和「有没有意愿做」，必须拆开来看。</strong></p>
+<p>实测下来，Claude Code 命令行确实是目前最干净的入口。但别忘了前面说的：它直接跑在你本机用户权限里（开了 YOLO 更是完全放权、不做审批），还内置了 <strong>80 多个远程特性开关和自动更新机制</strong>，随时可以调整策略甚至通过新版上线新规则。</p>
+<p>哪怕今天没加探针、或者桌面测试撤回了，不代表明天策略不会变；哪天它突然收紧，损失最大的是你的主力账号。</p>
+<p>而且端侧探针这次撞了墙，绝不代表风控松手了——一方面，平台会继续用更严的用量限额（如周限额）压缩包月套利空间；另一方面，电脑和命令行不像手机那样有统一的芯片级防伪底座，防守重心只会进一步转向服务端后台和常态化的 KYC 核验。</p>
+<hr class="guide-sep">
+<h2 id="sec-5-cloudmirror">五、人类懂框架，本机自查交给 CloudMirror（云镜）</h2>
+<p>讲到这里，你大概已经想打开自己的电脑看看了。</p>
+<p>比如你去年跟着教程关过遥测，到底是改了 <code>hosts</code>，还是开了官方提供的退出开关？时间久了，你自己可能都记不清。</p>
+<p>我把这次核查过的版本证据、规则说明、只读自查脚本，连同<strong>一页不用命令行也能直接点着看懂的公网互动页</strong>，一起打包进了开源项目 <strong>CloudMirror（云镜）</strong>——公网快测入口在 <a href="https://cloudmirror.dev/" target="_blank" rel="noopener noreferrer">cloudmirror.dev</a>，完整源码与规则库开源在 <a href="https://github.com/zlxlabs/cloud-mirror" target="_blank" rel="noopener noreferrer">zlxlabs/cloud-mirror</a>。</p>
+<figure class="guide-figure"><img src="assets/fig-s5-cloudmirror-landing.webp" alt="CloudMirror（云镜）公网互动页与风控体检小票示例" width="1440" height="685" loading="lazy" decoding="async"><figcaption>CloudMirror（云镜）公网互动页与风控体检小票示例</figcaption></figure>
+<p>用起来分成两条路，丰俭由人：</p>
+<ul>
+<li><strong>10 秒公网快测（零代码、手机电脑都能点）</strong>：打开 <a href="https://cloudmirror.dev/" target="_blank" rel="noopener noreferrer">cloudmirror.dev</a>，按自己的账号状态和入口勾选几项，当场看清风控线索与避坑建议，顺手生成一张「Dario 眼里的你」风控体检小票（勾选只留在浏览器内存里，不交账号、不读电脑）；</li>
+<li><strong>交给自己的 Agent 跑真机体检（纯只读、数据不出本机）</strong>：把下面这段现成指令直接复制贴给你的 Claude Code / Codex / Cursor，它会自动把仓库克隆到独立目录、在本机只读跑完体检，生成一份离线单文件 HTML 体检单和发群安全版小票（0 IP、0 硬件码、0 路径、0 进程名、0 聊天正文），并用 4 段大白话讲清结论：</li>
+</ul>
+<blockquote class="guide-quote guide-agent-quote"><span class="quote-tag">可直接复制给 Agent 的指令</span><p>帮我安装并运行 https://github.com/zlxlabs/cloud-mirror 这个只读自查 Skill（CloudMirror 云镜），按它的说明跑一次本机风控体检，生成离线小票报告并用大白话告诉我结果。</p></blockquote>
+<figure class="guide-figure"><img src="assets/fig-s5-cloudmirror-local.webp" alt="CloudMirror 本机只读实测生成的四象限风控体检小票一览" width="1440" height="2108" loading="lazy" decoding="async"><figcaption>CloudMirror 本机只读实测生成的四象限风控体检小票一览</figcaption></figure>
+<p>为了对应不同深度的风控维度，本机脚本做成了<strong>三档分级自查</strong>，按需自选：</p>
+<ol>
+<li><strong>基础体检（隐私友好型 · 默认）</strong>：只查基础环境——时区语言、官方遥测开关、出口 IP 归属与健康度（加 <code>--offline</code> 可严格 0 联网），以及本地会话文件的时间分布节奏；不碰进程、端口、<code>hosts</code>、MAC 与硬件码，绝不打开对话正文；</li>
+<li><strong>深度体检（隐私侵入型 · 推荐）</strong>：直接对标这次曝光的端侧探针，深入扫描本机进程、监听端口、<code>hosts</code> 覆盖、网卡与路由器网关 MAC、硬件机器码和客户端残留，并支持 <code>--snapshot</code> / <code>--diff</code> 做清理或换机前后的本地快照比对，一眼看清哪项前科标识真变了、哪项还在（依然绝不打开对话正文）；</li>
+<li><strong>深度+会话统计（臭不要脸型）</strong>：既然脚本就在你自己电脑里跑，选这一档才会在纯本地统计历史对话的脱敏语义暴露面（默认只输出 6 个白名单类别的计数与中文占比档位，绝不输出原句、文件名或项目名；经你二次确认后，也可让本机 Agent 做 4 维语义研判，并顺手估算近 30 天 Claude Code 的 API 等值账单）。</li>
+</ol>
+<p>如果在本地运行报错或有新规则建议，直接对你的 Agent 说「帮我脱敏提 Issue / 提功能建议」，工具会自动整理不含隐私的诊断信息并经你确认后再提交。</p>
+<p>边界一句话讲透：<strong>凡是本机和外部网络能观测到的环境信息，云镜都能帮你一次看清；但平台内部的服务端黑盒（账号支付历史、内部关联图谱、后台模型审查）外部工具永远测不到，绿灯绝不等于免封。</strong></p>
+<hr class="guide-sep">
+<h2 id="sec-epilogue">写在最后：绕了一大圈，还是「成本即护城河」</h2>
+<figure class="guide-figure"><img src="assets/fig-s6-decision-card.webp" alt="成本即护城河：一条入口底线、两条递进路线、三条标尺" width="1440" height="714" loading="lazy" decoding="async"><figcaption>成本即护城河：一条入口底线、两条递进路线、三条标尺</figcaption></figure>
+<p>把这波曝光从头拆完，越发印证了去年 10 月<a href="https://zj1123581321.com/posts/261008-claude-code-high-cost-maintenance/" target="_blank" rel="noopener noreferrer">《成本即护城河》</a>里的核心判断。</p>
+<p>凡是低门槛、能批量复制的方案——共享代理池、共享卡段、廉价租用主机——迟早会被做号者涌入用脏，你的账号跟着一起担风险。放到今天看，账本更直白：市面上各种代充和成品包月号，不少已经炒到<strong>官方订阅原价的两倍</strong>，而低价中转和拼车池照样挤在一起随时断服、炸号。</p>
+<p>落到具体怎么选，先把<strong>所有人都通用的入口底线</strong>立住：别停在网页版干聊天（体验不到 Agent 的威力其实没意思），也别装官方桌面端和手机 App；直接用 <strong>Claude Code CLI</strong>，嫌命令行门槛高就配合 <strong>T3 Code</strong> 或 <strong>Orca</strong> 这类给 CLI 加图形界面的客户端（底层走的还是干净的命令行，不像官方桌面端自带额外风控脚本）。</p>
+<p>在这个基础上，按你对 Claude 的依赖程度，其实只有两条递进路子：</p>
+<ul>
+<li><strong>大多数人的最优解（降依赖、留备胎）</strong>：远离和陌生人混用的廉价代理、拼车号和代充卡段，同时别把鸡蛋放一个篮子——用其他第一梯队工具扛起日常编码，把 Claude 留着做高价值顾问，彻底告别「一封号就停工」；</li>
+<li><strong>重度刚需非 Claude 不可（加成本、建护城河）</strong>：老老实实算总账，走独立海外真机 + 独立干净支付 + SSH/Orca 命令行远程 + 硬件 IP-KVM 兜底，把「共用代理、卡段和号池」带来的牵连压到最低。但心里要清醒：独立海外环境压的是被别人连累的概率，压不了地区政策和实名核验，没有免死金牌。</li>
+</ul>
+<p>去年写《成本即护城河》，我给了两个判断标准：</p>
+<ul>
+<li><strong>第一，我在和多少陌生人共享同一套东西？</strong></li>
+<li><strong>第二，号商要把这套东西复制一万份，得花多少钱？</strong></li>
+</ul>
+<p>这两条今天依然管用。折腾完这一轮，我想加上第三条：</p>
+<ul>
+<li><strong>第三，假如 Claude 明天把我的号封了，我手上的活儿还能不能接着干？</strong></li>
+</ul>
+<p>说点我自己的现状：不得不承认，Claude 在模型能力、对话体验和工具链上依然领先，但绝大部分日常活儿，现在已经能用 <strong>Google Antigravity 配合 Codex</strong> 顶上。所以我把日常主力交给了它们，Claude 只留着做高价值顾问；等哪天再出现断档领先的新场景，再决定要不要加码。</p>
+<p><strong>折腾了大半年 Claude 风控，我最大的变化，大概就是终于不用每天担心 Claude 封号了。</strong></p>
+<p>还是希望这是我最后一次写 Claude 风控的长文。底层的博弈框架和核心规则已经摊在这儿了，以后各家探针怎么变，直接留在 <strong>CloudMirror</strong> 仓库里持续更新就好。</p>
+<hr class="guide-sep">
+<h3 id="sec-links">相关阅读与开源工具</h3>
+<ul>
+<li><a href="https://zj1123581321.com/posts/260328-claude-code-risk-model-philosophy/" target="_blank" rel="noopener noreferrer">第一篇｜Claude Code：防封号、模型选择与设计哲学</a></li>
+<li><a href="https://zj1123581321.com/posts/260331-claude-code-telemetry-dont-disable/" target="_blank" rel="noopener noreferrer">第二篇｜别关遥测：Claude Code 源码泄露后，你可能正在做最危险的操作</a></li>
+<li><a href="https://zj1123581321.com/posts/261008-claude-code-high-cost-maintenance/" target="_blank" rel="noopener noreferrer">第三篇｜成本即护城河：Claude Code 的高成本养护方案</a></li>
+<li>公网 10 秒风控快测与梗图小票：<strong><a href="https://cloudmirror.dev/" target="_blank" rel="noopener noreferrer">CloudMirror（云镜）</a></strong></li>
+<li>开源只读观察 Skill &amp; 规则库：<strong><a href="https://github.com/zlxlabs/cloud-mirror" target="_blank" rel="noopener noreferrer">zlxlabs/cloud-mirror</a></strong></li>
+</ul>
+<aside class="guide-cta guide-cta-bottom paper" aria-label="文末行动入口">
+  <p class="guide-cta-kicker">看完框架，立刻实测</p>
+  <h2>把规则留给脑子，把自查交给 CloudMirror（云镜）</h2>
+  <p class="guide-cta-text">公网快测不交账号、不读电脑，答案只留在浏览器内存；本机脚本纯只读、0 上传，生成离线 HTML 报告和发群安全版小票。</p>
+  <div class="guide-cta-actions">
+    <a class="btn btn-rust" href="../#quiz">去首页 10 秒风控快测 →</a>
+    <a class="btn btn-outline" href="../#agent-copy">一键复制给 Agent 跑真机体检 →</a>
+  </div>
+  <p class="guide-blog-note">本文同步收录于作者博客：<a href="https://zj1123581321.com/posts/270102-claude-risk-panorama-and-cloudmirror/" target="_blank" rel="noopener noreferrer">zj1123581321.com/posts/270102-claude-risk-panorama-and-cloudmirror/ ↗</a></p>
+</aside>
+  </article>
+</main>
+<footer class="wrap guide-footer">
+  本公开页含无 Cookie 匿名访问统计（A7s）；通过脚本生成的本机离线报告零统计、零外网请求。<a href="../">返回 CloudMirror 首页</a> · <a href="https://github.com/zlxlabs/cloud-mirror" target="_blank" rel="noopener noreferrer">GitHub 开源仓 ↗</a>
+</footer>
+</body>
+</html>
