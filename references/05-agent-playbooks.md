@@ -50,7 +50,7 @@
 ## 三、第三档可选 Agent 4 维语义研判 Rubric（`--semantic-sample`）
 
 1. **二次明确同意前置条件**：
-   - 先用 2 句大白话说明并要授权（也可通过合并收尾交互卡片选中 `semantic_eval`）：
+   - 先用 2 句大白话说明并要授权（也可在后续业务动作交互卡片中选中 `semantic_eval`）：
      > 「刚刚的脚本只给了计数，没给我看句子。如果你想让我再做一次 4 个维度的语义研判，脱敏后的短句（已抹掉密钥、路径、IP 和手机号，绝不写入小票、HTML 或上传到 CloudMirror）会进入当前 Agent 上下文——**回复『同意研判』或在卡片中选择继续**，不授权就停在这里。」
    - **未收到明确同意前绝不调用 `--semantic-sample`。**
 2. **执行命令（原样透传 `--claude-dir`）**：
@@ -72,9 +72,9 @@
 ### `CLOUDMIRROR-DELIVERY.diagnostics_tier` 分级处置
 
 - **`none`**：无异常，正常收尾。
-- **`env_limit`**（正常环境限制，如 `offline_network_skipped`、`ipv6_unavailable`、`ipv4_unavailable`、`bill_truncated`、`bill_unpriced`、`dmi_permission_denied`、`network_observations_missing`、`collector_unavailable`）：如实说明未知项边界，**绝不主动诱导提 Issue**。
+- **`env_limit`**（正常环境限制，如 `offline_network_skipped`、`ipv6_unavailable`、`ipv4_unavailable`、`bill_truncated`、`bill_unpriced`、`dmi_permission_denied`、`network_observations_missing`、`collector_unavailable`）：如实说明未知项边界，**绝不主动诱导提 Issue**，且**严禁向用户露出 `env_limit` 或 `退出码 0` 等内部字段与状态词**。
 - **`user_fixable`**（如 `RULES-PATH`、`OUTPUT-EXISTS`、`INVALID-PROFILE`、`CLI-USAGE`、`LOCAL-IO-ERROR*`、`INVALID-SNAPSHOT-*`）：先大白话引导用户自查命令参数或文件权限。
-- **`tool_bug_candidate`**（或命令非零退出且非用户参数错误，如 `RULES-JSON`、账单/语义 `read_errors`）：大白话讲清故障根因，并在收尾卡片**置顶**「排查异常并生成脱敏报错 Issue 草稿」。
+- **`tool_bug_candidate`**（或命令非零退出且非用户参数错误，如 `RULES-JSON`、账单/语义 `read_errors`）：大白话讲清故障根因，并在后续业务动作卡片**置顶**「排查异常并生成脱敏报错 Issue 草稿」（本次遇到工具故障，结束后不再弹邀 Star 卡片）。
 
 ### 常见假 Bug 30 秒自救表
 
@@ -118,6 +118,8 @@
 
 ## 七、GitHub Star 收尾执行规范
 
-- 绝不单独丢一行纯文本问 Star，合并进体检完的唯一 1 张收尾动作卡。
+- **严禁将 Star 与业务动作并列在同一个单选菜单里**（不得与拍快照、语义研判、报错上报或「结束」混作互斥选项）。
+- **严禁在交互卡片标题、选项或回复中露出内部字段或枚举名**（如 `env_limit`、`tool_bug_candidate`、`CLOUDMIRROR-DELIVERY`、`next_actions`、`退出码 0`），一律使用自然大白话。
+- 若用户在第一步业务动作卡片中选了具体动作（如拍快照、语义研判、报错排查），必须先执行完毕并交付结果；**仅在全部选定的业务动作全部执行完毕（或用户选择「不用了，先到这里」）、准备结束且本次未遇到工具故障时**，再用一张独立的简洁交互卡片礼貌询问一次：「如果这次体检有帮到你，愿意顺手给 `zlxlabs/cloud-mirror` 点个 GitHub Star 吗？」（选项：`好，顺手点个 Star` / `这次先不了`；无原生提问工具时退化为简洁编号选项）。
 - **仅在用户明确选中或同意后**，才执行已登录本机 `gh api -X PUT /user/starred/zlxlabs/cloud-mirror`，或提供仓库链接 <https://github.com/zlxlabs/cloud-mirror> 方便用户手动操作。
 - 未答复、拒绝、超时或非交互任务绝不执行、不自动打开网页。
