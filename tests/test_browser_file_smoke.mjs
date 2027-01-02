@@ -1225,7 +1225,7 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     });
     assert.ok(uxPolish.drawn220.some(line => line.includes('$220')), '$220 stays intact in a single canvas line');
     assert.equal(uxPolish.drawn220.some(line => /\$2$/.test(line)), false, 'canvas never breaks $220 into $2 / 20');
-    const liveCost = await js(`(() => {
+    const liveCost = await js(`(async () => {
       const buttons = () => [...document.querySelectorAll('[data-quiz-block="plan"] .quiz-options button')];
       buttons().find((node) => node.textContent.startsWith('Ultra')).click();
       const apple = document.querySelector('#quiz-apple');

@@ -271,17 +271,17 @@
     let advice = buildAdvice(adviceName, column === 'over' ? 'over' : 'under', known, hasUnsure, entry, { appleTax: cost.appleTax, free: freeAccount && !legacyBanned });
     if (plan && (plan.key === 'TeamStd' || plan.key === 'TeamPrem')) advice = [TEAM_TIP, ...advice].slice(0, 3);
     const loud = !envPending && row === 'check';
-    let key, memeKey, stampedKey, title, quote, note, tierName;
+    let key, memeKey, stampedKey = null, candidateKeys = null, axisLine = null, title, quote, note, tierName;
     if (banned && legacyBanned) {
       const pool = quotes?.banned_paid || [MINIMAL_FALLBACK_QUOTE];
-      key = 'banned'; memeKey = 'check_under'; stampedKey = envPending ? null : 'check_under';
+      key = 'banned'; memeKey = 'check_under'; stampedKey = 'check_under';
       title = envPending ? '自报封号 · 环境待确认' : quadrants.check_under;
       tierName = '天使投资人 · 血本无归';
       quote = formatQuote(pickLine(pool, opt.quoteIndex), cost.totalUsd || 0).replace(/\$0/g, '月费');
       note = '大部分封禁按官方条款不退月费；非违规终止且官网直购可按剩余时间比例申请退款。';
     } else if (banned) {
       const pool = freeAccount ? (quotes?.banned_free || [MINIMAL_FALLBACK_QUOTE]) : (hasOh && quotes?.banned_overhead ? quotes.banned_overhead : (quotes?.banned_paid || [MINIMAL_FALLBACK_QUOTE]));
-      key = 'banned'; memeKey = 'check_under'; stampedKey = loud ? 'check_under' : null;
+      key = 'banned'; memeKey = 'check_under'; stampedKey = 'check_under';
       title = envPending ? '自报封号 · 环境待确认' : loud ? quadrants.check_under : '自报封号';
       tierName = freeAccount ? '免费号 · 零成本体验风控' : '天使投资人 · 血本无归';
       quote = freeAccount ? pickLine(pool, opt.quoteIndex) : formatQuote(pickLine(pool, opt.quoteIndex), cost.totalUsd, costMeta);
@@ -299,6 +299,8 @@
       const tier = computePowerTier(felt, quotes);
       const pool = filterNeutralQuotes(hasOh && felt < 1 && quotes?.overhead_under ? quotes.overhead_under : tier.calm);
       key = 'unknown_' + column; memeKey = column === 'over' ? 'steady_over' : 'steady_under'; stampedKey = null;
+      candidateKeys = column === 'over' ? ['steady_over', 'check_over'] : ['steady_under', 'check_under'];
+      axisLine = column === 'over' ? '已定右列 · 选完第 ② 题定上下' : '已定左列 · 选完第 ② 题定上下';
       tierName = tier.name;
       title = envPending ? '环境待确认 · 选完第 ② 题出结果' : '环境未知 · 建议本机实测';
       quote = formatQuote(pickLine(pool, opt.quoteIndex), cost.totalUsd, costMeta);
@@ -336,7 +338,7 @@
     const costChip = freeAccount ? (banned ? '免费号 $0' : '$0 观望') : hasOh ? `总投入 $${money(cost.totalUsd)}` : cost.totalUsd > 0 ? `月付 $${money(cost.totalUsd)}` : '免费号 $0';
     const extraChip = hasOh ? `官价 $${money(cost.baseUsd)} · 损耗 $${money(cost.overheadUsd)}` : (!freeAccount && cost.appleTax ? '含苹果税' : '');
     const heroValue = banned ? (freeAccount ? '$0 秒封' : (cost.totalUsd > 0 ? `血亏 $${money(cost.totalUsd)}` : '已封号'))
-      : freeAccount ? '$0 观望' : heroRatio;
+      : freeAccount ? (!envPending && (row === 'steady' || row === 'check') ? (row === 'steady' ? '环境清爽' : '环境显眼') : '$0 观望') : heroRatio;
     const has = (id) => known.includes(id), envDone = opt.envAnswered !== false, idle = hasUnsure || !envDone;
     const cell = (label, status, state) => ({ label, status, state });
     const riskGrid = [
@@ -347,7 +349,7 @@
       cell('⑤ 系统与地区', ...(has('device_context') ? ['地区/时区偏离', 'alert'] : idle ? [hasUnsure ? '待实测' : '待自查', 'neutral'] : ['未勾选', 'ok'])),
       cell('⑥ 使用节律', '实测后统计', 'neutral'),
     ];
-    return { key, memeKey, stampedKey, riskGrid, showQuadrants: key !== 'prospect', title, quote, note, ticket, usd, tierName, envChip, envRow: row, envPending, environment, paid, advice, shares,
+    return { key, memeKey, stampedKey, candidateKeys, axisLine, riskGrid, showQuadrants: key !== 'prospect', title, quote, note, ticket, usd, tierName, envChip, envRow: row, envPending, environment, paid, advice, shares,
       isExample: !!(opt.isExample), appleTax: !freeAccount && cost.appleTax, baseUsd: hasOh ? cost.baseUsd : 0, overheadUsd: hasOh ? cost.overheadUsd : 0, costChip, extraChip, heroValue, banned, freeAccount, legacyBanned };
   }
 
@@ -377,6 +379,8 @@
       quote: model.quote,
       quadrants,
       stampedKey: model.stampedKey,
+      candidateKeys: model.candidateKeys,
+      axisLine: model.axisLine,
       showQuadrants: model.showQuadrants,
       riskGrid: model.riskGrid,
       gridHeading: '10 秒快测 6 类风控因素预览（实测见真值）',

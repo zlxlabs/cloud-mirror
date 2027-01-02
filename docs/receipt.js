@@ -234,6 +234,18 @@
     for (var i = 0; i < ql.length; i += 1) { ctx.fillText(ql[i], 126, qy); qy += lh; }
 
     var gridHead = spec.gridHeading || '本机 6 类风控因素红绿灯（0 隐私明细）';
+    var candList = !spec.stampedKey && Array.isArray(spec.candidateKeys) ? spec.candidateKeys : null;
+    var axisText = candList && candList.length === 2
+      ? (spec.axisLine || (candList[0].endsWith('_over') ? '已定右列（回本） · 补全环境线索定上下' : '已定左列（未回本） · 补全环境线索定上下'))
+      : AXIS_LINE;
+    var drawQuadCell = function (k, x, y, h, sz, ty) {
+      var hit = k === spec.stampedKey, cand = !hit && !!(candList && candList.indexOf(k) !== -1);
+      if (cand) {
+        box(x, y, 450, h, 'rgba(165,46,28,.12)');
+        ctx.setLineDash([8, 5]); box(x, y, 450, h, null, RED, 2.5); ctx.setLineDash([]);
+      } else box(x, y, 450, h, hit ? RED : CARD, '#9b8d78');
+      put((hit ? '✓ ' : cand ? '？' : '') + spec.quadrants[k], sz, x + 22, ty, hit ? PAPER : cand ? RED : INK, 406, 700);
+    };
     if (combo) {
       put(gridHead, 18, 90, 830, MUTED, 900, 600);
       spec.riskGrid.forEach(function (item, i) {
@@ -252,11 +264,10 @@
         ctx.fillStyle = t[3] || t[1]; ctx.fillText(st, x + 280, y + 26);
         ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
       });
-      put(AXIS_LINE, 19, 90, 980, MUTED, 900, 600);
+      put(axisText, 19, 90, 980, MUTED, 900, 600);
       QUADRANT_ORDER.forEach(function (k, i) {
-        var x = 90 + (i % 2) * 450, y = 994 + Math.floor(i / 2) * 76, hit = k === spec.stampedKey;
-        box(x, y, 450, 76, hit ? RED : CARD, '#9b8d78');
-        put((hit ? '✓ ' : '') + spec.quadrants[k], 26, x + 22, y + 47, hit ? PAPER : INK, 406, 700);
+        var x = 90 + (i % 2) * 450, y = 994 + Math.floor(i / 2) * 76;
+        drawQuadCell(k, x, y, 76, 26, y + 47);
       });
     } else if (hasGrid) {
       put(gridHead, 20, 90, 942, MUTED, 900, 600);
@@ -269,11 +280,10 @@
         put(String(item && item.status || ''), 24, x + 22, y + 72, t[3] || t[1], 252, 800);
       });
     } else {
-      put(AXIS_LINE, 20, 90, 942, MUTED, 900, 600);
+      put(axisText, 20, 90, 942, MUTED, 900, 600);
       QUADRANT_ORDER.forEach(function (k, i) {
-        var x = 90 + (i % 2) * 450, y = 960 + Math.floor(i / 2) * 92, hit = k === spec.stampedKey;
-        box(x, y, 450, 92, hit ? RED : CARD, '#9b8d78');
-        put((hit ? '✓ ' : '') + spec.quadrants[k], 27, x + 22, y + 56, hit ? PAPER : INK, 406, 700);
+        var x = 90 + (i % 2) * 450, y = 960 + Math.floor(i / 2) * 92;
+        drawQuadCell(k, x, y, 92, 27, y + 56);
       });
     }
     ctx.strokeStyle = '#9b8d78'; ctx.lineWidth = 2; ctx.setLineDash([10, 7]);

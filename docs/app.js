@@ -580,7 +580,7 @@
     const allowBill = mode !== 'risk' && !banned && !manualRoi && !isFree && info.showBill !== false && plan > 0;
     const bill = allowBill ? billView(clean, plan) : null;
     const usage = bill ? clean.tokenBill : null;
-    const showQuadrants = mode === 'bill' || mode === 'manual-banned' || mode === 'manual-roi' || (mode === 'auto' && (!!bill || manual));
+    const showQuadrants = mode === 'bill' || mode === 'manual-banned' || mode === 'manual-roi' || (mode === 'auto' && ((!!bill && bill.hasUsage && !bill.lowP) || manual));
     const riskGrid = buildRiskGrid(clean);
     const alertItems = riskGrid.filter((item) => item.state === 'alert');
     const riskSummary = alertItems.length ? alertItems.length + ' 类风控信号偏显眼' : '';
@@ -634,7 +634,11 @@
     var quadrant = banned ? 'check_under'
       : manualRoi ? (envRow === 'steady' || envRow === 'check' ? envRow + '_' + manualCol : null)
       : (bill && bill.quadrant ? bill.quadrant : null);
-    var memeKey = manualRoi ? (quadrant || 'steady_' + manualCol) : null;
+    var unkCol = showQuadrants && !quadrant && (manualRoi || (bill && bill.hasUsage && !lowP))
+      ? (manualRoi ? manualCol : (bill.numeric >= 1 ? 'over' : 'under')) : null;
+    var candidateKeys = unkCol ? (unkCol === 'over' ? ['steady_over', 'check_over'] : ['steady_under', 'check_under']) : null;
+    var axisLine = unkCol ? (unkCol === 'over' ? '已定右列 · 联网复测可定上下' : '已定左列 · 联网复测可定上下') : null;
+    var memeKey = manualRoi ? (quadrant || 'steady_' + manualCol) : (unkCol ? 'steady_' + unkCol : null);
     var bh = !bill ? '' : !bill.hasUsage ? '尚无可计价样本 · ' + detail
       : lowP ? '部分统计 · 暂不判回本 · ' + detail + ' · ' + bill.ratio
       : '实测估算 $' + usage.usd.toFixed(2) + ' · ' + detail + (highP ? ' · 至少已吃回 ' : ' · 回本 ') + bill.ratio;
@@ -672,7 +676,7 @@
         : verified ? 'LOCAL VERIFIED · 本机实测钢印' : '离线载入 · 来源未经核验',
       generatedAtMs: clean.generatedAtMs || null,
       bjtLabel: receipt.beijingTime(clean.generatedAtMs).label,
-      sections, quadrants: anthro.buffet_quadrants, quadrant, qr: anthro.share_qr,
+      sections, quadrants: anthro.buffet_quadrants, quadrant, candidateKeys, axisLine, qr: anthro.share_qr,
       footer: ['只证明这份本地报告做过哪些核查，不代表账号安全、封禁或退款判定。', REPO_LABEL,
         'Dario = Claude 母公司 Anthropic CEO', who.shareLine],
     };
@@ -873,6 +877,8 @@
       quote: model.heroQuote || MINIMAL_FALLBACK_QUOTE,
       quadrants: model.quadrants,
       stampedKey: model.quadrant,
+      candidateKeys: model.candidateKeys,
+      axisLine: model.axisLine,
       showQuadrants: !!model.showQuadrants,
       riskGrid: model.riskGrid,
       siteLabel: REPO_LABEL,

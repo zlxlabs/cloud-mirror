@@ -253,8 +253,8 @@ test('front-end assets stay within the size budget', () => {
     .reduce((sum, rel) => sum + readFileSync(path.join(ROOT, rel)).length, 0);
   const publicOnly = ['docs/index.html', 'docs/landing.js', 'docs/landing.css', 'docs/CNAME', 'docs/favicon.svg']
     .reduce((sum, rel) => sum + Buffer.byteLength(read(rel)), 0);
-  assert.ok(offline < 182_000, `offline assets total ${offline} bytes`);
-  assert.ok(offline + publicOnly <= 288_000, `public + offline assets total ${offline + publicOnly} bytes`);
+  assert.ok(offline < 185_000, `offline assets total ${offline} bytes`);
+  assert.ok(offline + publicOnly <= 292_000, `public + offline assets total ${offline + publicOnly} bytes`);
 });
 
 test('shared receipt module exposes pure UTC+8 Beijing time and core renderer API', () => {
@@ -1232,4 +1232,239 @@ test('apple tax and overhead cost breakdown, placeholders, quote pools, and capt
   for (const stale of ['Dario 收钱挺快', '交了 {usd} 还要配网络', '给 Anthropic 交房租', '连订个 {usd} 月卡']) {
     assert.equal(rqText.includes(stale), false, `stale quote remains: ${stale}`);
   }
+});
+
+test('full state-space formal invariant check (I1-I8) across landing and offline receipts', () => {
+  const { drawReceipt, wrapTokens, MINIMAL_FALLBACK_QUOTE } = require(path.join(ROOT, 'docs/receipt.js'));
+  const anthro = rules.vendors.anthropic;
+  const rq = anthro.receipt_quotes;
+  const { model_pricing: { plans }, buffet_quadrants: quadrants } = anthro;
+  const prevDoc = globalThis.document;
+  const runDraw = (spec) => {
+    const texts = [], rects = [], dashes = [];
+    const ctx = {
+      font: '', fillStyle: '', strokeStyle: '', lineWidth: 1, textAlign: 'left', textBaseline: 'alphabetic',
+      measureText: (s) => ({ width: Array.from(String(s)).length * 14 }),
+      fillRect: (x, y, w, h) => rects.push(['fill', x, y, w, h, ctx.fillStyle]),
+      strokeRect: (x, y, w, h) => rects.push(['stroke', x, y, w, h, ctx.strokeStyle, ctx.lineWidth]),
+      fillText: (t, x, y) => texts.push([String(t), x, y, ctx.fillStyle]),
+      setLineDash: (arr) => dashes.push(arr.slice()),
+      beginPath() {}, moveTo() {}, lineTo() {}, stroke() {}, drawImage() {},
+    };
+    globalThis.document = { createElement: () => ({ width: 0, height: 0, getContext: () => ctx, toDataURL: () => 'data:image/png;base64,x' }) };
+    try { drawReceipt(spec, { complete: true, naturalWidth: 420 }); } finally { globalThis.document = prevDoc; }
+    return { texts, rects, dashes };
+  };
+  const checkInvariants = (label, { spec, caption, memeKey, riskGrid, showQuadrants, stampedKey, candidateKeys, banned, manual, overheadUsd, baseUsd, apiUsd, totalUsd, free, isPureRisk, note = '' }) => {
+    // I1: no raw placeholders or forbidden internal strings in primary copy.
+    const surfaceText = [spec.heroValue, spec.quote, spec.subLine, caption].join('\n');
+    assert.doesNotMatch(surfaceText, /尚无可计价样本|部分统计|\bnull\b|\bundefined\b|\bNaN\b|\[object Object\]/, `${label} I1`);
+    // I2: 6-item risk grid completely drawn, zero privacy leaks.
+    assert.equal(riskGrid.length, 6, `${label} I2 count`);
+    const drawn = runDraw(spec);
+    const drawnText = drawn.texts.map(([t]) => t).join('\n');
+    for (const cell of riskGrid) {
+      assert.ok(drawn.texts.some(([t]) => t === cell.label), `${label} I2 missing label ${cell.label}`);
+      assert.ok(drawn.texts.some(([t]) => t === cell.status), `${label} I2 missing status ${cell.status}`);
+    }
+    assertNoCanary(drawnText + '\n' + caption, `${label} I2`);
+    assert.equal(drawnText.includes('clash'), false, `${label} I2 hides process category`);
+    // I3: no all-white 4-cell dead state; banned always stamps check_under.
+    if (showQuadrants) {
+      const hasStamp = !!stampedKey;
+      const hasCands = Array.isArray(candidateKeys) && candidateKeys.length === 2;
+      assert.ok(hasStamp || hasCands, `${label} I3 dead quadrant state`);
+      if (hasStamp) {
+        assert.ok(drawn.texts.some(([t]) => t === '✓ ' + quadrants[stampedKey]), `${label} I3 missing stamp ✓`);
+        assert.equal(drawn.texts.some(([t]) => t.startsWith('？')), false, `${label} I3 unexpected ？ with stamp`);
+      } else {
+        for (const ck of candidateKeys) {
+          assert.ok(drawn.texts.some(([t]) => t === '？' + quadrants[ck]), `${label} I3 missing candidate ？${ck}`);
+        }
+        assert.ok(drawn.dashes.some((d) => d.length === 2 && d[0] === 8 && d[1] === 5), `${label} I3 missing dashed candidate box`);
+        assert.deepEqual(drawn.dashes[drawn.dashes.length - 1], [], `${label} I3 lineDash not reset`);
+      }
+    } else {
+      assert.equal(stampedKey, null, `${label} I3 hidden quadrants must not carry stamp`);
+      assert.ok(!candidateKeys || candidateKeys.length === 0, `${label} I3 hidden quadrants must not carry candidates`);
+    }
+    if (banned) assert.equal(stampedKey, 'check_under', `${label} I3 banned must stamp check_under`);
+    // I4: valid meme key and empty memeNote.
+    assert.ok(QUADRANT_ORDER.includes(memeKey), `${label} I4 invalid memeKey ${memeKey}`);
+    assert.equal(spec.memeNote, '', `${label} I4 non-empty memeNote`);
+    // I5: overhead breakdown and stale-quote guard.
+    if (overheadUsd > 0 && !free && !isPureRisk) {
+      const ohAll = [spec.costChip, spec.extraChip, spec.subLine, caption].join('\n');
+      assert.match(ohAll, /官价/, `${label} I5 missing 官价`);
+      assert.match(ohAll, /损耗/, `${label} I5 missing 损耗`);
+      for (const stale of ['给 Anthropic 交房租', 'Dario 收钱挺快', '订个 $']) {
+        assert.equal(spec.quote.includes(stale), false, `${label} I5 stale quote: ${stale}`);
+      }
+      if (apiUsd != null && apiUsd >= baseUsd && apiUsd < totalUsd) {
+        const expected = rq.overhead_trap.map((t) => t.replace(/\{base\}/g, '$' + baseUsd).replace(/\{overhead\}/g, '$' + overheadUsd).replace(/\{usd\}/g, '$' + totalUsd));
+        assert.ok(expected.includes(spec.quote), `${label} I5 expected overhead_trap quote, got: ${spec.quote}`);
+      }
+    }
+    if (overheadUsd === 0) {
+      assert.equal([spec.costChip, spec.extraChip, spec.subLine, caption, note].join('\n').includes('损耗 $0'), false, `${label} I5 leaks 损耗 $0`);
+    }
+    // I6: manual receipt stamp contract.
+    if (manual) {
+      assert.equal(spec.stampTop, 'LOCAL + SELF-REPORT', `${label} I6 stampTop`);
+      assert.equal(spec.stampBottom, '风控实测 · 战绩自填', `${label} I6 stampBottom`);
+    }
+    // I7: all upper-body elements stay <= y=1150 (above y=1174 dashed rule) and wrapped lines avoid leading close punct.
+    const upperRects = drawn.rects.filter(([k, , y, , h]) => k === 'fill' && y > 0 && y < 1174 && h < 1000);
+    assert.ok(upperRects.every(([, , y, , h]) => y + h <= 1150), `${label} I7 rect exceeds y=1150`);
+    const qLines = wrapTokens({ measureText: (s) => ({ width: Array.from(String(s)).length * 36 }) }, '“' + spec.quote + '”', 836);
+    for (const line of qLines.slice(1)) {
+      assert.doesNotMatch(line, /^[，。！？；：、]/, `${label} I7 leading punctuation: ${line}`);
+    }
+  };
+
+  let stateCount = 0;
+  const landingEnvs = [
+    ['steady', [], { envAnswered: true }],
+    ['check', ['local_tools', 'virtual_host'], { envAnswered: true }],
+    ['pending', [], { envAnswered: false }],
+    ['unsure', ['unsure'], { envAnswered: true }],
+  ];
+  const landingCosts = [
+    ['official', false, 0],
+    ['apple_tax', true, 0],
+    ['extra_only', false, 30],
+    ['apple_and_extra', true, 30],
+  ];
+  const landingUsages = [
+    ['prospect', 'prospect', 'lv0', false],
+    ['under', 'Ultra', 'lv1', false],
+    ['over', 'Ultra', 'lv3', false],
+    ['banned_free', 'prospect', 'lv0', true],
+    ['banned_1', 'Ultra', 'lv0', true],
+  ];
+  for (const [envId, envSel, envOpt] of landingEnvs) {
+    for (const [uId, planKey, usage, isBanned] of landingUsages) {
+      for (const [cId, appleTax, extraUsd] of landingCosts) {
+        const m = receiptModel(plans, quadrants, planKey, usage, envSel, 'cli', '', {
+          ...envOpt, banned: isBanned, planKey, appleTax, extraUsd, region: 'SG', quoteIndex: stateCount,
+        });
+        const tone = m.banned || m.key.startsWith('check_') ? 'check' : m.key.startsWith('steady_') ? 'steady' : 'unknown';
+        const isFree = m.freeAccount;
+        const spec = {
+          title: 'CLAUDE 风控体检小票', pillText: m.regionGreeting || '', pillHot: !!m.regionHot,
+          stampTop: 'SELF CHECK', stampBottom: '公网自测小票', tone,
+          envChip: m.envChip, costChip: m.costChip, extraChip: m.extraChip || (m.appleTax ? '含苹果税' : ''),
+          heroEyebrow: m.banned ? '封号战损（通常不退月费）' : m.freeAccount ? '还没买 · 先看避坑' : '月费回本倍率 · 自估',
+          heroValue: m.heroValue, rankLabel: m.banned && m.freeAccount ? '零元体验风控' : m.tierName,
+          subLine: m.banned
+            ? (m.freeAccount ? '先查清环境再重开' : m.overheadUsd > 0 ? `官价 $${m.baseUsd} + 苹果税/配套损耗 $${m.overheadUsd}（血本无归）` : `${m.costChip} · 血本无归`)
+            : m.freeAccount ? '钱还在兜里 · 先看清楚' : m.overheadUsd > 0 ? `官价 $${m.baseUsd} + 损耗 $${m.overheadUsd} · 自估 ${m.heroValue}` : `${m.costChip} · ${m.title}`,
+          cardFoot: m.environment, quote: m.quote, quadrants, stampedKey: m.stampedKey,
+          candidateKeys: m.candidateKeys, axisLine: m.axisLine, showQuadrants: m.showQuadrants,
+          riskGrid: m.riskGrid, gridHeading: '10 秒快测 6 类风控因素预览（实测见真值）', memeNote: '', siteLabel: 'cloudmirror.dev',
+        };
+        if (uId === 'prospect' && envId === 'steady') assert.equal(m.heroValue, '环境清爽');
+        if (uId === 'prospect' && envId === 'check') assert.equal(m.heroValue, '环境显眼');
+        if (uId === 'prospect' && (envId === 'pending' || envId === 'unsure')) assert.equal(m.heroValue, '$0 观望');
+        checkInvariants(`landing/${envId}/${uId}/${cId}`, {
+          spec, caption: m.shares[0], memeKey: m.memeKey, riskGrid: m.riskGrid,
+          showQuadrants: m.showQuadrants, stampedKey: m.stampedKey, candidateKeys: m.candidateKeys,
+          banned: m.banned, manual: false, overheadUsd: isFree ? 0 : m.overheadUsd,
+          baseUsd: m.baseUsd, apiUsd: null, totalUsd: m.usd || 0, free: isFree, isPureRisk: false, note: m.note,
+        });
+        stateCount += 1;
+      }
+    }
+  }
+
+  // Offline surface across 3 envs × 9 usages × 5 cost profiles.
+  const baseNet = examples.scan.network_quality;
+  const offlineEnvs = [
+    ['steady', { ...examples.scan, observations: [], collector_diagnostics: [{ collector_id: 'process_patterns', state: 'ok' }],
+      network_quality: { ...baseNet, egress_country: 'SG', region_support: 'supported', domain_route_consistent: 'consistent', dual_stack_consistency: 'consistent', proxy_route_consistency: 'direct_only', timezone_alignment: 'aligned', network_type_hint: 'isp_or_residential_unverified', ipv4_country: 'SG', ipv6_country: 'SG', direct_country: 'SG' } }],
+    ['check', withCanaries(examples.scan)],
+    ['unknown', { ...examples.scan, observations: [], collector_diagnostics: [{ collector_id: 'process_patterns', state: 'ok' }], network_quality: null }],
+  ];
+  const offlineCosts = [
+    ['official', false, 0, 200, 200, 0],
+    ['apple_tax', true, 0, 200, 250, 50],
+    ['extra_only', false, 30, 200, 230, 30],
+    ['apple_and_extra', true, 30, 200, 280, 80],
+    ['overhead_trap', true, 30, 200, 280, 80],
+  ];
+  const offlineUsages = [
+    ['unpriced', 'risk', false],
+    ['partial_low', 'risk', false],
+    ['under', 'bill', true],
+    ['over', 'bill', true],
+    ['roi_under', 'manual-roi', false],
+    ['roi_over', 'manual-roi', false],
+    ['banned_free', 'manual-banned', false],
+    ['banned_1', 'manual-banned', false],
+    ['banned_3', 'manual-banned', false],
+  ];
+  for (const [envId, reportBase] of offlineEnvs) {
+    for (const [uId, mode, fullBill] of offlineUsages) {
+      for (const [cId, appleTax, extraUsd, baseUsd, totalUsd, ohUsd] of offlineCosts) {
+        const isFree = uId === 'banned_free';
+        const isTrap = cId === 'overhead_trap';
+        const report = JSON.parse(JSON.stringify(reportBase));
+        if (uId === 'unpriced') report.token_bill = { ...report.token_bill, estimated_api_usd: 0, total_tokens_m: 0, deduped_responses: 0, unpriced_responses: 0 };
+        else if (uId === 'partial_low') report.token_bill = { ...report.token_bill, estimated_api_usd: 100, truncated_files: 2 };
+        else if (uId === 'under') report.token_bill = { ...report.token_bill, plan_usd: totalUsd, estimated_api_usd: isTrap ? 230 : 120, unpriced_responses: 0, read_errors: 0, truncated_files: 0 };
+        else if (uId === 'over') report.token_bill = { ...report.token_bill, plan_usd: totalUsd, estimated_api_usd: isTrap ? 230 : 600, unpriced_responses: 0, read_errors: 0, truncated_files: 0 };
+        const clean = sanitizeReportForShare(report, 'scan', rules);
+        const effPlan = isFree ? 0 : totalUsd;
+        const bCount = uId === 'banned_3' ? 3 : 1;
+        // I8: verify non-complete bills never enter bill mode.
+        if (uId === 'unpriced' || uId === 'partial_low') {
+          const checkBill = clean.tokenBill;
+          const hasFull = !!(checkBill && checkBill.responses > checkBill.unpriced && checkBill.tokens > 0 && !((checkBill.errors || checkBill.unpriced || checkBill.truncated) && checkBill.usd < totalUsd));
+          assert.equal(hasFull, false, `offline/${envId}/${uId}/${cId} I8 must not expose bill mode`);
+        }
+        const costInfo = {
+          mode, showBill: fullBill, isFree, banned: mode === 'manual-banned', bannedCount: bCount,
+          manualRatio: uId === 'roi_under' ? 0.5 : 15, plan: effPlan,
+          baseUsd: isFree ? 0 : baseUsd, overheadUsd: isFree ? 0 : ohUsd,
+          appleTax: isFree ? false : appleTax, planLabel: 'Ultra', quoteIndex: stateCount,
+          receiptQuotes: rq,
+        };
+        const m = buildShareCardModel({ type: 'report', kind: 'scan', report, costInfo }, rules);
+        const b = m.bill, fullB = !!(b && b.hasUsage && !b.lowP), ban = m.banned, roi = m.manualRoi;
+        const pure = !ban && !b && !roi, bc = m.bannedCount || 1, loss = String(m.bannedUsd || 0), oh = m.overheadUsd || 0;
+        const hasOh = oh > 0 && !m.isFree && !pure;
+        const spec = {
+          title: 'CLAUDE 风控体检小票', pillText: m.displayHolder || '', pillHot: !!m.regionHot,
+          stampTop: m.manual ? 'LOCAL + SELF-REPORT' : m.verified ? 'LOCAL VERIFIED' : 'UNVERIFIED',
+          stampBottom: m.manual ? '风控实测 · 战绩自填' : m.verified ? '本机实测钢印' : '离线载入 · 未核验',
+          memeNote: '', tone: m.envRow === 'check' ? 'check' : m.envRow === 'steady' ? 'steady' : 'unknown',
+          envChip: m.envStatus,
+          costChip: ban ? (m.isFree ? '免费号 $0' : hasOh ? (bc > 1 ? `已封 ${bc} 号 · 总投入 $${loss}` : `总投入 $${loss}`) : (bc > 1 ? `已封 ${bc} 个号 · 单号 $${m.singleUsd}` : `实付 $${m.singleUsd}`))
+            : roi ? (hasOh ? `总投入 $${m.manualPlanUsd}` : m.manualDetail)
+            : b ? (hasOh ? `总投入 $${b.plan}` : b.detail) : (m.profileLabel || '本机实测'),
+          extraChip: hasOh ? `官价 $${m.baseUsd} · 损耗 $${oh}` : (!m.isFree && !pure && m.appleTax ? '含苹果税' : ''),
+          heroEyebrow: ban ? '封号战损（通常不退月费）' : roi ? '自填体感回本倍率' : b ? '近 30 天月费回本倍率' : '本机风控体检结论',
+          heroValue: ban ? (m.isFree ? '免费号 $0 秒封' : m.bannedUsd > 0 ? `血亏 $${loss}` : '已封号') : roi ? `${m.manualRatio}×` : fullB ? b.ratio : (m.envStatus === '资料不足' ? '待补核查' : m.envStatus),
+          rankLabel: ban ? m.banRank : roi ? m.manualTierName : b && b.tierName ? b.tierName : m.riskRankLabel,
+          subLine: ban ? (m.isFree ? '先查清环境再重开' : hasOh ? `官价 $${m.baseUsd} + 苹果税/配套损耗 $${oh}（血本无归）` : `月付 $${loss} · 血本无归`)
+            : roi ? (hasOh ? `官价 $${m.baseUsd} + 损耗 $${oh} · 自估 ${m.manualRatio}×` : `实付 $${m.manualPlanUsd}`)
+            : fullB ? (hasOh ? `官价 $${m.baseUsd} + 损耗 $${oh}` : `实付 $${b.plan}`) + ` · 估用 $${b.usd.toFixed(2)}`
+            : m.riskSubLine,
+          cardFoot: pure ? '只读本机信号，不代表官方封禁判定' : '风控实测',
+          quote: m.heroQuote || MINIMAL_FALLBACK_QUOTE, quadrants: m.quadrants, stampedKey: m.quadrant,
+          candidateKeys: m.candidateKeys, axisLine: m.axisLine, showQuadrants: !!m.showQuadrants,
+          riskGrid: m.riskGrid, siteLabel: 'cloudmirror.dev',
+        };
+        const apiUsd = fullBill ? report.token_bill.estimated_api_usd : null;
+        checkInvariants(`offline/${envId}/${uId}/${cId}`, {
+          spec, caption: receiptCaption(m), memeKey: selectMemeKey(m), riskGrid: m.riskGrid,
+          showQuadrants: m.showQuadrants, stampedKey: m.quadrant, candidateKeys: m.candidateKeys,
+          banned: ban, manual: m.manual, overheadUsd: isFree || pure ? 0 : oh,
+          baseUsd: m.baseUsd, apiUsd, totalUsd: effPlan, free: isFree, isPureRisk: pure,
+        });
+        stateCount += 1;
+      }
+    }
+  }
+  assert.ok(stateCount >= 80, `expected >= 80 exhaustive states, checked ${stateCount}`);
 });
