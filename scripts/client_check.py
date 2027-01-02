@@ -81,6 +81,8 @@ def _parse_args():
                         help='Print local-only scrubbed excerpts for Agent review (never share; 0 network, 0 writes)')
     action.add_argument('--bug-report', action='store_true',
                         help='Print a whitelisted redacted bug report and GitHub Issue URL (0 network, 0 writes)')
+    action.add_argument('--serve-html', metavar='FILE',
+                        help='Serve a single local report HTML safely on loopback (or --tailscale); use "latest" for newest report')
     network = parser.add_mutually_exclusive_group()
     network.add_argument('--network', action='store_true', help='Run the five network checks (default; kept for compatibility)')
     network.add_argument('--offline', action='store_true', help='Skip all network checks (zero connections)')
@@ -102,15 +104,35 @@ def _parse_args():
     parser.add_argument('--rules-dir', type=Path, help='Use a different rules bundle')
     parser.add_argument('--error-code', metavar='CODE', help='Optional error code for --bug-report')
     parser.add_argument('--failed-cmd', metavar='STR', help='Optional failed command string to sanitize for --bug-report')
+    parser.add_argument('--tailscale', action='store_true',
+                        help='Bind --serve-html to the local Tailscale IPv4 address (100.64.0.0/10)')
+    parser.add_argument('--serve-port', type=int, default=None, metavar='PORT',
+                        help='Listening port for --serve-html (0..65535, default: 0 for random free port)')
+    parser.add_argument('--serve-timeout', type=int, default=None, metavar='SECONDS',
+                        help='Idle exit timeout in seconds for --serve-html (1..3600, default: 600)')
     args = parser.parse_args()
     maintenance = args.check_update or args.upgrade or args.update_preference
     if not (args.scan or args.snapshot or args.diff or args.version or args.report_html
-            or maintenance or args.semantic_sample or args.bug_report):
+            or maintenance or args.semantic_sample or args.bug_report or args.serve_html is not None):
         parser.error('choose an action (see --help)')
     if args.agent and (args.include_digests or args.force or args.card):
         parser.error('--agent does not accept --include-digests, --force or --card')
-    if args.agent and (args.version or maintenance or args.semantic_sample or args.bug_report):
+    if args.agent and (args.version or maintenance or args.semantic_sample or args.bug_report or args.serve_html is not None):
         parser.error('--agent requires --scan, --snapshot, --diff or standalone --report-html')
+    if (args.tailscale or args.serve_port is not None or args.serve_timeout is not None) and args.serve_html is None:
+        parser.error('--tailscale, --serve-port and --serve-timeout require --serve-html')
+    if args.serve_html is not None:
+        if not args.serve_html.strip():
+            parser.error('--serve-html requires a file path or "latest"')
+        if (args.report_html or args.card or args.include_digests or args.network or args.offline
+                or args.token_bill or args.plan_usd is not None or args.force or args.profile != 'friendly'
+                or args.claude_dir is not None or args.error_code is not None or args.failed_cmd is not None
+                or args.rules_dir is not None or args.no_open):
+            parser.error('--serve-html only accepts --tailscale, --serve-port, --serve-timeout and --no-star-prompt')
+        if args.serve_port is not None and not (0 <= args.serve_port <= 65535):
+            parser.error('--serve-port must be between 0 and 65535')
+        if args.serve_timeout is not None and not (1 <= args.serve_timeout <= 3600):
+            parser.error('--serve-timeout must be between 1 and 3600')
     if args.semantic_sample and (
         args.report_html or args.card or args.include_digests or args.network or args.offline
         or args.token_bill or args.plan_usd is not None or args.force or args.profile != 'friendly'
@@ -144,6 +166,17 @@ def _parse_args():
     if args.card and args.include_digests and not args.report_html:
         parser.error('cards never contain digests; omit --card for local digest JSON')
     return args
+
+
+def _print_serve_ready(url, host, port, _token, *, use_tailscale, idle_timeout):
+    print(f'SERVE-HTML-URL: {url}', flush=True)
+    if use_tailscale:
+        print(f'已在 Tailscale 内网地址 {host}:{port} 开启临时单文件预览（仅 Tailnet 可达，不会绑定 0.0.0.0）。', flush=True)
+    else:
+        print('已在本地回环地址 127.0.0.1 开启临时单文件预览：', flush=True)
+        print('  - VS Code / Cursor / Antigravity Remote-SSH 通常会自动转发该端口，直接点开上面的 URL 即可；', flush=True)
+        print(f'  - 纯 SSH 终端请在本机另开窗口执行：ssh -L {port}:127.0.0.1:{port} <user>@<remote-host>，再打开上面的 URL。', flush=True)
+    print(f'无有效访问满 {idle_timeout} 秒或按 Ctrl+C 后自动退出（不留后台进程）。', flush=True)
 
 
 def _run_maintenance(args, rules_dir):
@@ -184,6 +217,30 @@ def main():
             stage = 'bug_report'
             print(diagnostics.render_bug_report(ROOT, rules_dir, error_code=args.error_code, failed_cmd=args.failed_cmd), flush=True)
             return 0
+        if args.serve_html is not None:
+            stage = 'serve_html'
+            from cloudmirror import serve_html
+
+            target = args.serve_html
+            port = 0 if args.serve_port is None else args.serve_port
+            idle_timeout = 600 if args.serve_timeout is None else args.serve_timeout
+            try:
+                html_path = (serve_html.resolve_latest_report_html()
+                             if target == 'latest' else Path(target).expanduser())
+                return serve_html.serve_single_html(
+                    html_path,
+                    use_tailscale=args.tailscale,
+                    port=port,
+                    idle_timeout=idle_timeout,
+                    on_ready=lambda url, host, bound_port, token: _print_serve_ready(
+                        url, host, bound_port, token,
+                        use_tailscale=args.tailscale,
+                        idle_timeout=idle_timeout,
+                    ),
+                )
+            except (OSError, ValueError, RuntimeError) as exc:
+                print(f'{serve_html.SERVE_HTML_ERROR}: {exc}', file=sys.stderr)
+                return 2
         if args.semantic_sample:
             stage = 'semantic_sample'
             from cloudmirror import sampler

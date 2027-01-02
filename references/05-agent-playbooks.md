@@ -17,6 +17,7 @@
 3. **清理或换机后做对比**：
    - 运行 `python3 scripts/client_check.py --agent --diff "<快照绝对路径>" --report-html auto`（Windows 用 `py -3`；如需与 `delivery.py` 的 `diff_command` 一致，也可附带 `--offline`）。
    - 按 `SKILL.md`「交付与交互规范」展示文字小票、HTML 报告状态与打开/远端取回方式。
+   - 若 `display_env == "headless_ssh"` 且存在 `report_html_path`：**绝不提或执行 `xdg-open`**，同时提供：① 报告绝对路径与 `scp` / 编辑器远程文件树下载方式；② `CLOUDMIRROR-DELIVERY.serve_html_cmd`，供用户在自己的远端终端一键开启 10 分钟临时单文件安全预览（默认仅绑定 `127.0.0.1` 随机端口，VS Code / Cursor Remote-SSH 自动转发，纯 SSH 用 `ssh -L`，有 Tailscale 可加 `--tailscale` 在 Tailnet 内直连；无访问超时自动退出）。**Agent 不应直接在前台阻塞启动该长时预览服务，只把命令交给用户自行运行。**
 4. **五态完整解读口径**（结合 [`04-cleanup-anchors.md`](04-cleanup-anchors.md)）：
    - `UNCHANGED`：两次采集来源一致且本地摘要完全相同；
    - `CHANGED`：两次采集来源一致且本地摘要已变化；
