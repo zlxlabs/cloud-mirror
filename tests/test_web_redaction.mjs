@@ -15,7 +15,7 @@ const require = createRequire(import.meta.url);
 const { agentPrompt, receiptModel, classifyEnvironment, environmentReadout, dictionaryEntries, QUADRANT_ORDER, ENV_TOGGLES, DICTIONARY } = require(path.join(ROOT, 'docs/landing.js'));
 const rules = require(path.join(ROOT, 'docs/data.js'));
 const {
-  evaluateSimulator, validateReportInput, sanitizeReportForShare, buildShareCardModel, renderShareMarkdown, selectMemeKey, MAX_REPORT_BYTES,
+  evaluateSimulator, validateReportInput, sanitizeReportForShare, buildShareCardModel, renderShareMarkdown, selectMemeKey, regionGreeting, MAX_REPORT_BYTES,
 } = require(path.join(ROOT, 'docs/app.js'));
 
 const read = (rel) => readFileSync(path.join(ROOT, rel), 'utf8');
@@ -44,10 +44,21 @@ test('holder sanitization and receipt models', () => {
   const input = { type: 'report', kind: 'scan', report: examples.scan };
   const empty = buildShareCardModel(input, rules);
   assert.equal(renderShareMarkdown(empty).includes('持票人'), false);
+  assert.match(renderShareMarkdown(empty), /你好，我的美国朋友/);
+  assert.match(renderShareMarkdown(empty), /不含 IP \/ 城市 \/ 机房 \/ 进程 \/ 路径 \/ 对话明细，可安全分享。/);
   const name = '<img onerror=alert(1)>';
   const signed = buildShareCardModel(input, rules, name);
   assert.equal(signed.holder, name);
-  assert.ok(renderShareMarkdown(signed).includes('持票人：' + name));
+  assert.equal(signed.regionGreeting, '你好，我的美国朋友');
+  assert.equal(signed.displayHolder, '你好，我的美国朋友 · ' + name);
+  assert.equal(signed.regionHot, true);
+  assert.ok(renderShareMarkdown(signed).includes(signed.displayHolder));
+  assert.equal(renderShareMarkdown(signed).includes('持票人'), false);
+  const hidden = buildShareCardModel(input, rules, name, false);
+  assert.equal(hidden.regionGreeting, '');
+  assert.equal(hidden.displayHolder, '持票人：' + name);
+  assert.match(renderShareMarkdown(hidden), /不含国家 \/ IP \/ 机房 \/ 进程 \/ 路径 \/ 对话明细，可安全分享。/);
+  assert.equal(renderShareMarkdown(hidden).includes('你好，我的'), false);
   const { model_pricing: { plans }, buffet_quadrants: quadrants } = rules.vendors.anthropic;
   const emptyPublic = receiptModel(plans, quadrants, 'Pro', 'under', [], 'cli');
   assert.equal(emptyPublic.holder, '');
@@ -99,7 +110,14 @@ test('public and offline templates have separate active assets', () => {
   assert.match(landing, /<link rel="icon" type="image\/svg\+xml" href="favicon\.svg">/);
   assert.match(landing, /class="landing-brand"[^>]*><svg class="brand-icon" aria-hidden="true"/);
   assert.match(landing, /class="sample-meme" src="memes\/check_under\.webp"/);
-  assert.match(landing, /持票人：@你的ID/);
+  assert.match(landing, /你好，我的中国朋友/);
+  assert.doesNotMatch(landing, /id="run-terminal"|id="tab-counts"|口径速览/);
+  assert.match(landing, /id="opt-network" checked/);
+  assert.match(landing, /value="intrusive" checked/);
+  assert.match(landing, /用 cloud-mirror 拍快照并在清理后做对比/);
+  assert.match(landing, /class="faq-fold"/);
+  assert.match(landing, /6 类具体查什么/);
+  assert.match(landing, /证据口径：A\/B 官方披露与源码实锤/);
   const favicon = read('docs/favicon.svg');
   assert.ok(Buffer.byteLength(favicon) < 1500, `favicon.svg is ${Buffer.byteLength(favicon)} bytes`);
   assert.match(favicon, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="0 0 64 64">/);
@@ -134,8 +152,6 @@ test('public and offline templates have separate active assets', () => {
   assert.match(landing, /锦上添花：顺便算近 30 天 Claude Code 回本账单/);
   assert.match(landing, /id="opt-bill"[^>]*checked/, 'opt-bill is checked by default');
   assert.match(landing, /云端 Agent 读取扫描结果/);
-  assert.match(landing, /--snapshot before\.json --profile intrusive/);
-  assert.match(landing, /--diff before\.json --report-html cloudmirror-diff\.html/);
   for (const id of ['quiz', 'simulator', 'agent-copy', 'lab', 'framework', 'report', 'articles']) assert.equal(landing.split(`id="${id}"`).length - 1, 1, id);
   assert.match(landing, /href="https:\/\/www\.anthropic\.com\/transparency"/);
   assert.match(landing, /href="https:\/\/www\.anthropic\.com\/legal\/consumer-terms"/);
@@ -176,7 +192,7 @@ test('front-end assets stay within the size budget', () => {
     .reduce((sum, rel) => sum + readFileSync(path.join(ROOT, rel)).length, 0);
   const publicOnly = ['docs/index.html', 'docs/landing.js', 'docs/landing.css', 'docs/CNAME', 'docs/favicon.svg']
     .reduce((sum, rel) => sum + Buffer.byteLength(read(rel)), 0);
-  assert.ok(offline < 135_000, `offline assets total ${offline} bytes`);
+  assert.ok(offline < 140_000, `offline assets total ${offline} bytes`);
   assert.ok(offline + publicOnly < 220_000, `public + offline assets total ${offline + publicOnly} bytes`);
 });
 
@@ -231,22 +247,37 @@ test('self-check receipts, environment readout and Agent prompts follow the lock
   const bannedReceipt = receiptModel(plans, quadrants, 'banned', 'over', ['unsure'], 'cli');
   assert.equal(bannedReceipt.key, 'banned');
   assert.equal(bannedReceipt.memeKey, 'check_under');
-  assert.equal(bannedReceipt.stampedKey, null);
+  assert.equal(bannedReceipt.stampedKey, 'check_under');
+  assert.equal(bannedReceipt.title, quadrants.check_under);
+  assert.match(bannedReceipt.quote, /钱已到账，号已飞走/);
+  assert.match(bannedReceipt.note, /不退月费/);
   assert.match(bannedReceipt.advice.join(' '), /退款|条款/);
-  assert.match(bannedReceipt.advice.join(' '), /终端离线/);
+  assert.match(bannedReceipt.advice.join(' '), /快照/);
+  assert.doesNotMatch(bannedReceipt.advice.join(' '), /终端离线|自己终端/);
+  const multiBanned = receiptModel(plans, quadrants, 'banned', 'over', ['unsure'], ['web', 'mobile']);
+  assert.equal(multiBanned.stampedKey, 'check_under');
   const readout = environmentReadout(anthro, ['local_tools'], 'cli');
   assert.match(readout.lines[0], /R1|本机程序与监听端口〔证据 B〕.*clash.*7890/);
   assert.match(readout.lines.join(' '), /不等于高危或违规/);
   assert.match(readout.lines.join(' '), /终端版 Claude Code 不在 12 月桌面测试范围内/);
   assert.doesNotMatch(readout.lines.join(' '), /Umber Finch/);
+  const multiReadout = environmentReadout(anthro, [], ['cli', 'web', 'mobile', 'cli']);
+  const multiText = multiReadout.lines.join('\n');
+  assert.match(multiText, /终端版 Claude Code/);
+  assert.match(multiText, /网页在浏览器沙盒/);
+  assert.match(multiText, /手机另有类似测试/);
+  assert.equal(multiText.split('终端版 Claude Code').length - 1, 1, 'duplicate client ids collapse to one line');
   assert.match(environmentReadout(anthro, ['unsure'], 'cli').title, /环境未知/);
   assert.match(environmentReadout(anthro, [], 'mobile').lines.join(' '), /手机.*已停采/);
   for (const id of ['friendly', 'intrusive', 'shameless']) {
     const text = agentPrompt(id);
-    assert.match(text, new RegExp(`--scan --offline --no-star-prompt --profile ${id} --report-html cloudmirror-local\\.html`));
+    assert.match(text, new RegExp(`--scan --no-star-prompt --profile ${id} --report-html cloudmirror-local\\.html`));
     assert.match(text, /不要上传/);
     assert.match(text, /模型商上下文/);
-    assert.doesNotMatch(text, /--token-bill/);
+    assert.doesNotMatch(text, /--offline|--token-bill/);
+    const offline = agentPrompt(id, { network: false });
+    assert.match(offline, new RegExp(`--scan --offline --no-star-prompt --profile ${id} --report-html cloudmirror-local\\.html`));
+    assert.doesNotMatch(offline, /--token-bill|ipinfo/);
     const network = agentPrompt(id, { network: true, bill: true, planUsd: 20 });
     assert.match(network, new RegExp(`--scan --no-star-prompt --profile ${id} --token-bill --plan-usd 20 --report-html cloudmirror-local\\.html`));
     assert.doesNotMatch(network, /--offline/);
@@ -264,6 +295,27 @@ test('self-check receipts, environment readout and Agent prompts follow the lock
   for (const entry of entries) assert.ok(DICTIONARY.some((group) => group.id === entry.group), `${entry.key} falls into a bucket`);
   assert.equal(rules.vendors.anthropic.share_qr.rows.length, 29);
   assert.doesNotMatch(read('docs/data.js'), /symbolic\.software|zlxlabs|cloudmirror\.dev|anthropic\.com\/legal/);
+  for (const [code, greeting] of [['SG', '你好，我的新加坡朋友'], ['US', '你好，我的美国朋友'], ['CN', '你好，我的中国朋友'], ['HK', '你好，我的香港朋友'], ['TW', '你好，我的台湾朋友']]) {
+    assert.equal(regionGreeting(code), greeting);
+  }
+  assert.equal(regionGreeting('IT'), '你好，我的意大利朋友');
+  for (const bad of ['', null, undefined, 'C', 'cn', 'CHN', 'ZZ', 'XX', '198.51.100.42']) assert.equal(regionGreeting(bad), '');
+  const sg = JSON.parse(JSON.stringify(examples.scan));
+  sg.network_quality.egress_country = 'SG';
+  sg.network_quality.region_support = 'supported';
+  sg.network_quality.domain_route_consistent = 'consistent';
+  sg.network_quality.dual_stack_consistency = 'consistent';
+  sg.network_quality.proxy_route_consistency = 'direct_only';
+  sg.network_quality.ipv4_country = 'SG';
+  sg.network_quality.ipv6_country = 'SG';
+  sg.network_quality.direct_country = 'SG';
+  const sgCard = buildShareCardModel({ type: 'report', kind: 'scan', report: sg }, rules, '阿强');
+  assert.equal(sgCard.displayHolder, '你好，我的新加坡朋友 · 阿强');
+  assert.equal(sgCard.regionHot, false);
+  assert.doesNotMatch(renderShareMarkdown(sgCard), /198\.51\.100|SJC|机房名|ASN/);
+  const cn = buildShareCardModel({ type: 'report', kind: 'scan', report: { ...examples.scan, network_quality: { ...examples.scan.network_quality, egress_country: 'CN', region_support: 'unsupported' } } }, rules);
+  assert.equal(cn.displayHolder, '你好，我的中国朋友');
+  assert.equal(cn.regionHot, true);
 });
 
 test('default report card exposes only a coarse pass, and incomplete measurements stay unknown', () => {

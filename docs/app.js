@@ -482,7 +482,42 @@
     return Array.from(String(raw ?? '').replace(/[\u0000-\u001f\u007f]/g, '').replace(/\s+/gu, ' ').trim()).slice(0, 24).join('');
   }
 
-  function safePass(clean, anthro, plan, verified, holder = '') {
+  var REGION_SHORT = {
+    CN: '中国', HK: '香港', MO: '澳门', TW: '台湾', SG: '新加坡', US: '美国', JP: '日本',
+    KR: '韩国', GB: '英国', DE: '德国', FR: '法国', CA: '加拿大', AU: '澳大利亚', NL: '荷兰',
+  };
+  var regionNames;
+  function regionGreeting(code) {
+    if (typeof code !== 'string' || !/^[A-Z]{2}$/.test(code)) return '';
+    var name = REGION_SHORT[code];
+    if (!name) {
+      regionNames = regionNames || new Intl.DisplayNames(['zh-Hans'], { type: 'region' });
+      var resolved = regionNames.of(code);
+      if (resolved && resolved !== code && resolved !== '未知地区') name = resolved;
+    }
+    return name ? '你好，我的' + name + '朋友' : '';
+  }
+  function regionConflict(network) {
+    return !!(network && (network.region_support === 'unsupported' || network.domain_route_consistent === 'country_mismatch' ||
+      network.dual_stack_consistency === 'country_mismatch' || network.proxy_route_consistency === 'proxied_split_country'));
+  }
+  function holderView(clean, holder, showRegion) {
+    var greeting = showRegion !== false && clean.networkQuality && clean.networkQuality.egress_country
+      ? regionGreeting(clean.networkQuality.egress_country) : '';
+    var name = sanitizeHolder(holder);
+    return {
+      holder: name,
+      regionGreeting: greeting,
+      displayHolder: greeting && name ? greeting + ' · ' + name : greeting || (name ? '持票人：' + name : ''),
+      regionHot: !!(greeting && regionConflict(clean.networkQuality)),
+      shareLine: greeting
+        ? '不含 IP / 城市 / 机房 / 进程 / 路径 / 对话明细，可安全分享。'
+        : '不含国家 / IP / 机房 / 进程 / 路径 / 对话明细，可安全分享。',
+    };
+  }
+
+  function safePass(clean, anthro, plan, verified, holder = '', showRegion = true) {
+    const who = holderView(clean, holder, showRegion);
     const bill = billView(clean, plan);
     const usage = bill ? clean.tokenBill : null;
     const done = clean.anchors.filter((item) => clean.kind === 'scan' ? ['present', 'absent'].includes(item.status) : item.status !== 'INCOMPARABLE');
@@ -507,7 +542,11 @@
       lines: clean.profile === 'shameless' ? ['我查完了。Dario，轮到你了。'] : [] });
     return {
       isReceipt: true,
-      holder: sanitizeHolder(holder),
+      holder: who.holder,
+      regionGreeting: who.regionGreeting,
+      displayHolder: who.displayHolder,
+      regionHot: who.regionHot,
+      shareLine: who.shareLine,
       verified: !!verified,
       kind: clean.kind,
       kindLabel: KIND_LABEL[clean.kind],
@@ -526,7 +565,7 @@
       quadrant: bill?.quadrant,
       qr: anthro.share_qr,
       footer: ['只证明这份本地报告做过哪些核查，不代表账号安全、封禁或退款判定。', REPO_LABEL,
-        'Dario = Claude 母公司 Anthropic CEO'],
+        'Dario = Claude 母公司 Anthropic CEO', who.shareLine],
     };
   }
 
@@ -587,20 +626,21 @@
     };
   }
 
-  function buildShareCardModel(input, rules, holder = '') {
+  function buildShareCardModel(input, rules, holder = '', showRegion = true) {
     if (!input || !rules) throw new Error('buildShareCardModel requires input and rules');
     if (input.type === 'simulator') return simulatorShareModel(evaluateSimulator(rules, input.state));
     if (input.type === 'report' && (input.kind === 'scan' || input.kind === 'diff') && isPlainObject(input.report)) {
       const clean = sanitizeReportForShare(input.report, input.kind, rules);
       return input.detailed ? reportShareModel(clean, rules) :
-        safePass(clean, rules.vendors.anthropic, clean.tokenBill?.plan, false, holder);
+        safePass(clean, rules.vendors.anthropic, clean.tokenBill?.plan, false, holder, showRegion);
     }
     throw new Error('buildShareCardModel: unsupported input type');
   }
 
   function renderShareMarkdown(model) {
     var out = ['# ' + model.title, '', model.subtitle, ''];
-    if (model.holder) out.push('持票人：' + model.holder, '');
+    if (model.displayHolder) out.push(model.displayHolder, '');
+    else if (model.holder) out.push('持票人：' + model.holder, '');
     if (model.warning) out.push('> **' + model.warning + '**', '');
     model.sections.forEach(function (section) {
       out.push('**' + section.heading + '**', '');
@@ -736,17 +776,17 @@
     // Header
     put('CLOUDMIRROR 云镜 · RISK CHECK', 25, 90, 120, red, 700, 610);
     put('CLAUDE 风控体检小票', 52, 90, 196, ink, 700, 610);
-    put(model.kindLabel + ' · ' + model.profileLabel, 23, 90, 242, muted, 500, model.holder ? 290 : 610);
-    if (model.holder) {
-      var holderText = '持票人：' + model.holder;
+    put(model.kindLabel + ' · ' + model.profileLabel, 23, 90, 242, muted, 500, model.displayHolder ? 290 : 610);
+    if (model.displayHolder) {
+      var holderText = model.displayHolder;
       var holderSize = 20;
       setFont(holderSize, 700);
-      while (holderSize > 18 && ctx.measureText(holderText).width > 310) setFont(--holderSize, 700);
+      while (holderSize > 16 && ctx.measureText(holderText).width > 310) setFont(--holderSize, 700);
       if (ctx.measureText(holderText).width > 310) {
         while (holderText && ctx.measureText(holderText + '…').width > 310) holderText = Array.from(holderText).slice(0, -1).join('');
         holderText += '…';
       }
-      put(holderText, holderSize, 395, 242, red, 700, 310);
+      put(holderText, holderSize, 395, 242, model.regionHot || !model.regionGreeting ? red : ink, 700, 310);
     }
 
     // Steel seal stamp
@@ -775,7 +815,7 @@
       if (s) { ctx.strokeStyle = s; ctx.lineWidth = lw || 2; ctx.strokeRect(x, y, w, h); }
     };
     var eyebrowText = model.kind === 'diff' ? '本机快照前后对比摘要 · 粗粒度脱敏' : '本机风控体检结论 · 粗粒度脱敏摘要';
-    var noDetail = '不含国家/机房/进程/IP/路径/对话明细';
+    var noDetail = model.regionGreeting ? '不含 IP/城市/机房/进程/路径/对话明细' : '不含国家/机房/进程/IP/路径/对话明细';
     var bx = hasMeme ? 436 : 90, by = hasMeme ? 296 : 300, bw = hasMeme ? 554 : 900, bh = hasMeme ? 320 : 260, tx = bx + (hasMeme ? 30 : 36);
     if (hasMeme) {
       ctx.drawImage(meme, 90, 296, 320, 320); box(90, 296, 320, 320, 0, ink, 2.5);
@@ -825,7 +865,7 @@
     put('Dario = Claude 母公司 Anthropic CEO', 24, 90, 1236, ink, 600, 700);
     put(REPO_LABEL, 34, 90, 1284, red, 800, 700);
     putWrapped('只证明这份本地报告做过哪些核查，不代表账号安全、封禁或退款判定。', 20, 90, 1322, muted, 500, 700, 1.38);
-    put('不含国家 / 机房 / 进程 / IP / 路径 / 对话明细，可安全分享。', 20, 90, 1370, muted, 500, 700);
+    put(model.shareLine, 20, 90, 1370, model.regionHot ? red : muted, 500, 700);
 
     if (model.qr) {
       var side = 168, qx = 822, qy = 1210, mod = side / (model.qr.size + 4);
@@ -1082,12 +1122,14 @@
     let plan = bill?.plan;
     let detailed = false;
     let holder = '';
+    let regionOn = true;
     let model;
     const planButtons = el(doc, 'div', { className: 'plan-pills', role: 'group', 'aria-label': '月费档位' });
     const ratioText = el(doc, 'strong', { className: 'bill-ratio', 'aria-live': 'polite' });
     function updateCard() {
       const metrics = billView(clean, plan);
-      model = detailed ? reportShareModel(clean, rules) : safePass(clean, anthro, plan, verified, holder);
+      const allowRegion = regionOn && !!(clean.networkQuality && clean.networkQuality.egress_country);
+      model = detailed ? reportShareModel(clean, rules) : safePass(clean, anthro, plan, verified, holder, allowRegion);
       if (detailed) model.holder = holder;
       if (bill) ratioText.textContent = '月费 $' + plan + ' · ' + metrics.ratio + (metrics.partial ? '（已计价部分）' : '');
       const grid = model.quadrants && el(doc, 'div', { className: 'quadrant-grid' }, [
@@ -1111,7 +1153,10 @@
       });
       shareCard.replaceChildren(...[
         el(doc, 'div', { className: 'share-card-head' }, [el(doc, 'strong', { text: model.title }), el(doc, 'span', { className: 'stamp-text' + (model.verified ? ' is-verified' : ''), text: model.subtitle })]),
-        model.holder ? el(doc, 'p', { text: '持票人：' + model.holder }) : null,
+        (model.displayHolder || model.holder) ? el(doc, 'p', {
+          className: 'holder-line' + (model.regionHot ? ' is-hot' : ''),
+          text: model.displayHolder || ('持票人：' + model.holder),
+        }) : null,
         model.warning ? el(doc, 'p', { className: 'share-warning', text: model.warning }) : null,
         ...sectionNodes,
         model.quadrants && !model.quadrant ? el(doc, 'p', { className: 'small muted', text: '本机、出口或用量资料不足，暂不盖象限章。' }) : null,
@@ -1172,10 +1217,18 @@
     holderInput.addEventListener('compositionend', updateHolder);
     const holderLabel = el(doc, 'label', { className: 'holder-field', text: '小票署名（可选）' });
     holderLabel.appendChild(holderInput);
+    const regionToggle = clean.networkQuality && clean.networkQuality.egress_country ? (() => {
+      const regionInput = el(doc, 'input', { id: 'local-show-region', type: 'checkbox' });
+      regionInput.checked = true;
+      regionInput.addEventListener('change', () => { regionOn = regionInput.checked; updateCard(); });
+      return el(doc, 'label', { className: 'region-toggle' }, [
+        regionInput, '小票印上出口地区称呼（如“你好，我的新加坡朋友”，不含 IP）',
+      ]);
+    })() : null;
     body.appendChild(el(doc, 'div', { className: 'share-grid' }, [shareCard, el(doc, 'div', { className: 'share-side' }, [
       el(doc, 'h3', { text: 'CLAUDE 风控体检小票' }),
-      el(doc, 'p', { className: 'muted', text: '默认发群安全版：仅示风控粗粒度状态，没有国家、机房、进程、时间或会话明细。自留版不要外发。' }),
-      detailsToggle, holderLabel, shareActions, shareStatus, shareText,
+      el(doc, 'p', { className: 'muted', text: '默认发群安全版：仅示风控粗粒度状态与可选的出口地区称呼，没有 IP、城市、机房、进程或会话明细。自留版不要外发。' }),
+      detailsToggle, holderLabel, regionToggle, shareActions, shareStatus, shareText,
     ])]));
     if (bill) body.appendChild(el(doc, 'section', { className: 'panel bill-panel' }, [
       el(doc, 'p', { className: 'kicker', text: `锦上添花 · 近 ${bill.window} 天 · 本地 Claude Code` }),
@@ -1344,6 +1397,7 @@
       validateReportInput: validateReportInput,
       sanitizeReportForShare: sanitizeReportForShare,
       sanitizeHolder: sanitizeHolder,
+      regionGreeting: regionGreeting,
       buildShareCardModel: buildShareCardModel,
       renderShareMarkdown: renderShareMarkdown,
       selectMemeKey: selectMemeKey,

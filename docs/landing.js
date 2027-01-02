@@ -24,8 +24,8 @@
   const UNSURE_LABEL = '我看不懂上面这些 / 不确定';
 
   const profileLines = {
-    friendly: ['基础风控体检：只看语言、时区、会话修改时间；勾加餐则顺便算近 30 天用量。', '不碰对话正文，也不翻进程、端口、hosts 或硬件标识。', '脚本默认离线；若交给云端 Agent 读取输出，仍会进入模型商上下文。'],
-    intrusive: ['深度环境与换机自查：加查进程、端口、hosts 覆盖和本机 4 层标识。', '不打开对话，不改系统，不输出原始标识。', '脚本默认离线；自留明细别发群，敏感请改走终端离线跑。'],
+    friendly: ['基础风控体检：只看语言、时区、会话修改时间；勾加餐则顺便算近 30 天用量。', '不碰对话正文，也不翻进程、端口、hosts 或硬件标识。', '取消「出口网络」即 --offline；把输出交给云端 Agent 仍会进入模型商上下文。'],
+    intrusive: ['深度环境与出口全链路：加查进程、端口、hosts 覆盖和本机 4 层标识。', '不打开对话，不改系统，不输出原始标识。', '默认联网体检；自留明细别发群，敏感情境请取消联网勾选。'],
     shameless: ['本地对话语义脱敏自查：统计近 30 天对话类别与占比，不出原句。', '不让 Agent 读原句；不输出对话、文件名或项目路径。', '回本账单加餐随本档自动开启并锁定。'],
   };
 
@@ -40,7 +40,7 @@
 
   function agentPrompt(id, options) {
     const opts = options || {};
-    const network = !!opts.network, bill = !!opts.bill, planUsd = opts.planUsd;
+    const network = opts.network !== false, bill = !!opts.bill, planUsd = opts.planUsd;
     const flags = ['--scan', network ? null : '--offline', '--no-star-prompt', `--profile ${id}`,
       bill ? `--token-bill --plan-usd ${planUsd}` : null, '--report-html cloudmirror-local.html'].filter(Boolean).join(' ');
     return [
@@ -53,8 +53,8 @@
         : '不要打开对话记录原句。',
       '不要上传、改系统或覆盖文件；只告诉我报告在本机怎么打开，并区分看到了、没看到、没查成和本档未查。不要推断封号概率。',
       network
-        ? '提醒：本次指令已显式开启联网体检；且把扫描输出交给云端 Agent 会进入模型商上下文，敏感情境请改用自己终端离线跑。'
-        : '提醒：本次指令带 --offline 0 联网，但若把扫描输出交给云端 Agent 会进入模型商上下文；敏感情境请改用自己终端离线跑。',
+        ? '提醒：本次已开启联网体检，远端会看到出口 IP；把扫描输出交给云端 Agent 会进入模型商上下文。敏感情境请取消联网，只在本机打开报告。'
+        : '提醒：本次指令带 --offline，全程 0 联网；若把扫描输出交给云端 Agent 仍会进入模型商上下文。',
     ].join('\n');
   }
 
@@ -64,6 +64,10 @@
     web: { label: '网页版', line: '网页在浏览器沙盒里，拿不到进程表、hosts 或硬件序列号；官方承认的标题误传发生在网页与桌面端，整改中。' },
     mobile: { label: '手机 App', line: '手机另有类似测试且已停采；历史版本在曾授予位置权限时可能误传位置，官方建议升级到最新版。' },
   };
+  function entryList(entry) {
+    const raw = Array.isArray(entry) ? entry : entry ? [entry] : [];
+    return raw.filter((id, index) => ENTRIES[id] && raw.indexOf(id) === index);
+  }
   const USAGES = [
     { key: 'under', label: '偶尔用用，月费基本没用回' },
     { key: 'over', label: '天天在用，月费早就用回了' },
@@ -110,7 +114,8 @@
     if (known.some((id) => id === 'local_tools' || id === 'virtual_host')) {
       lines.push('提示：开发者本机跑代理、Docker 或虚拟机很常见，命中旧样本名字不等于高危或违规。');
     }
-    lines.push(ENTRIES[entry].line, '以上只说明逆向样本里有什么，不代表今天仍在采集，也不等于违规。');
+    for (const id of entryList(entry)) lines.push(ENTRIES[id].line);
+    lines.push('以上只说明逆向样本里有什么，不代表今天仍在采集，也不等于违规。');
     const title = known.length
       ? `点亮了 ${known.length} 类${hasUnsure ? '（另有未确认项）' : ''}：旧版桌面样本看过这些`
       : hasUnsure ? '环境未知（有未确认项）' : '没有勾选任何环境项';
@@ -129,9 +134,9 @@
       return tips.slice(0, 3);
     }
     if (planName === 'banned') {
-      tips.push('先查消费条款：非违规终止且官网直购的可按剩余时间比例申请退款或申诉，违规封禁不退。');
-      tips.push('别把刚被封的本机报告交给云端 Agent，直接切到 03 的「自己终端离线跑」。');
-      tips.push('若要换机或重开，先跑 --snapshot / --diff，分清清缓存变的软标和系统/硬件硬标。');
+      tips.push('先核对官方申诉与退款条款：违规封禁按条款不退；非违规终止且官网直购可按剩余订阅时间申请比例退款。');
+      tips.push('别只清浏览器缓存就用同一台电脑、同一个出口 IP 重开新号。');
+      tips.push('去 03 让 Agent 跑全链路环境体检，并在换机或清理前后各拍一次快照做对比。');
       return tips.slice(0, 3);
     }
     if (hasUnsure) {
@@ -140,7 +145,7 @@
     } else if (known.length >= 2) {
       tips.push('命中多项多半是开发常用工具（代理、Docker、抓包、公司网关），不等于违规或必封。');
     }
-    if (entry === 'cli' && (known.includes('local_tools') || known.includes('virtual_host'))) {
+    if (entryList(entry).includes('cli') && (known.includes('local_tools') || known.includes('virtual_host'))) {
       tips.push('终端 Claude Code 配代理或容器很常见，不等于高危；重点是网络出口尽量稳定别频繁乱跳。');
     }
     if (usage === 'under') {
@@ -172,16 +177,20 @@
 
     if (SPECIAL_PLANS[planName]) {
       const spec = SPECIAL_PLANS[planName];
+      const banned = planName === 'banned';
+      const title = banned ? quadrants.check_under : spec.title;
+      const quote = banned ? '钱已到账，号已飞走——违规封禁按条款不退，纯纯给 Dario 天使投资。' : spec.quote;
+      const note = banned ? '大部分封禁按官方条款不退月费；若属非违规终止且官网直购，可按剩余订阅时间申请比例退款。' : spec.note;
       const envText = row === 'unknown'
         ? `环境未知（${known.length ? `已知 ${known.length} 类 + ` : ''}未确认项）`
         : `环境${row === 'steady' ? '清爽' : '显眼'} · 命中 ${known.length} 类${hasUnsure ? ' · 含未确认' : ''}`;
       return {
-        key: planName, memeKey: spec.meme, stampedKey: null, title: spec.title, quote: spec.quote,
-        note: spec.note, ticket: spec.label, usd: null, environment: envText, paid: spec.paid, advice,
+        key: planName, memeKey: spec.meme, stampedKey: banned ? 'check_under' : null, title, quote,
+        note, ticket: spec.label, usd: null, environment: envText, paid: spec.paid, advice,
         shares: [
-          `${spec.label}｜${spec.title}\n「${spec.quote}」\n自查与避坑：${host} #自测梗图`,
-          `今天状态：${spec.label}，拿到「${spec.title}」。${spec.quote}\n来测测：${host}（自测，不是账号体检）`,
-          `${spec.label} · ${spec.title}\n${spec.quote}\nSelf-check, not an account audit. ${host} #ClaudeCode`,
+          `${spec.label}｜${title}\n「${quote}」\n自查与避坑：${host} #自测梗图`,
+          `今天状态：${spec.label}，拿到「${title}」。${quote}\n来测测：${host}（自测，不是账号体检）`,
+          `${spec.label} · ${title}\n${quote}\nSelf-check, not an account audit. ${host} #ClaudeCode`,
         ],
       };
     }
@@ -362,15 +371,38 @@
     return fragment;
   }
 
-  // Everyday situations that light the same rule without anything being wrong.
-  const NORMAL_CASES = {
-    R1: '公司内网代理、本机开发服务器、Charles 抓包、Docker 的端口，都是常见进程与端口。',
-    R2: '企业根证书、开发者给测试站改 hosts、装过抓包工具的调试迹象，都有正当用途。',
-    R3: '家里人共用一台电脑、办公室多台机器共用一个网关，自然留下同一个标识。',
-    R4: '租云机开发、本地跑容器、企业批量激活，都是常见的虚拟化与托管环境。',
-    R5: '出差、留学或二手电脑，语言、地区和时区本来就可能不一致；台式机没有电池也正常。',
-    R6: '用公共 DNS、公司网关、内网解析器，客户端配置与服务端看到的出口本来就可能不同。',
-    SIFT: '只是用网页版聊过天、在手机上授予过定位权限，并不需要做错什么就会被卷入误传。',
+  // Plain-language cards. Rule ids stay; titles in rules/anthropic.json are not shown.
+  const PLAIN_RULES = {
+    R1: {
+      title: '后台代理、远控与监听端口',
+      checks: '具体查 Clash / v2ray / sing-box、ToDesk / 向日葵 / AnyDesk、AdsPower 等指纹浏览器、One-API 中转，以及 7890 / 10808 / 3000 等常见本地端口。',
+      normal: '公司内网代理、本机开发服务器、Docker 映射端口，写代码时很常见。',
+    },
+    R2: {
+      title: '改 hosts、抓包证书与调试工具',
+      checks: '具体查 hosts 文件里有没有重写 Anthropic/Claude 域名，系统有没有装 Charles / mitmproxy / Fiddler 自定义根证书，以及 Frida / 调试器迹象。',
+      normal: '企业根证书、给测试站改 hosts、临时抓包调试，都有正当用途。',
+    },
+    R3: {
+      title: '换机或清缓存还会留下的硬件印记',
+      checks: '具体查系统机器码（Machine UUID / IOPlatformUUID）、硬盘分区 UUID、本机网卡 MAC、以及同局域网路由器网关 MAC（只清应用缓存清不掉这些）。',
+      normal: '家里共用一台电脑、办公室多台机器走同一个路由器，这些硬标本来就会一样。',
+    },
+    R4: {
+      title: '虚拟机、容器与云主机特征',
+      checks: '具体查 Docker 容器、VMware / Parallels / VirtualBox 虚拟机、WSL，以及云主机虚拟化标识。',
+      normal: '租云主机开发、本地跑容器、公司批量虚拟机，都是正常环境。',
+    },
+    R5: {
+      title: '系统语言、时区与电池状态',
+      checks: '具体查系统语言和时区与网络出口是否一致（例如中文 + 东八区却走美国出口），以及笔记本电池充放电信息。',
+      normal: '出差、留学或二手电脑，语言和时区本来就可能跟出口不一致；台式机没有电池也正常。',
+    },
+    R6: {
+      title: '网络出口国家、DNS 与代理分流',
+      checks: '具体查 Claude 四个核心域名出口国家是否一致、是否落在不支持地区（如 CN/HK）、IPv4/IPv6 与直连/代理是否跨国分流，以及公开机房特征。',
+      normal: '公共 DNS、公司网关或软路由下，出口、直连和代理本来就可能不一样；命中不等于封号。',
+    },
   };
 
   const CATEGORY_LABELS = {
@@ -456,20 +488,21 @@
       const card = doc.createElement('article');
       card.className = 'rule-card';
       card.dataset.rule = rule.id;
+      const plain = PLAIN_RULES[rule.id];
       const head = doc.createElement('h3');
-      head.append(doc.createElement('span'), doc.createTextNode(rule.title));
+      head.append(doc.createElement('span'), doc.createTextNode(plain.title));
       head.firstChild.className = 'rule-id';
       head.firstChild.textContent = rule.id;
-      const plain = doc.createElement('p');
-      plain.textContent = rule.plain_explanation;
+      const checks = doc.createElement('p');
+      checks.textContent = plain.checks;
       const normal = doc.createElement('p');
       normal.className = 'normal';
-      normal.append(doc.createElement('b'), doc.createTextNode(NORMAL_CASES[rule.id]));
-      normal.firstChild.textContent = '正常反例：';
+      normal.append(doc.createElement('b'), doc.createTextNode(plain.normal));
+      normal.firstChild.textContent = '正常也会命中：';
       const meta = doc.createElement('p');
       meta.className = 'small muted';
-      meta.textContent = `${evidence(rule.evidence_level)} · 逆向样本能力，桌面测试已停 · ${rule.scope_note}`;
-      card.append(head, plain, normal, meta);
+      meta.textContent = evidence(rule.evidence_level);
+      card.append(head, checks, normal, meta);
       return card;
     }));
     doc.getElementById('rule-version').textContent = `规则库 v${manifest.rules_version} · 核查基准 ${manifest.updated_at} · A/B 官方与源码实锤，C 限定实测，D 云端黑盒不可见。`;
@@ -551,22 +584,6 @@
       doc.querySelector('#client-table tbody').append(row([label, reach[id], cell(ids.map((i) => surface(i).evidence).join('\n')), cell(ids.map((i) => surface(i).scope_note).join('\n'))], 'td'));
     }
     doc.getElementById('client-notes').textContent = '「能碰到」是技术边界，不等于实际采集；实际发什么取决于版本、远程开关与权限设置。';
-
-    // Tab 4: event timeline with evidence grades and the original report link.
-    const list = doc.getElementById('timeline');
-    list.replaceChildren(...anthro.timeline.map((event) => {
-      const item = doc.createElement('li');
-      item.dataset.event = event.id;
-      const time = doc.createElement('time');
-      time.textContent = event.date;
-      const body = doc.createElement('p');
-      body.append(rich(doc, event.summary));
-      const grades = doc.createElement('p');
-      grades.className = 'small muted';
-      grades.textContent = '证据 ' + event.evidence_levels.join(' / ');
-      item.append(time, body, grades);
-      return item;
-    }));
   }
 
   function initQuiz(doc, anthro, quadrants, qr) {
@@ -578,7 +595,7 @@
       return [key, image];
     }));
     const stage = doc.getElementById('quiz-stage');
-    const state = { plan: Object.keys(plans)[0], usage: 'under', env: new Set(), entry: 'cli', holder: '' };
+    const state = { plan: Object.keys(plans)[0], usage: 'under', env: new Set(), entries: new Set(['cli']), holder: '' };
     let paintSeq = 0;
     const defaults = Object.entries(plans).find(([, usd]) => usd === anthro.model_pricing.default_plan_usd);
     if (defaults) state.plan = defaults[0];
@@ -612,7 +629,7 @@
     };
     const result = () => {
       const selected = selectedEnv();
-      const model = receiptModel(plans, quadrants, state.plan, state.usage, selected, state.entry);
+      const model = receiptModel(plans, quadrants, state.plan, state.usage, selected, [...state.entries]);
       const wrap = doc.createElement('div');
       wrap.className = 'quiz-result';
       wrap.dataset.quadrant = model.key;
@@ -662,13 +679,13 @@
         if (key === model.stampedKey) cell.className = 'stamped';
         matrix.append(cell);
       }
-      matrix.append(axis(model.stampedKey ? '上两格：环境清爽 · 下两格：环境显眼' : '当前状态暂不盖象限章（观望 / 封号 / 环境未知）', 'axis axis-row'));
+      matrix.append(axis(model.stampedKey ? '上两格：环境清爽 · 下两格：环境显眼' : '当前状态暂不盖象限章（观望 / 环境未知）', 'axis axis-row'));
       const ctaWrap = doc.createElement('div');
       ctaWrap.className = 'quiz-cta';
       const cta = doc.createElement('a');
       cta.className = 'btn ticket-button';
       cta.href = '#agent-copy';
-      cta.textContent = model.usd ? `去 03 跑本机风控体检 / 换机对比（顺带算 $${model.usd}/月） ↓` : '去 03 跑本机风控体检 / 换机对比 ↓';
+      cta.textContent = model.usd ? `去 03 一键复制给 Agent 跑全链路（顺带算 $${model.usd}/月） ↓` : '去 03 一键复制给 Agent 跑全链路 ↓';
       cta.addEventListener('click', () => {
         const select = doc.getElementById('bill-plan');
         if (select && model.usd) {
@@ -694,7 +711,7 @@
         node.type = 'button';
         node.className = 'btn';
         node.textContent = label;
-      node.addEventListener('click', () => copy(receiptModel(plans, quadrants, state.plan, state.usage, selectedEnv(), state.entry, state.holder).shares[i], copyArea, feedback, true));
+      node.addEventListener('click', () => copy(receiptModel(plans, quadrants, state.plan, state.usage, selectedEnv(), [...state.entries], state.holder).shares[i], copyArea, feedback, true));
         return node;
       }));
       const disclaimer = doc.createElement('p');
@@ -708,7 +725,7 @@
       holderInput.type = 'text';
       holderInput.maxLength = 24;
       holderInput.autocomplete = 'off';
-      holderInput.placeholder = '填昵称或 @ID 印在小票上，仅本地出图，不上传';
+      holderInput.placeholder = '可选：自定义昵称（如“中国朋友”或 @你的ID，仅本地出图，不上传）';
       holderInput.value = state.holder;
       const holderSummary = doc.createElement('p');
       const updateHolder = () => {
@@ -732,8 +749,9 @@
     };
     function render() {
       const selected = selectedEnv();
-      const model = receiptModel(plans, quadrants, state.plan, state.usage, selected, state.entry);
-      const readout = environmentReadout(anthro, selected, state.entry);
+      const picked = [...state.entries];
+      const model = receiptModel(plans, quadrants, state.plan, state.usage, selected, picked);
+      const readout = environmentReadout(anthro, selected, picked);
       const readoutBox = document.createElement('div');
       readoutBox.className = 'env-readout';
       const title = document.createElement('h4');
@@ -746,7 +764,11 @@
       }
       readoutBox.append(title, list);
       const isSpecial = !!SPECIAL_PLANS[state.plan];
-      const entryGroup = group('① 你主要从哪里用 Claude？', Object.entries(ENTRIES).map(([id, item]) => choice(item.label, id === state.entry, () => { state.entry = id; })));
+      const onlyEntry = state.entries.size === 1;
+      const entryGroup = group('① 你平时从哪些端用 Claude？（可多选）', Object.entries(ENTRIES).map(([id, item]) => choice(item.label, state.entries.has(id), () => {
+        if (state.entries.has(id)) { if (state.entries.size > 1) state.entries.delete(id); }
+        else state.entries.add(id);
+      }, { disabled: onlyEntry && state.entries.has(id) })));
       entryGroup.dataset.quizBlock = 'entry';
       const env = group('② 环境风控线索：以下哪些你电脑上有？（可多选，看不懂直接勾最后一项）', [
         ...ENV_TOGGLES.map((id) => {
@@ -777,7 +799,7 @@
     }
     async function repaint() {
       const seq = ++paintSeq;
-      const model = receiptModel(plans, quadrants, state.plan, state.usage, selectedEnv(), state.entry, state.holder);
+      const model = receiptModel(plans, quadrants, state.plan, state.usage, selectedEnv(), [...state.entries], state.holder);
       const meme = memes[model.memeKey];
       try { await meme.decode(); } catch (error) { /* Broken image: the receipt still draws with a placeholder. */ }
       if (seq !== paintSeq) return;
@@ -819,7 +841,7 @@
       const flags = { network: network.checked, bill: bill.checked, planUsd: Number(planSelect.value) };
       prompt.value = agentPrompt(id, flags);
       byId('agent-boundaries').replaceChildren(...profileLines[id].map((line) => el('li', line)));
-      byId('opt-network-note').textContent = flags.network ? '已勾：去掉 --offline，访问 5 个公开端点；远端会看到你的出口 IP' : '默认不勾：指令带 --offline，全程 0 联网';
+      byId('opt-network-note').textContent = flags.network ? '默认已勾：去掉 --offline，访问 4 个 Claude 核心域名与 ipinfo.io；远端会看到你的出口 IP' : '已取消：指令带 --offline，全程 0 联网';
       byId('opt-bill-note').textContent = flags.bill ? `可选加餐，已勾：追加 --token-bill --plan-usd ${flags.planUsd}；只读本机 .jsonl 用量数字，不含网页/手机` : '已取消：不加账单开关（可随时再勾）';
       byId('bill-plan-note').textContent = locked ? '第三档固定开启账单加餐' : '仅在开启回本账单加餐时生效';
       status.textContent = '';
@@ -827,41 +849,6 @@
     for (const id of ['.profile-choices', '.opt-choices']) doc.querySelector(id).addEventListener('change', updateProfile);
     planSelect.addEventListener('change', updateProfile);
     byId('copy-agent').addEventListener('click', () => copy(prompt.value, prompt, status, false));
-
-    const runTabs = [...doc.querySelectorAll('.run-tabs [role=tab]')];
-    const runPanels = new Map([...doc.querySelectorAll('.run-panel')].map((node) => [node.id, node]));
-    const activateRun = (tab, focus) => {
-      for (const other of runTabs) {
-        const on = other === tab;
-        other.classList.toggle('is-active', on);
-        other.setAttribute('aria-selected', String(on));
-        other.tabIndex = on ? 0 : -1;
-        runPanels.get(other.getAttribute('aria-controls')).hidden = !on;
-      }
-      if (focus) tab.focus();
-    };
-    runTabs.forEach((tab, index) => {
-      tab.addEventListener('click', () => activateRun(tab, false));
-      tab.addEventListener('keydown', (event) => {
-        if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
-        event.preventDefault();
-        activateRun(event.key === 'Home' ? runTabs[0] : event.key === 'End' ? runTabs[runTabs.length - 1] : runTabs[(index + (event.key === 'ArrowRight' ? 1 : runTabs.length - 1)) % runTabs.length], true);
-      });
-    });
-    for (const button of doc.querySelectorAll('.copy-cmd')) {
-      button.addEventListener('click', () => {
-        const code = byId(button.dataset.copyTarget);
-        const feedback = button.parentElement.querySelector('.copy-feedback');
-        let temp = button.parentElement.querySelector('textarea.copy-text');
-        if (!temp) {
-          temp = el('textarea', '', 'copy-text');
-          temp.readOnly = true;
-          temp.hidden = true;
-          button.parentElement.append(temp);
-        }
-        copy(code.textContent, temp, feedback, true);
-      });
-    }
     updateProfile();
   }
 
