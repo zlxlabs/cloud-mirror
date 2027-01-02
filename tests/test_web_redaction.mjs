@@ -470,7 +470,7 @@ test('self-check receipts, environment readout and Agent prompts follow the lock
   assert.equal(DICTIONARY.length, 8);
   for (const entry of entries) assert.ok(DICTIONARY.some((group) => group.id === entry.group), `${entry.key} falls into a bucket`);
   assert.equal(rules.vendors.anthropic.share_qr.rows.length, 29);
-  assert.doesNotMatch(read('docs/data.js'), /symbolic\.software|zlxlabs|cloudmirror\.dev|anthropic\.com\/legal/);
+  assert.doesNotMatch(read('docs/data.js'), /symbolic\.software|zlxlabs|cloudmirror\.dev|anthropic\.com\/legal|yetone\/magpie/);
   for (const [code, greeting] of [['SG', '你好，我的新加坡朋友'], ['US', '你好，我的美国朋友'], ['CN', '你好，我的中国朋友'], ['HK', '你好，我的香港朋友'], ['TW', '你好，我的台湾朋友']]) {
     assert.equal(regionGreeting(code), greeting);
   }

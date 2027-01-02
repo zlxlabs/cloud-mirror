@@ -258,12 +258,38 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     assert.equal(await js(`document.querySelectorAll('.network-qc').length`), 0);
     assert.match(await js(`document.querySelector('.share-card').innerText`), /CLAUDE 风控体检小票 · 本机实测版[\s\S]*LOCAL VERIFIED[\s\S]*风控环境状态：资料不足/);
     assert.equal(await js(`document.querySelector('.technical').open`), false);
+    assert.match(await js(`document.querySelector('.technical > summary').textContent`), /为什么这样判 & 设备指纹明细/);
+    assert.equal(await js(`document.querySelector('.bill-panel').textContent.includes('null')`), false, 'bill panel never renders literal null');
     assert.deepEqual(await js(`Array.from(document.querySelectorAll('.technical .badge-version'), node => node.textContent)`),
       [`工具 ${scan.tool_version}`, `规则库 ${scan.rules_version}`]);
     assert.equal(await js(`document.querySelector('#digest-banner').hidden`), true);
     assert.equal(await js(`document.querySelector('.badge-profile').textContent`), '档位：隐私友好型');
     assert.equal(await js(`document.querySelectorAll('.semantic').length`), 0);
     await js(`document.querySelector('.technical').open = true`);
+    const scanTech = await js(`(() => {
+      const t = document.querySelector('.technical');
+      const text = t.innerText;
+      const missingBadge = t.querySelector('.badge-state.state-missing');
+      const missingColor = missingBadge ? getComputedStyle(missingBadge).color : '';
+      const actions = t.querySelector('.tech-details-actions');
+      const anchors = t.querySelector('.anchor-layers');
+      return {
+        text,
+        missingColor,
+        signalBeforeAnchors: text.indexOf('风控观察线索') < text.indexOf('设备身份指纹（不是风险信号'),
+        actionsAfterAnchors: !!(anchors && actions && (anchors.compareDocumentPosition(actions) & Node.DOCUMENT_POSITION_FOLLOWING)),
+        hasCodeAnchorId: t.querySelectorAll('code.anchor-id').length,
+        rulesRefClosed: t.querySelector('.rules-ref')?.open === false,
+      };
+    })()`);
+    assert.equal(scanTech.signalBeforeAnchors, true, 'risk signals appear before device identity fingerprints');
+    assert.equal(scanTech.actionsAfterAnchors, true, 'detail export toolbar sits below anchors');
+    assert.equal(scanTech.hasCodeAnchorId, 0, 'anchor ids are no longer loud code blocks');
+    assert.equal(scanTech.rulesRefClosed, true, 'rules reference folds under secondary details');
+    assert.notEqual(scanTech.missingColor, 'rgb(180, 35, 24)', 'missing/uncollected badge uses neutral gray, not red');
+    assert.match(scanTech.text, /本次离线扫描，未测网络出口/);
+    assert.match(scanTech.text, /先分清：每台正常电脑天生都有机器码/);
+    assert.doesNotMatch(scanTech.text, /仅描述本地可读取状态|yetone\/magpie/);
     assert.equal(await js(`document.querySelectorAll('.rhythm .bar').length`), 0, 'no projects directory: no histogram');
     assert.match(await js(`document.querySelector('.rhythm').innerText`), /未找到本地 projects 目录/);
     assert.match(await js(`document.querySelector('.anchor-layers').innerText`), /本档未采集/);
@@ -399,6 +425,10 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     }
     assert.equal(await js(`document.querySelector('.rhythm').innerText.includes('有修改的会话文件 2 个')`), true);
     assert.match(await js(`document.querySelector('.bill-panel').textContent`), /锦上添花[\s\S]*费用 \$180\.00[\s\S]*月费 \$200 · 0\.9×/);
+    assert.equal(await js(`document.querySelector('.bill-panel').textContent.includes('null')`), false, 'shameless bill panel never renders literal null');
+    const shamelessTech = await js(`document.querySelector('.technical').innerText`);
+    assert.doesNotMatch(shamelessTech, /yetone\/magpie|opus: \$0\.00/);
+    assert.match(shamelessTech, /sonnet: \$180\.00/);
     assert.ok(await js(`Boolean(document.querySelector('.share-grid').compareDocumentPosition(document.querySelector('.bill-panel')) & Node.DOCUMENT_POSITION_FOLLOWING)`), 'risk share card appears before bill bonus panel');
     const shamelessShare = await js(`(async () => {
       window.drawnImages.length = 0;
@@ -433,7 +463,11 @@ runpy.run_path(sys.argv[0], run_name='__main__')
 
     // Verify zero-usage bill in real Chrome never displays 吃回 $0 or awards Lv.0.
     const shamelessObj = JSON.parse(shamelessStdout);
-    const zeroReport = { ...shamelessObj, token_bill: { ...shamelessObj.token_bill, estimated_api_usd: 0, total_tokens_m: 0, deduped_responses: 0, unpriced_responses: 0, read_errors: 0, truncated_files: 0, synthetic_ignored: 3, roi_band: 'no_usage', roi_multiple: 0 } };
+    const zeroReport = {
+      ...shamelessObj,
+      anchor_observations: shamelessObj.anchor_observations.map((item) => item.anchor_id === 'filesystem_uuids' ? { ...item, state: 'unsupported' } : item),
+      token_bill: { ...shamelessObj.token_bill, estimated_api_usd: 0, total_tokens_m: 0, deduped_responses: 0, unpriced_responses: 0, read_errors: 0, truncated_files: 0, synthetic_ignored: 3, roi_band: 'no_usage', roi_multiple: 0, by_family: { opus: 0, sonnet: 0, haiku: 0, fable: 0, mythos: 0, other: 0 } },
+    };
     const zeroShare = await js(`(async () => {
       document.querySelector('#report-reset').click();
       const rendered = ${waitForCard};
@@ -441,6 +475,13 @@ runpy.run_path(sys.argv[0], run_name='__main__')
       transfer.items.add(new File([${JSON.stringify(JSON.stringify(zeroReport))}], 'zero.json'));
       document.querySelector('.dropzone').dispatchEvent(new DragEvent('drop', { dataTransfer: transfer, cancelable: true }));
       await rendered;
+      document.querySelector('.technical').open = true;
+      const techText = document.querySelector('.technical').innerText;
+      const billText = document.querySelector('.bill-panel').textContent;
+      const unsup = document.querySelector('.badge-state.state-unsupported');
+      const unsupStyle = unsup ? { text: unsup.textContent, color: getComputedStyle(unsup).color, bg: getComputedStyle(unsup).backgroundColor } : null;
+      const readErr = document.querySelector('.badge-state.state-read_error');
+      const readErrColor = readErr ? getComputedStyle(readErr).color : null;
       cardText.length = 0;
       document.querySelectorAll('.share-actions button')[2].click();
       await new Promise(resolve => setTimeout(resolve, 30));
@@ -449,11 +490,16 @@ runpy.run_path(sys.argv[0], run_name='__main__')
       await (${waitPreview})();
       const drawn = cardText.join(' ');
       document.querySelector('#wechat-close').click();
-      return { caption: window.copiedMarkdown, drawn };
+      return { caption: window.copiedMarkdown, drawn, techText, billText, unsupStyle, readErrColor };
     })()`);
     assert.match(zeroShare.caption, /尚无可计价样本/);
     assert.match(zeroShare.drawn, /尚无可计价样本/);
     assert.doesNotMatch(zeroShare.caption + ' ' + zeroShare.drawn, /吃回 \$0|Lv\.0|慈善家/);
+    assert.equal(zeroShare.billText.includes('null'), false, 'zero-usage bill panel never renders literal null');
+    assert.doesNotMatch(zeroShare.techText, /opus: \$0\.00|yetone\/magpie/);
+    assert.match(zeroShare.techText, /本机未发现近 30 天可计价的 Claude Code 用量记录/);
+    assert.deepEqual(zeroShare.unsupStyle, { text: '当前系统无此项', color: 'rgb(95, 95, 92)', bg: 'rgb(241, 241, 238)' }, 'unsupported anchor uses friendly copy and neutral gray');
+    if (zeroShare.readErrColor) assert.equal(zeroShare.readErrColor, 'rgb(180, 35, 24)', 'read_error badge keeps warning red');
 
     await open(fileUrl(networkPath));
     assert.equal(await activeView(), 'report');
@@ -530,6 +576,8 @@ runpy.run_path(sys.argv[0], run_name='__main__')
       return [before, box.checked === false ? 'unchecked-stuck' : 'rechecked', hiddenCard.includes('你好，我的'), hiddenDrawn.includes('你好，我的中国朋友'), hiddenDrawn.includes('扫码测测你在哪一格'), restored];
     })()`), [[true, true], 'rechecked', false, false, true, true], '#local-show-region hides and restores the CN greeting on the card and PNG');
     await js(`document.querySelector('.technical').open = true`);
+    const networkOrderOk = await js(`Boolean(document.querySelector('.network-qc').compareDocumentPosition(document.querySelector('.anchor-layers')) & Node.DOCUMENT_POSITION_FOLLOWING)`);
+    assert.equal(networkOrderOk, true, 'network risk signals appear before device identity anchors');
     const networkText = await js(`document.querySelector('.network-qc').innerText`);
     for (const text of ['claude.ai', '401', 'HKG', '时区', 'IPv4', 'IPv6', '跨国分裂', '机房', '权威 DNS', 'WebRTC', 'ipqc.cc/claude']) {
       assert.ok(networkText.includes(text), text);
@@ -633,6 +681,11 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     assert.match(banner.text, /含本地截断哈希，禁止对外转发/);
     assert.notEqual(banner.display, 'none');
     assert.equal(banner.color, 'rgb(180, 35, 24)');
+    assert.equal(await js(`document.querySelector('.bill-panel').textContent.includes('null')`), false, 'diff bill panel never renders literal null');
+    await js(`document.querySelector('.technical').open = true`);
+    const diffTechText = await js(`document.querySelector('.technical').innerText`);
+    assert.match(diffTechText, /清理 \/ 换机前后对比（设备指纹变化）/);
+    assert.doesNotMatch(diffTechText, /先分清：每台正常电脑天生都有机器码/);
     noCanaries(await js('document.body.innerText'));
     assert.deepEqual(await js('cspViolations'), []);
     noUnexpectedRequests(fileUrl(diffPath));
