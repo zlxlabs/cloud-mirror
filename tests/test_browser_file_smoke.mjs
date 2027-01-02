@@ -371,6 +371,25 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     })()`);
     assert.ok(stampedPreview[0].some(([src, w, x, y, dw, dh]) => src.startsWith('data:image/webp;base64,') && w > 0 && [x, y, dw, dh].join() === '90,296,320,320'));
     assert.equal(stampedPreview[1].includes('待补核查 · 示例配图'), false, 'stamped offline canvas omits pending-check caption');
+    assert.match(stampedPreview[1], /你好，我的中国朋友/);
+    assert.match(stampedPreview[1], /不含 IP \/ 城市 \/ 机房 \/ 进程 \/ 路径 \/ 对话明细，可安全分享。/);
+    assert.doesNotMatch(stampedPreview[1], /198\.51\.100|HKG|RAW_CANARY/);
+    assert.equal(await js(`document.querySelector('.holder-line').classList.contains('is-hot')`), true);
+    assert.equal(await js(`getComputedStyle(document.querySelector('.holder-line')).color`), 'rgb(180, 35, 24)');
+    assert.deepEqual(await js(`(async () => {
+      const box = document.querySelector('#local-show-region');
+      const before = [box.checked, document.querySelector('.share-card').textContent.includes('你好，我的中国朋友')];
+      box.click();
+      cardText.length = 0;
+      document.querySelectorAll('.share-actions button')[1].click();
+      await (${waitPreview})();
+      const hiddenDrawn = cardText.join(' ');
+      const hiddenCard = document.querySelector('.share-card').textContent;
+      document.querySelector('#wechat-close').click();
+      box.click();
+      const restored = document.querySelector('.share-card').textContent.includes('你好，我的中国朋友') && box.checked;
+      return [before, box.checked === false ? 'unchecked-stuck' : 'rechecked', hiddenCard.includes('你好，我的'), hiddenDrawn.includes('你好，我的中国朋友'), hiddenDrawn.includes('不含国家 / IP / 机房'), restored];
+    })()`), [[true, true], 'rechecked', false, false, true, true], '#local-show-region hides and restores the CN greeting on the card and PNG');
     await js(`document.querySelector('.technical').open = true`);
     const networkText = await js(`document.querySelector('.network-qc').innerText`);
     for (const text of ['claude.ai', '401', 'HKG', '时区', 'IPv4', 'IPv6', '跨国分裂', '机房', '权威 DNS', 'WebRTC', 'ipqc.cc/claude']) {
@@ -378,6 +397,34 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     }
     noCanaries(networkText);
     noUnexpectedRequests(fileUrl(networkPath));
+
+    const sgReport = JSON.parse(JSON.stringify(networkReport));
+    sgReport.network_quality.egress_country = 'SG';
+    sgReport.network_quality.region_support = 'supported';
+    sgReport.network_quality.domain_route_consistent = 'consistent';
+    sgReport.network_quality.dual_stack_consistency = 'consistent';
+    sgReport.network_quality.proxy_route_consistency = 'direct_only';
+    await js(`(async () => {
+      document.querySelector('#report-reset').click();
+      const rendered = ${waitForCard};
+      const transfer = new DataTransfer();
+      transfer.items.add(new File([${JSON.stringify(JSON.stringify(sgReport))}], 'sg.json'));
+      document.querySelector('.dropzone').dispatchEvent(new DragEvent('drop', { dataTransfer: transfer, cancelable: true }));
+      await rendered;
+    })()`);
+    assert.equal(await js(`document.querySelector('.holder-line').textContent`), '你好，我的新加坡朋友');
+    assert.equal(await js(`document.querySelector('.holder-line').classList.contains('is-hot')`), false);
+    const sgDrawn = await js(`(async () => {
+      cardText.length = 0;
+      document.querySelectorAll('.share-actions button')[1].click();
+      await (${waitPreview})();
+      const text = cardText.join(' ');
+      document.querySelector('#wechat-close').click();
+      return text;
+    })()`);
+    assert.match(sgDrawn, /你好，我的新加坡朋友/);
+    assert.match(sgDrawn, /不含 IP \/ 城市 \/ 机房/);
+    assert.doesNotMatch(sgDrawn, /198\.51\.100|HKG|RAW_CANARY/);
 
     const taintedNetwork = { ...networkReport, network_quality: {
       ...networkReport.network_quality, egress_country: canaries[6], ipv6_country: canaries[7], organization: canaries[11],
@@ -391,7 +438,8 @@ runpy.run_path(sys.argv[0], run_name='__main__')
       document.querySelector('.dropzone').dispatchEvent(new DragEvent('drop', { dataTransfer: transfer, cancelable: true }));
       await rendered;
     })()`);
-    assert.doesNotMatch(await js(`document.querySelector('.share-card').textContent`), /LOCAL VERIFIED|网络出口体检|HKG|机房/);
+    assert.doesNotMatch(await js(`document.querySelector('.share-card').textContent`), /LOCAL VERIFIED|网络出口体检|HKG|colo=/);
+    assert.match(await js(`document.querySelector('.share-card').textContent`), /不含国家 \/ IP \/ 机房/);
     await js(`document.querySelector('.share-side > button').click(); document.querySelector('.technical').open = true`);
     const networkShare = await js(`(async () => {
       document.querySelectorAll('.share-actions button')[2].click();
@@ -498,20 +546,45 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     assert.doesNotMatch(await js('document.title'), /月费吃回本了吗/);
     assert.match(await js('document.querySelector("h1").innerText'), /容易触发风控吗？/);
     assert.deepEqual(await js(`[document.querySelector('link[rel="icon"]')?.getAttribute('href'), document.querySelectorAll('.landing-brand svg.brand-icon').length, (() => { const img = document.querySelector('.hero-sample img.sample-meme'); return [img?.getAttribute('src'), img?.complete && img?.naturalWidth > 0]; })()]`), ['favicon.svg', 1, ['memes/check_under.webp', true]], 'public landing loads favicon, brand SVG, and hero sample meme');
-    assert.match(await js('document.querySelector(".hero-sample").innerText'), /示例小票[\s\S]*CLAUDE 风控体检小票[\s\S]*持票人：@你的ID[\s\S]*环境显眼（示例）[\s\S]*完成核查 9 项[\s\S]*4 层标识换机对比[\s\S]*顺手算账（加餐）[\s\S]*\$180\.00[\s\S]*0\.9×[\s\S]*Dario 天使投资人[\s\S]*去 02 拿你的梗图小票/);
+    assert.match(await js('document.querySelector(".hero-sample").innerText'), /示例小票[\s\S]*CLAUDE 风控体检小票[\s\S]*你好，我的中国朋友[\s\S]*环境显眼（示例）[\s\S]*完成核查 9 项[\s\S]*4 层标识换机对比[\s\S]*顺手算账（加餐）[\s\S]*\$180\.00[\s\S]*0\.9×[\s\S]*Dario 天使投资人[\s\S]*去 02 拿你的梗图小票/);
+    assert.match(await js('document.querySelector(".hero-copy").innerText'), /只读自查本机与网络出口[\s\S]*10 秒快测[\s\S]*丢给 Agent[\s\S]*只读 0 上传/);
+    assert.equal(await js('document.querySelectorAll(".hero .faq, .hero-lead").length'), 0, 'hero drops the dense lead and the three FAQ cards');
+    const heroBox = async (width) => {
+      await send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
+      return js(`(() => {
+        const box = (sel) => { const r = document.querySelector(sel).getBoundingClientRect(); return { x: r.x, y: r.y, r: r.right, b: r.bottom, w: r.width }; };
+        const stamp = box('.sample-stamp'), holder = box('.sample-holder'), meme = box('.sample-meme'), risk = box('.sample-risk'), visual = box('.sample-visual');
+        const overlap = (a, b) => a.x < b.r - 1 && b.x < a.r - 1 && a.y < b.b - 1 && b.y < a.b - 1;
+        return { stampHolder: overlap(stamp, holder), memeRisk: overlap(meme, risk), gap: Math.round(risk.x - meme.r), slack: Math.round(visual.w - meme.w - risk.w), riskW: Math.round(risk.w), memeW: Math.round(meme.w) };
+      })()`);
+    };
+    for (const width of [1440, 1180]) {
+      const box = await heroBox(width);
+      assert.equal(box.stampHolder, false, `LOCAL VERIFIED overlaps 你好，我的中国朋友 at ${width}`);
+      assert.equal(box.memeRisk, false, `meme overlaps risk box at ${width}`);
+      assert.ok(box.gap >= 8 && box.gap <= 20, `hero visual gap ${box.gap} at ${width}`);
+      assert.ok(box.slack >= 8 && box.slack <= 28, `hero visual dead space ${box.slack} at ${width}`);
+      assert.ok(box.riskW >= 150 && box.riskW <= 340, `risk column ${box.riskW} at ${width}`);
+      assert.ok(box.memeW >= 100, `meme width ${box.memeW} at ${width}`);
+    }
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
     assert.deepEqual(await js(`[...document.querySelectorAll('#quiz-stage .quiz-block')].map(node => node.dataset.quizBlock)`), ['entry', 'env', 'plan', 'usage'], 'quiz order is entry -> env -> plan -> usage');
     assert.deepEqual(await js(`[...document.querySelectorAll('.opt-choices input[type=checkbox]')].map(node => node.id)`), ['opt-network', 'opt-bill'], 'network option precedes bill bonus');
-    assert.match(await js(`document.querySelector('.profile-choices').innerText`), /基础风控体检[\s\S]*深度环境与换机自查[\s\S]*本地对话语义脱敏自查/);
+    assert.match(await js(`document.querySelector('.profile-choices').innerText`), /基础风控体检[\s\S]*深度环境与出口全链路体检[\s\S]*本地对话语义脱敏自查/);
     assert.equal(await js(`document.body.innerText.includes('把上面的指令')`), false);
     assert.equal(await js(`document.body.innerText.includes('专业版：给想较真的你')`), false);
     assert.equal(await js(`document.body.innerText.includes('Umber Finch')`), false, 'default visible page hides Umber Finch inside collapsed lab tab');
     assert.equal(await js(`document.querySelectorAll("input[type=file], #cloudmirror-report-data").length`), 0);
     const fits = () => js(`[document.documentElement.scrollWidth, document.body.scrollWidth].every(width => width <= document.documentElement.clientWidth)`);
     assert.equal(await fits(), true, 'desktop: no horizontal overflow');
-
-    // Dual tabs inside #agent-copy: Agent (default) and offline terminal + diff guide.
+    // Single Agent path: intrusive + network + bill are the full-chain default. Unchecking network adds --offline.
     assert.deepEqual(await js(`[...document.querySelectorAll('.run-panel')].filter(node => !node.hidden).map(node => node.id)`), ['run-agent']);
+    assert.equal(await js(`document.querySelector('#run-terminal, #tab-counts, .run-tabs')`), null);
     assert.equal(await js(`document.querySelector('#opt-bill').checked`), true, 'opt-bill checked by default');
+    assert.equal(await js(`document.querySelector('#opt-network').checked`), true, 'opt-network checked by default');
+    assert.equal(await js(`document.querySelector('input[name="agent-profile"]:checked').value`), 'intrusive');
+    assert.match(await js(`document.querySelector('#agent-copy').innerText`), /用 cloud-mirror 拍快照并在清理后做对比/);
+    assert.match(await js(`document.querySelector('#agent-copy').innerText`), /github\.com\/zlxlabs\/cloud-mirror/);
     const promptOf = async (script) => js(`(async () => {
       ${script}
       await Promise.resolve();
@@ -521,31 +594,39 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     const click = (selector) => `document.querySelector(${JSON.stringify(selector)}).click();`;
     const pickPlan = (value) => `const select = document.querySelector('#bill-plan'); select.value = "${value}"; select.dispatchEvent(new Event("change"));`;
     for (const [id, script] of [
-      ['friendly-default', ''], ['bill-off', click('#opt-bill')], ['bill-on-20', click('#opt-bill') + pickPlan(20)], ['network', click('#opt-network')],
-      ['intrusive', click('input[value=intrusive]')], ['shameless', click('input[value=shameless]')],
-      ['shameless-offline', click('#opt-network') + click('#opt-bill')], ['friendly-again', click('input[value=friendly]')],
+      ['full-default', ''], ['network-off', click('#opt-network')], ['bill-off', click('#opt-bill')], ['bill-on-20', click('#opt-bill') + pickPlan(20)],
+      ['network-on', click('#opt-network')], ['friendly', click('input[value=friendly]')], ['shameless', click('input[value=shameless]')],
+      ['shameless-offline', click('#opt-network')], ['friendly-again', click('input[value=friendly]')],
     ]) {
       const [text, locked, bill] = await promptOf(script);
       agentRuns.push({ id, text, locked, bill });
       assert.match(text, /不要推断封号概率/);
       assert.match(text, /模型商上下文/);
     }
-    const [defaultBillOn, billOff, bill20, network, intrusive, shameless, shamelessOffline, again] = agentRuns;
-    assert.match(defaultBillOn.text, /--scan --offline --no-star-prompt --profile friendly --token-bill --plan-usd 200 --report-html cloudmirror-local\.html。\n/);
-    assert.deepEqual([defaultBillOn.locked, defaultBillOn.bill], [false, true]);
-    assert.match(billOff.text, /--scan --offline --no-star-prompt --profile friendly --report-html cloudmirror-local\.html。\n/);
+    const [fullDefault, networkOff, billOff, bill20, networkOn, friendly, shameless, shamelessOffline, again] = agentRuns;
+    assert.match(fullDefault.text, /--scan --no-star-prompt --profile intrusive --token-bill --plan-usd 200 --report-html cloudmirror-local\.html。\n/);
+    assert.doesNotMatch(fullDefault.text, /--offline/);
+    assert.match(fullDefault.text, /ipinfo\.io/);
+    assert.deepEqual([fullDefault.locked, fullDefault.bill], [false, true]);
+    assert.match(networkOff.text, /--scan --offline --no-star-prompt --profile intrusive --token-bill --plan-usd 200 --report-html/);
+    assert.doesNotMatch(networkOff.text, /ipinfo/);
+    assert.match(billOff.text, /--scan --offline --no-star-prompt --profile intrusive --report-html cloudmirror-local\.html。\n/);
     assert.doesNotMatch(billOff.text, /--token-bill|ipinfo/);
     assert.deepEqual([billOff.locked, billOff.bill], [false, false]);
+    assert.match(bill20.text, /--offline/);
     assert.match(bill20.text, /--token-bill --plan-usd 20 --report-html/);
     assert.match(bill20.text, /\$20 月费/);
-    assert.match(network.text, /--scan --no-star-prompt --profile friendly --token-bill --plan-usd 20 --report-html/);
-    assert.match(network.text, /ipinfo\.io/);
-    assert.doesNotMatch(network.text, /--offline/);
-    assert.match(intrusive.text, /--profile intrusive/);
+    assert.match(networkOn.text, /--scan --no-star-prompt --profile intrusive --token-bill --plan-usd 20 --report-html/);
+    assert.match(networkOn.text, /ipinfo\.io/);
+    assert.doesNotMatch(networkOn.text, /--offline/);
+    assert.match(friendly.text, /--profile friendly/);
+    assert.doesNotMatch(friendly.text, /--offline/);
     assert.deepEqual([shameless.locked, shameless.bill], [true, true], 'shameless locks the bill checkbox on');
     assert.match(shameless.text, /--token-bill --plan-usd 20 --report-html/);
     assert.match(shameless.text, /不要自行打开聊天记录/);
+    assert.doesNotMatch(shameless.text, /--offline/);
     assert.match(shamelessOffline.text, /--scan --offline --no-star-prompt --profile shameless --token-bill --plan-usd 20 --report-html/);
+    assert.deepEqual([shamelessOffline.locked, shamelessOffline.bill], [true, true]);
     assert.deepEqual([again.locked, again.bill], [false, true], 'switching back keeps the bill choice but unlocks it');
     await promptOf(click('#opt-bill'));
     assert.deepEqual(await js(`(async () => {
@@ -562,13 +643,9 @@ runpy.run_path(sys.argv[0], run_name='__main__')
       await Promise.resolve();
       return document.querySelector('#agent-feedback').textContent;
     })()`), '已复制');
-    assert.match(await js(`document.querySelector('#opt-network-note').textContent`), /默认不勾.*--offline/);
+    assert.match(await js(`document.querySelector('#opt-network-note').textContent`), /已取消：指令带 --offline/);
     assert.match(await js(`document.querySelector('#opt-bill-note').textContent`), /已取消：不加账单开关/);
     assert.equal(await js(`document.querySelector('#bill-plan-note').textContent`), '仅在开启回本账单加餐时生效');
-    await js(`document.querySelector('[data-run-tab="terminal"]').click()`);
-    assert.deepEqual(await js(`[...document.querySelectorAll('.run-panel')].filter(node => !node.hidden).map(node => node.id)`), ['run-terminal']);
-    assert.match(await js(`document.querySelector('#run-terminal').innerText`), /--snapshot before\.json --profile intrusive[\s\S]*--diff before\.json --report-html cloudmirror-diff\.html[\s\S]*不可比/);
-    await js(`document.querySelector('[data-run-tab="agent"]').click()`);
 
     assert.deepEqual(await js(`(async () => {
       const waitDrawn = async (predicate) => {
@@ -612,7 +689,9 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     const play = (plan, usage, env) => js(`(async () => {
       const stage = document.querySelector('#quiz-stage');
       const block = (name) => stage.querySelector('[data-quiz-block="' + name + '"] .quiz-options');
-      block('entry').children[0].click();
+      const entries = () => [...block('entry').children];
+      if (entries()[0].getAttribute('aria-pressed') !== 'true') entries()[0].click();
+      for (const button of entries().slice(1)) if (button.getAttribute('aria-pressed') === 'true') button.click();
       block('plan').children[${plan}].click();
       const usageHidden = stage.querySelector('[data-quiz-block="usage"]').hidden;
       if (${plan} < 3) block('usage').children[${usage}].click();
@@ -647,7 +726,7 @@ runpy.run_path(sys.argv[0], run_name='__main__')
       [1, 1, [0, 2, 4], 'check_over', 'check_over', '顶风干饭人', 'Max $100/月', true],
       [0, 0, [5], 'unknown_under', 'steady_under', '环境未知 · 建议本机实测', 'Pro $20/月', false],
       [3, 0, [0], 'prospect', 'steady_under', '先别急，先避坑', '还没买，正在观望', false],
-      [4, 0, [5], 'banned', 'check_under', '血本无归 · 止损复盘', '刚被封号（血本无归）', false],
+      [4, 0, [5], 'banned', 'check_under', 'Dario 天使投资人', '刚被封号（血本无归）', true],
     ];
     const pngs = new Set();
     for (const [plan, usage, env, key, memeKey, title, ticket, stamped] of QUADRANTS) {
@@ -691,6 +770,20 @@ runpy.run_path(sys.argv[0], run_name='__main__')
       assert.ok(images.some(([src, w, x, y, dw, dh]) => src.endsWith(`${memeKey}.webp`) && w === 420 && [x, y, dw, dh].join() === '90,290,360,360'), `meme ${memeKey} painted at 360×360`);
     }
     assert.equal(pngs.size, QUADRANTS.length, 'every plan/quadrant combination paints its own receipt');
+    assert.deepEqual(await js(`(() => {
+      const buttons = () => [...document.querySelectorAll('[data-quiz-block="entry"] .quiz-options button')];
+      const on = () => buttons().filter((button) => button.getAttribute('aria-pressed') === 'true').map((button) => button.textContent);
+      buttons()[1].click();
+      const two = on().length;
+      buttons()[0].click();
+      const desktopOnly = on();
+      const desktop = buttons().find((button) => button.textContent === '电脑桌面版');
+      desktop.click();
+      const stuck = on().length;
+      buttons()[0].click();
+      for (const button of buttons().slice(1)) if (button.getAttribute('aria-pressed') === 'true') button.click();
+      return [two, desktopOnly.length, desktopOnly[0], stuck, desktop.disabled, on()];
+    })()`), [2, 1, '电脑桌面版', 1, true, ['终端 Claude Code']], 'entry multi-select keeps at least one client');
     await play(1, 1, [0, 2, 4]);
     assert.equal(await js(`document.querySelector('#quiz-stage').dataset.quadrant`), 'check_over');
     assert.match(await js(`document.querySelector('#quiz-stage .env-readout').textContent`), /样本示例：clash/);
@@ -704,7 +797,14 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     assert.deepEqual(await lab('checks'), ['lab-checks']);
     assert.equal(await js(`document.querySelectorAll('#rule-cards .rule-card').length`), 6);
     assert.deepEqual(await js(`[...document.querySelectorAll('#rule-cards .rule-card')].map(node => node.dataset.rule)`), ['R1', 'R2', 'R3', 'R4', 'R5', 'R6']);
-    assert.ok((await js(`document.querySelector('#rule-cards').textContent`)).includes('正常反例：'));
+    const ruleText = await js(`document.querySelector('#rule-cards').textContent`);
+    assert.ok(ruleText.includes('正常也会命中：'));
+    for (const marker of ['Clash', '7890', '10808', 'hosts', 'Charles', 'Machine UUID', 'Docker', '东八区', 'CN/HK']) assert.ok(ruleText.includes(marker), marker);
+    assert.equal(ruleText.includes('185'), false, 'rule cards do not splash the retired count');
+    assert.equal(await js(`document.querySelectorAll('#lab .faq-fold').length`), 3);
+    assert.equal(await js(`document.querySelector('#lab .faq-fold').open`), false);
+    assert.match(await js(`document.querySelector('.evidence-bar').textContent`), /A\/B 官方披露与源码实锤/);
+    assert.equal(await js(`document.body.innerText.includes('口径速览')`), false);
     assert.match(await js(`document.querySelector('#rule-version').textContent`), /规则库 v/);
     assert.deepEqual(await lab('dict'), ['lab-dict']);
     assert.equal(await js(`document.querySelectorAll('#dict-filters button').length`), 9);
@@ -730,10 +830,8 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     assert.deepEqual(await lab('clients'), ['lab-clients']);
     assert.equal(await js(`document.querySelectorAll('#client-table tbody tr').length`), 4);
     assert.deepEqual(await js(`[...document.querySelectorAll('#client-table tbody tr td:first-child')].map(node => node.textContent)`), ['Claude 桌面版', '网页版', '手机 App', 'Claude Code 终端']);
-    assert.deepEqual(await lab('counts'), ['lab-counts']);
-    assert.deepEqual(await js(`[...document.querySelectorAll('#timeline li')].map(node => node.dataset.event)`), ['sift_titles', 'sift_mobile_location', 'desktop_test', 'public_audits', 'sift_disclosure']);
-    assert.match(await js(`document.querySelector('#lab-counts').textContent`), /185[\s\S]*136[\s\S]*26/);
-    assert.equal(await js(`document.querySelector('#lab-counts a[href^="https://symbolic.software/"]').textContent.includes('Umber Finch')`), true);
+    assert.equal(await js(`document.querySelector('[data-tab="counts"], #lab-counts, #timeline')`), null);
+    assert.match(await js(`document.querySelector('a[href^="https://symbolic.software/"]').textContent`), /Symbolic Software/);
     await js(`document.querySelector('#tab-checks').focus()`);
     await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 });
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 });
