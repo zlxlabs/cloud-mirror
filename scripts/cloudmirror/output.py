@@ -17,7 +17,7 @@ from .engine import ARP, ERRORS, STATES, TIERS, InputError, capture_time
 
 STATUSES = ('UNCHANGED', 'CHANGED', 'CONFIRMED_REMOVED', 'ADDED', 'INCOMPARABLE')
 CSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data: blob:; base-uri 'none'; form-action 'none'"
-_TEMPLATE_CSP = "default-src 'none'; style-src 'self' file:; script-src 'self' file:; img-src data: blob:; base-uri 'none'; form-action 'none'"
+_TEMPLATE_CSP = "default-src 'none'; style-src 'self' file:; script-src 'self' file:; img-src 'self' file: data: blob:; base-uri 'none'; form-action 'none'"
 _INLINE_ESCAPES = str.maketrans({c: f'\\u{ord(c):04x}' for c in '<>&\u2028\u2029'})
 _MEMES = ('steady_under', 'steady_over', 'check_under', 'check_over')
 

@@ -1,15 +1,13 @@
-/* Shared 1080x1440 receipt poster renderer (public + offline, file:// safe).
- * Zero external URLs, zero hardcoded domains, pure canvas rendering.
- */
+/* Shared 1080x1440 receipt poster renderer (public + offline, file:// safe). */
 (function (global) {
   'use strict';
 
   var QUADRANT_ORDER = ['steady_under', 'steady_over', 'check_under', 'check_over'];
   var AXIS_LINE = '上：环境清爽  下：环境显眼  ｜  ← 纯纯送钱   机房干冒烟 →';
   var FONT = '"Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", sans-serif';
-  var INK = '#25221c', RED = '#a52e1c', GREEN = '#1f6f43', MUTED = '#5c5244', NEUTRAL = '#7b6f5e', PAPER = '#f9f0dc', CARD = '#fff9ed';
+  var INK = '#25221c', RED = '#a52e1c', GREEN = '#1f6f43', MUTED = '#5c5244', NEU = '#7b6f5e', PAPER = '#f9f0dc', CARD = '#fff9ed';
   var ENV_CLEAN_CLAIM = /干净|一尘不染|拖过地|刚拆封|像圣人/;
-  var MINIMAL_FALLBACK_QUOTE = '钱还在自己兜里，先看清楚再决定。';
+  var FALLBACK_QUOTE = '钱还在自己兜里，先看清楚再决定。';
   var TIER_THRESHOLDS = [0.3, 1, 3, 6, 12, 25, 50];
   var TIER_DEFS = [
     [0.3, 0, 'Lv.0 慈善家'], [1, 1, 'Lv.1 续费股东'], [3, 2, 'Lv.2 回本新手'], [6, 3, 'Lv.3 羊毛老手'],
@@ -23,12 +21,12 @@
     var v = Math.round(Number(n) * 100) / 100;
     return Number.isInteger(v) ? String(v) : v.toFixed(2);
   }
-  function cleanExtraUsd(extraUsd) {
-    var n = typeof extraUsd === 'number' ? extraUsd : Number(String(extraUsd == null ? '' : extraUsd).trim());
+  function cleanExtraUsd(v) {
+    var n = typeof v === 'number' ? v : Number(String(v == null ? '' : v).trim());
     return !isFinite(n) || n < 0 || n > 5000 ? 0 : Math.floor(n);
   }
   function computeMonthlyCost(planKey, baseUsd, appleTax, extraUsd) {
-    var personal = planKey === 'Pro' || planKey === 'Max' || planKey === 'Ultra';
+    var personal = /^(Pro|Max|Ultra)$/.test(planKey);
     var base = Number(baseUsd), safeBase = isFinite(base) && base > 0 ? base : 0;
     var taxed = !!(appleTax && personal), sub = taxed ? Math.round(safeBase * 1.25) : safeBase;
     var extra = cleanExtraUsd(extraUsd);
@@ -37,28 +35,45 @@
   function getReceiptQuotes(explicit) {
     if (explicit && typeof explicit === 'object') return explicit;
     var r = typeof globalThis !== 'undefined' ? globalThis : global;
-    return r.CLOUDMIRROR_RULES && r.CLOUDMIRROR_RULES.vendors && r.CLOUDMIRROR_RULES.vendors.anthropic
-      ? r.CLOUDMIRROR_RULES.vendors.anthropic.receipt_quotes || null : null;
+    return r.CLOUDMIRROR_RULES && r.CLOUDMIRROR_RULES.vendors && r.CLOUDMIRROR_RULES.vendors.anthropic && r.CLOUDMIRROR_RULES.vendors.anthropic.receipt_quotes || null;
   }
   function filterNeutralQuotes(pool) {
     var neutral = pool.filter(function (line) { return !ENV_CLEAN_CLAIM.test(line); });
     return neutral.length ? neutral : pool;
   }
-  function formatQuote(template, usdValue) {
-    return usdValue == null ? String(template || MINIMAL_FALLBACK_QUOTE)
-      : String(template || MINIMAL_FALLBACK_QUOTE).replace(/\{usd\}/g, '$' + formatMoney(usdValue));
+  function formatQuote(tpl, usd) {
+    var s = String(tpl || FALLBACK_QUOTE);
+    return usd == null ? s : s.replace(/\{usd\}/g, '$' + formatMoney(usd));
   }
-  function pickQuote(pool, index) {
-    var list = Array.isArray(pool) && pool.length ? pool : [MINIMAL_FALLBACK_QUOTE];
-    return list[Math.abs(Math.floor(Number(index) || 0)) % list.length];
+  function pickQuote(pool, i) {
+    var list = Array.isArray(pool) && pool.length ? pool : [FALLBACK_QUOTE];
+    return list[Math.abs(Math.floor(Number(i) || 0)) % list.length];
   }
   function computePowerTier(ratio, explicitQuotes) {
     var n = Number(ratio), r = isFinite(n) && n > 0 ? n : 0;
-    var hit = TIER_DEFS.filter(function (row) { return r < row[0]; })[0];
+    var hit = TIER_DEFS.find(function (row) { return r < row[0]; });
     var lv = hit[1], q = getReceiptQuotes(explicitQuotes);
-    var calm = !q ? [MINIMAL_FALLBACK_QUOTE] : lv <= 1 ? (q['lv' + lv] || [MINIMAL_FALLBACK_QUOTE]) : (q['lv' + lv + '_steady'] || [MINIMAL_FALLBACK_QUOTE]);
-    var loud = !q ? [MINIMAL_FALLBACK_QUOTE] : lv <= 1 ? (q['lv' + lv] || [MINIMAL_FALLBACK_QUOTE]) : (q['lv' + lv + '_check'] || [MINIMAL_FALLBACK_QUOTE]);
-    return { level: lv, name: hit[2], ratio: r, calm: calm, loud: loud };
+    var get = function (k) { return q && q[k] || [FALLBACK_QUOTE]; };
+    return { level: lv, name: hit[2], ratio: r, calm: get(lv <= 1 ? 'lv' + lv : 'lv' + lv + '_steady'), loud: get(lv <= 1 ? 'lv' + lv : 'lv' + lv + '_check') };
+  }
+  function dataUrlToBlob(url) {
+    var bin = global.atob(url.split(',')[1]), bytes = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+    return new global.Blob([bytes], { type: 'image/png' });
+  }
+  async function copyText(doc, nav, text, area, status, okMsg, hideOnOk) {
+    var ok = false;
+    if (nav.clipboard && nav.clipboard.writeText) {
+      try { await nav.clipboard.writeText(text); ok = true; } catch (e) { /* rejected */ }
+    }
+    if (!area.isConnected || (!hideOnOk && area.value !== text && !okMsg)) return ok;
+    if (!ok) {
+      area.hidden = false; area.value = text; area.focus(); area.select();
+      try { ok = doc.execCommand('copy') === true; } catch (e) { /* unavailable */ }
+    }
+    if (hideOnOk && ok) area.hidden = true;
+    status.textContent = ok ? (okMsg || '已复制') : '复制受限，请长按/Ctrl+C 手动复制';
+    return ok;
   }
 
   function beijingTime(ms) {
@@ -69,7 +84,6 @@
     return { label: ymd + ' ' + hm + ' 北京时间', fileStamp: ymd.replace(/-/g, '') + '-' + hm.replace(':', '') };
   }
 
-  // Standard 4-module quiet zone on integer pixel grid for reliable WeChat compression scans.
   function drawQr(ctx, spec, x, y, size) {
     var n = spec.size, total = n + 8, m = Math.max(1, Math.floor(size / total));
     var span = total * m, ox = Math.floor(x + (size - span) / 2), oy = Math.floor(y + (size - span) / 2);
@@ -112,7 +126,7 @@
     var chipText = String(spec.envChip || '');
     var isPending = /待确认|未知/.test(chipText);
     var isBanned = /封号/.test(chipText);
-    var ac = isBanned ? RED : isPending ? NEUTRAL : spec.tone === 'check' ? RED : spec.tone === 'steady' ? GREEN : NEUTRAL;
+    var ac = isBanned ? RED : isPending ? NEU : spec.tone === 'check' ? RED : spec.tone === 'steady' ? GREEN : NEU;
     var setF = function (sz, w) { ctx.font = (w || 700) + ' ' + sz + 'px ' + FONT; };
     var fit = function (v, sz, max, w) {
       setF(sz, w);
@@ -138,7 +152,6 @@
 
     box(0, 0, 1080, 1440, PAPER);
     box(48, 48, 984, 1344, null, INK, 3);
-    // 0. Independent eyebrow bar (zero collision with stamp)
     put('CLOUDMIRROR 云镜', 24, 90, 98, RED, 360, 800);
     ctx.textAlign = 'right';
     put(spec.timestampLabel || beijingTime(spec.generatedAtMs).label, 21, 990, 98, MUTED, 500, 700);
@@ -146,7 +159,6 @@
     ctx.strokeStyle = '#d5c6ae'; ctx.lineWidth = 1.5;
     ctx.beginPath(); ctx.moveTo(90, 114); ctx.lineTo(990, 114); ctx.stroke();
 
-    // 1. Header: title + pill left, stamp right
     put(spec.title, 48, 90, 178, INK, 596, 800);
     if (spec.pillText) {
       pill(spec.pillText, 90, 204, spec.pillHot ? RED : 'rgba(165,46,28,.08)', RED, spec.pillHot ? CARD : RED, fit(spec.pillText, 21, 566, 700));
@@ -159,7 +171,6 @@
     put(spec.stampBottom, spec.stampBottomLarge ? 32 : 22, 851, 222, sc, 246, 700);
     ctx.textAlign = 'left';
 
-    // 2. Upper: meme + main metric card
     if (meme && meme.complete && meme.naturalWidth > 0) {
       ctx.drawImage(meme, 90, 276, 360, 360);
       if (spec.memeNote) {
@@ -170,18 +181,17 @@
     box(90, 276, 360, 360, null, INK, 2.5);
     box(476, 276, 514, 360, CARD, '#b5a48b');
     box(476, 276, 10, 360, ac);
-    var chipFg = isBanned ? RED : isPending ? NEUTRAL : ac;
+    var chipFg = isBanned ? RED : isPending ? NEU : ac;
     var cbg = chipFg === RED ? 'rgba(165,46,28,.10)' : chipFg === GREEN ? 'rgba(31,111,67,.10)' : 'rgba(123,111,94,.12)';
     var px = pill(chipText, 508, 298, cbg, chipFg, chipFg, fit(chipText, 20, 280, 700));
     px = pill(spec.costChip, px, 298, PAPER, '#b5a48b', INK, fit(spec.costChip, 19, 250, 700));
     if (spec.extraChip && px < 870) pill(spec.extraChip, px, 298, PAPER, RED, RED, 17);
     put(spec.heroEyebrow, 21, 508, 368, MUTED, 456, 700);
     put(spec.heroValue, 78, 508, 456, ac, 456, 900);
-    put(spec.rankLabel, 36, 508, 516, isPending && !isBanned ? NEUTRAL : RED, 456, 800);
+    put(spec.rankLabel, 36, 508, 516, isPending && !isBanned ? NEU : RED, 456, 800);
     put(spec.subLine, 24, 508, 568, INK, 456, 700);
     put(spec.cardFoot, 19, 508, 608, MUTED, 456, 500);
 
-    // 3. Center bold quote (step down font size to avoid orphan closing quotes/short tails)
     box(90, 660, 900, 232, CARD, '#d5c6ae');
     box(90, 660, 10, 232, RED);
     var qt = '“' + spec.quote + '”', qs = 42, ql = [];
@@ -205,7 +215,6 @@
     ctx.fillStyle = RED;
     for (var i = 0; i < ql.length; i += 1) { ctx.fillText(ql[i], 126, qy); qy += lh; }
 
-    // 4. Bottom 2x2 grid + QR
     put(AXIS_LINE, 20, 90, 942, MUTED, 900, 600);
     QUADRANT_ORDER.forEach(function (k, i) {
       var x = 90 + (i % 2) * 450, y = 960 + Math.floor(i / 2) * 92, hit = k === spec.stampedKey;
@@ -223,13 +232,10 @@
   }
 
   var api = {
-    QUADRANT_ORDER: QUADRANT_ORDER, AXIS_LINE: AXIS_LINE, TIER_THRESHOLDS: TIER_THRESHOLDS,
-    MINIMAL_FALLBACK_QUOTE: MINIMAL_FALLBACK_QUOTE, ENV_CLEAN_CLAIM: ENV_CLEAN_CLAIM,
-    beijingTime: beijingTime, drawQr: drawQr, wrapTokens: wrapTokens, drawReceipt: drawReceipt,
-    sanitizeHolder: sanitizeHolder, formatMoney: formatMoney, cleanExtraUsd: cleanExtraUsd,
-    computeMonthlyCost: computeMonthlyCost, getReceiptQuotes: getReceiptQuotes,
-    filterNeutralQuotes: filterNeutralQuotes, formatQuote: formatQuote, pickQuote: pickQuote,
-    computePowerTier: computePowerTier,
+    QUADRANT_ORDER, AXIS_LINE, TIER_THRESHOLDS, MINIMAL_FALLBACK_QUOTE: FALLBACK_QUOTE, ENV_CLEAN_CLAIM,
+    beijingTime, drawQr, wrapTokens, drawReceipt, sanitizeHolder, formatMoney, cleanExtraUsd,
+    computeMonthlyCost, getReceiptQuotes, filterNeutralQuotes, formatQuote, pickQuote, computePowerTier,
+    dataUrlToBlob, copyText,
   };
   global.CLOUDMIRROR_RECEIPT = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

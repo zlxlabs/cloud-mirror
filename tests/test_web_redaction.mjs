@@ -64,7 +64,7 @@ test('holder sanitization and receipt models', () => {
   const emptyPublic = receiptModel(plans, quadrants, 'Pro', 'under', [], 'cli');
   assert.equal(emptyPublic.holder, '');
   assert.equal(emptyPublic.shares.some((share) => share.startsWith('｜')), false);
-  assert.ok(emptyPublic.shares[0].startsWith('Pro $20/月｜'));
+  assert.ok(emptyPublic.shares[0].startsWith('Claude Code 月付 $20｜'));
   const xss = '<script>alert(1)</script>';
   const expectedXss = Array.from(xss).slice(0, 24).join('');
   for (const raw of [name, xss]) {
@@ -273,11 +273,13 @@ test('self-check receipts, environment readout and Agent prompts follow the lock
   assert.equal(require(path.join(ROOT, 'docs/app.js')).computePowerTier(18).name, 'Lv.5 显卡杀手');
   assert.equal(require(path.join(ROOT, 'docs/app.js')).computePowerTier(18).calm.length, 5);
   assert.equal(require(path.join(ROOT, 'docs/app.js')).computeMonthlyCost('Ultra', 200, true, 40).totalUsd, 290);
-  // Single-source 110 quotes contract & clean-term check
+  // Single-source 120 quotes contract & clean-term check
   const rq = anthro.receipt_quotes;
   const rqKeys = Object.keys(rq);
-  assert.equal(rqKeys.length, 17);
-  assert.equal(rqKeys.reduce((s, k) => s + rq[k].length, 0), 110);
+  assert.equal(rqKeys.length, 19);
+  assert.equal(rqKeys.reduce((s, k) => s + rq[k].length, 0), 120);
+  assert.equal(rq.scan_only_steady.length, 5);
+  assert.equal(rq.scan_only_check.length, 5);
   for (const banned of ['财务', '缅北', '火葬场', '喜丧', '骨灰盒']) {
     assert.equal(JSON.stringify(rq).includes(banned), false, `receipt_quotes must not contain ${banned}`);
   }
@@ -309,10 +311,11 @@ test('self-check receipts, environment readout and Agent prompts follow the lock
       assert.equal(receipt.title, title);
       assert.equal(receipt.ticket, `${name} $${usd}/月`);
       assert.ok(receipt.quote.length > 0);
-      assert.ok(receipt.environment.includes(`命中 ${selected.length} 类`));
+      assert.ok(selected.length ? receipt.environment.includes(`命中 ${selected.length} 类`) : receipt.environment.includes('未勾中 5 类线索'));
       assert.ok(receipt.advice.length >= 2 && receipt.advice.length <= 3, 'receipt emits 2-3 advice tips');
       for (const secret of ['clash', 'v2ray']) assert.equal(JSON.stringify(receipt).includes(secret), false, 'receipt prints counts, not choices');
-      assert.ok(receipt.shares.every((share) => share.includes(receipt.ticket) && share.includes(title) && share.includes(receipt.quote)));
+      assert.ok(receipt.shares[0].includes(receipt.quote) && receipt.shares[1].includes(receipt.ticket) && receipt.shares[1].includes(title));
+      assert.ok(receipt.shares[0].includes('Claude Code 月付') && receipt.shares[0].includes(receipt.tierName));
     }
   }
   const unsureReceipt = receiptModel(plans, quadrants, 'Pro', 'under', ['unsure'], 'cli', '', { region: 'SG' });
@@ -349,10 +352,26 @@ test('self-check receipts, environment readout and Agent prompts follow the lock
   const appleBanned = receiptModel(plans, quadrants, 'Ultra', 'lv0', [], 'cli', '', { banned: true, planKey: 'Ultra', appleTax: true, extraUsd: 40 });
   assert.match(appleBanned.advice[0], /reportaproblem\.apple\.com/);
   assert.match(appleBanned.quote, /\$290|扣款短信|号没了/);
-  const freeBanned = receiptModel(plans, quadrants, 'prospect', 'under', [], 'cli', '', { banned: true, region: 'SG' });
-  assert.equal(freeBanned.regionGreeting, '模拟新加坡穿帮 · 你好，我的中国朋友');
-  assert.equal(freeBanned.regionHot, true);
+  const freeBanned = receiptModel(plans, quadrants, 'prospect', 'under', [], 'cli', '', { banned: true, region: 'SG', appleTax: true });
+  assert.equal(freeBanned.regionGreeting, '你好，我的新加坡朋友');
+  assert.equal(freeBanned.regionHot, false);
+  assert.equal(freeBanned.costChip, '免费号 $0');
+  assert.equal(freeBanned.appleTax, false);
   assert.match(freeBanned.note, /无需退款/);
+  assert.doesNotMatch(freeBanned.note, /不退月费|比例退款/);
+  const freeBannedBusted = receiptModel(plans, quadrants, 'prospect', 'under', ['local_tools', 'virtual_host'], 'cli', '', { banned: true, region: 'SG' });
+  assert.equal(freeBannedBusted.regionGreeting, '模拟新加坡穿帮 · 你好，我的中国朋友');
+  assert.equal(freeBannedBusted.regionHot, true);
+  // Unanswered environment never claims clean environment and never triggers region mismatch.
+  const unansweredActive = receiptModel(plans, quadrants, 'Ultra', 'lv2', [], 'cli', '', { envAnswered: false, region: 'SG' });
+  assert.equal(unansweredActive.envChip, '环境待确认');
+  assert.equal(unansweredActive.stampedKey, null);
+  assert.equal(unansweredActive.regionHot, false);
+  assert.doesNotMatch(unansweredActive.environment, /环境清爽/);
+  const unansweredBanned = receiptModel(plans, quadrants, 'Ultra', 'lv0', [], 'cli', '', { banned: true, planKey: 'Ultra', envAnswered: false, region: 'SG' });
+  assert.equal(unansweredBanned.envChip, '自报封号 · 环境待确认');
+  assert.equal(unansweredBanned.regionHot, false);
+  assert.doesNotMatch(unansweredBanned.envChip, /环境清爽|环境显眼/);
   assert.doesNotMatch(freeBanned.note, /不退月费|比例退款/);
   const cleanSgPublic = receiptModel(plans, quadrants, 'Ultra', 'lv0', [], 'cli', '', { region: 'SG' });
   assert.equal(cleanSgPublic.regionGreeting, '你好，我的新加坡朋友');
@@ -378,6 +397,7 @@ test('self-check receipts, environment readout and Agent prompts follow the lock
   for (const id of ['friendly', 'intrusive', 'shameless']) {
     const text = agentPrompt(id);
     assert.match(text, new RegExp(`--scan --no-star-prompt --profile ${id} --report-html cloudmirror-local-YYYYMMDD-HHMMSS\\.html`));
+    assert.match(text, /SKILL\.md/);
     assert.match(text, /不要上传/);
     assert.match(text, /~\/cloud-mirror/);
     assert.match(text, /py -3/);
@@ -387,14 +407,18 @@ test('self-check receipts, environment readout and Agent prompts follow the lock
     assert.doesNotMatch(text, /--offline|--token-bill/);
     const offline = agentPrompt(id, { network: false });
     assert.match(offline, new RegExp(`--scan --offline --no-star-prompt --profile ${id} --report-html cloudmirror-local-YYYYMMDD-HHMMSS\\.html`));
+    assert.match(offline, /复用本机已有脚本全程离线/);
+    assert.match(offline, /首次拉取仓库/);
     assert.doesNotMatch(offline, /--token-bill|ipinfo/);
     const network = agentPrompt(id, { network: true, bill: true, planUsd: 20 });
     assert.match(network, new RegExp(`--scan --no-star-prompt --profile ${id} --token-bill --plan-usd 20 --report-html cloudmirror-local-YYYYMMDD-HHMMSS\\.html`));
     assert.doesNotMatch(network, /--offline/);
+    assert.match(network, /cloudflare\.com/);
     assert.match(network, /ipinfo\.io/);
     assert.match(network, /\$20 月费/);
   }
-  assert.match(agentPrompt('shameless'), /你可以解读这份脱敏汇总/);
+  assert.match(agentPrompt('shameless'), /两步法/);
+  assert.match(agentPrompt('shameless'), /--semantic-sample/);
   assert.match(agentPrompt('shameless'), /不要自行打开聊天记录/);
   const entries = dictionaryEntries(anthro);
   assert.equal(entries.filter((entry) => entry.local).length, Object.keys(anthro.probes.process_patterns.local_extension).length);
@@ -426,6 +450,11 @@ test('self-check receipts, environment readout and Agent prompts follow the lock
   const sgCard = buildShareCardModel({ type: 'report', kind: 'scan', report: sg }, rules, '阿强');
   assert.equal(sgCard.displayHolder, '你好，我的新加坡朋友 · 阿强');
   assert.equal(sgCard.regionHot, false);
+  const sgSingleProc = JSON.parse(JSON.stringify(sg));
+  sgSingleProc.observations = [{ rule_id: 'R1', kind: 'process_pattern', category: 'clash', count: 1, evidence_level: 'B' }];
+  const sgSingleProcCard = buildShareCardModel({ type: 'report', kind: 'scan', report: sgSingleProc }, rules);
+  assert.equal(sgSingleProcCard.regionGreeting, '你好，我的新加坡朋友');
+  assert.equal(sgSingleProcCard.regionHot, false);
   const sgBusted = JSON.parse(JSON.stringify(sg));
   sgBusted.network_quality.timezone_alignment = 'cross_region_diff';
   const sgBustedCard = buildShareCardModel({ type: 'report', kind: 'scan', report: sgBusted }, rules, '阿强');
@@ -468,6 +497,29 @@ test('default report card exposes only a coarse pass, and incomplete measurement
   const cap = receiptCaption(buildShareCardModel({ type: 'report', kind: 'scan', report: raw }, rules));
   assert.equal(cap.split('\n').length, 3);
   assert.doesNotMatch(cap, /[#*]/);
+  assert.doesNotMatch(cap, /undefined/);
+  // Scan-only receipt draws from scan_only_* pool, never prospect.
+  const anthro = rules.vendors.anthropic;
+  const sgClean = JSON.parse(JSON.stringify(examples.scan));
+  sgClean.observations = [];
+  sgClean.collector_diagnostics = [{ collector_id: 'process_patterns', state: 'ok' }];
+  sgClean.network_quality = { ...sgClean.network_quality, egress_country: 'SG', region_support: 'supported', domain_route_consistent: 'consistent', dual_stack_consistency: 'consistent', proxy_route_consistency: 'direct_only', timezone_alignment: 'aligned', ipv4_country: 'SG', ipv6_country: 'SG', direct_country: 'SG' };
+  const noBillCard = buildShareCardModel({ type: 'report', kind: 'scan', report: { ...sgClean, token_bill: undefined } }, rules);
+  assert.ok(anthro.receipt_quotes.scan_only_steady.includes(noBillCard.heroQuote));
+  assert.equal(anthro.receipt_quotes.prospect.includes(noBillCard.heroQuote), false);
+  // Partial bill caption includes 仅已计价部分.
+  const partialBillRaw = { ...raw, token_bill: { ...raw.token_bill, unpriced_responses: 2 } };
+  const partialCap = receiptCaption(buildShareCardModel({ type: 'report', kind: 'scan', report: partialBillRaw }, rules));
+  assert.match(partialCap, /仅已计价部分/);
+  // QR draws with 4-module quiet zone on integer pixel grid.
+  const qrRects = [];
+  const qrCtx = { fillStyle: '', fillRect: (...a) => qrRects.push(a) };
+  require(path.join(ROOT, 'docs/receipt.js')).drawQr(qrCtx, anthro.share_qr, 0, 0, 168);
+  const cell = Math.floor(168 / (anthro.share_qr.size + 8));
+  const darkRects = qrRects.slice(1);
+  assert.ok(darkRects.length > 0 && darkRects.every(([x, y, w, h]) => Number.isInteger(x) && Number.isInteger(y) && w === cell && h === cell && x >= 4 * cell && y >= 4 * cell));
+  // All external links in landing.js carry target="_blank" and rel="noopener noreferrer".
+  assert.match(read('docs/landing.js'), /target:\s*'_blank',\s*rel:\s*'noopener noreferrer'/);
   // Boundary rounding prevents 2.995 from displaying as 3.0× while stamped Lv.2.
   const edge = JSON.parse(JSON.stringify(examples.scan));
   edge.token_bill = { ...edge.token_bill, plan_usd: 20, estimated_api_usd: 59.9 };

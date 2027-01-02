@@ -1,8 +1,4 @@
-/* CloudMirror (云镜) offline report.
- * Classic browser script on purpose: `<script type="module">` is blocked by CORS on file://.
- * The same file is loaded by tests/test_web_redaction.mjs through the conditional CommonJS export.
- * Every string that originates from a report JSON is rendered with DOM constructors / textContent only.
- */
+/* CloudMirror offline report (classic script for file://). */
 (function (global) {
   'use strict';
 
@@ -12,7 +8,11 @@
   var ERROR_INVALID_REPORT = 'INVALID-REPORT-PAYLOAD';
   var REPO_LABEL = 'cloudmirror.dev';
   var receipt = global.CLOUDMIRROR_RECEIPT || (typeof require === 'function' && typeof module !== 'undefined' ? require('./receipt.js') : null);
-  var QUADRANT_ORDER = receipt.QUADRANT_ORDER;
+  var {
+    QUADRANT_ORDER, MINIMAL_FALLBACK_QUOTE, TIER_THRESHOLDS, computeMonthlyCost,
+    getReceiptQuotes, filterNeutralQuotes, formatMoney, formatQuote, pickQuote,
+    computePowerTier, sanitizeHolder, dataUrlToBlob, copyText,
+  } = receipt;
 
   var TIERS = ['app_soft', 'os_hard', 'hw_hard', 'lan_anchor'];
   var TIER_LABEL = { app_soft: '应用软标', os_hard: '系统硬标', hw_hard: '硬件硬标', lan_anchor: '局域网标' };
@@ -48,8 +48,6 @@
   var EXPOSURE_HINTS = ['no_samples', 'minimal', 'moderate', 'strong'];
   var CJK_BAND_LABEL = { none: '无中文消息', low: '中文占比低', medium: '中文占比中等', high: '中文占比高' };
   var EXPOSURE_LABEL = { no_samples: '无样本', minimal: '暴露面很小', moderate: '暴露面中等', strong: '暴露面较强' };
-
-  // ---------------------------------------------------------------- helpers
 
   function plain(text) {
     return String(text === null || text === undefined ? '' : text)
@@ -88,8 +86,6 @@
     if (removed) return { raw: raw, label: PROBE_STATUS_LABEL.removed + ' · ' + removed[1], className: PROBE_STATUS_CLASS.removed };
     return { raw: String(raw || ''), label: plain(raw) || '状态未知', className: 'status-unknown' };
   }
-
-  // ---------------------------------------------------------------- simulator
 
   function describeRule(rule) {
     return {
@@ -153,8 +149,6 @@
     };
   }
 
-  // ---------------------------------------------------------------- report validation
-
   function checkShape(report, kind) {
     var observations = report.anchor_observations;
     if (!Array.isArray(observations) || !isPlainObject(report.anchor_summary)) return '缺少 anchor_observations / anchor_summary 结构。';
@@ -207,7 +201,6 @@
     }
     if (!isPlainObject(parsed)) return invalid('not_object', '报告内容不是 JSON 对象，无法解析。');
     if (parsed.schema === undefined && (isPlainObject(parsed.diff) || isPlainObject(parsed.scan))) {
-      // Bundled sample layout: { "scan": {...}, "diff": {...} } — take the first usable member.
       var members = ['diff', 'scan'].filter(function (key) { return isPlainObject(parsed[key]); });
       var outcome = null;
       for (var i = 0; i < members.length && !outcome; i += 1) {
@@ -218,8 +211,6 @@
     }
     return validateOne(parsed);
   }
-
-  // ---------------------------------------------------------------- share sanitising
 
   function safeVersion(value) {
     return typeof value === 'string' && /^\d+(\.\d+){0,3}[A-Za-z0-9.\-]*$/.test(value) ? value : null;
@@ -467,16 +458,6 @@
     return clean.processState === 'seen' || routeFlag ? 'check' : clean.processState === 'clear' && checked ? 'steady' : null;
   }
 
-  var MINIMAL_FALLBACK_QUOTE = receipt.MINIMAL_FALLBACK_QUOTE;
-  var TIER_THRESHOLDS = receipt.TIER_THRESHOLDS;
-  var computeMonthlyCost = receipt.computeMonthlyCost;
-  var getReceiptQuotes = receipt.getReceiptQuotes;
-  var filterNeutralQuotes = receipt.filterNeutralQuotes;
-  var formatMoney = receipt.formatMoney;
-  var formatQuote = receipt.formatQuote;
-  var pickQuote = receipt.pickQuote;
-  var computePowerTier = receipt.computePowerTier;
-  var sanitizeHolder = receipt.sanitizeHolder;
   function formatRatio(ratio) {
     if (!Number.isFinite(ratio)) return '超出显示范围';
     var rounded = ratio.toFixed(1);
@@ -499,10 +480,7 @@
     return { ratio: displayRatio, numeric: hasUsage && Number.isFinite(ratio) ? ratio : null, partial, quadrant: row && column ? row + '_' + column : null, hasUsage: hasUsage };
   }
 
-  var REGION_SHORT = {
-    CN: '中国', HK: '香港', MO: '澳门', TW: '台湾', SG: '新加坡', US: '美国', JP: '日本',
-    KR: '韩国', GB: '英国', DE: '德国', FR: '法国', CA: '加拿大', AU: '澳大利亚', NL: '荷兰',
-  };
+  var REGION_SHORT = { CN: '中国', HK: '香港', MO: '澳门', TW: '台湾' };
   var regionNames;
   function regionShortName(code) {
     if (typeof code !== 'string' || !/^[A-Z]{2}$/.test(code)) return '';
@@ -732,8 +710,6 @@
     return out.join('\n');
   }
 
-  // ---------------------------------------------------------------- canvas
-
   var CARD_WIDTH = 720;
   var CARD_PAD = 36;
   var CARD_LINE = 24;
@@ -820,8 +796,8 @@
       subLine: model.banned ? (model.isFree ? '先查清环境再重开' : (model.bannedUsd > 0 ? '月付 $' + formatMoney(model.bannedUsd) + ' · ' : '') + '血本无归')
         : model.bill ? '实付 $' + formatMoney(model.bill.plan) + ' · 估用 $' + model.bill.usd.toFixed(2) + (model.bill.partial ? '（仅已计价部分）' : '')
         : (model.verified ? '本机实测 · 未开账单' : '离线导入 · 未开账单'),
-      cardFoot: model.bill && model.quadrant ? model.quadrants[model.quadrant]
-        : (model.bill && model.bill.partial ? '仅按已计价部分估算' : model.envHint),
+      cardFoot: (model.profileLabel ? model.profileLabel + ' · ' : '') + (model.bill && model.quadrant ? model.quadrants[model.quadrant]
+        : (model.bill && model.bill.partial ? '仅按已计价部分估算' : model.envHint)),
       quote: model.heroQuote || MINIMAL_FALLBACK_QUOTE,
       quadrants: model.quadrants,
       stampedKey: model.quadrant,
@@ -884,8 +860,6 @@
     return canvas.toDataURL('image/png');
   }
 
-  // ---------------------------------------------------------------- DOM
-
   function el(doc, tag, attrs, children) {
     var node = doc.createElement(tag);
     Object.keys(attrs || {}).forEach(function (key) {
@@ -904,7 +878,7 @@
     return node;
   }
 
-  // Renders the `**bold**` / `` `code` `` subset used by the rule pack with DOM text nodes.
+  // Renders `**bold**` / `` `code` `` via DOM text nodes.
   function rich(doc, text) {
     var fragment = doc.createDocumentFragment();
     var pattern = /\*\*(.+?)\*\*|`([^`]+)`/g;
@@ -1142,10 +1116,11 @@
               className: 'holder-line' + (safeModel.regionHot ? ' is-hot' : ''),
               text: safeModel.displayHolder || ('持票人：' + safeModel.holder),
             }) : null,
-            ...safeModel.sections.map((s) => el(doc, 'div', {}, [el(doc, 'strong', { text: s.heading }), ...s.lines.map((l) => el(doc, 'p', { text: l }))])),
+            el(doc, 'strong', { text: '风控环境状态：' + safeModel.envStatus + (safeModel.banned && safeModel.isFree ? ' · 免费号 $0' : '') }),
+            safeModel.bill ? el(doc, 'span', { text: '实测估算 $' + safeModel.bill.usd.toFixed(2) + ' · ' + safeModel.bill.detail + ' · 回本 ' + safeModel.bill.ratio + (safeModel.bill.tierName ? ' · ' + safeModel.bill.tierName : '') }) : null,
             safeModel.heroQuote ? el(doc, 'p', { className: 'local-quote-hero', text: '「' + safeModel.heroQuote + '」' }) : null,
             safeModel.quadrant && safeModel.quadrants ? el(doc, 'span', { className: 'stamped', text: '✓ ' + safeModel.quadrants[safeModel.quadrant] }) : null,
-            ...safeModel.footer.map((l) => el(doc, 'p', { text: l })),
+            el(doc, 'p', { text: safeModel.shareLine }),
           ]),
         );
         paintPoster(safeModel);
@@ -1182,23 +1157,7 @@
     });
     const quoteButton = el(doc, 'button', { id: 'local-quote-shuffle', type: 'button', className: 'btn', text: '🎲 换一句吐槽', onClick: () => { quoteIndex += 1; updateCard(); } });
     const exportButton = (label, handler, cls) => el(doc, 'button', { type: 'button', className: cls || 'btn', text: label, onClick: handler });
-    const copyTextFallback = async (text, msg) => {
-      const snapshot = safeModel;
-      let copied = false;
-      if (global.navigator.clipboard?.writeText) {
-        try { await global.navigator.clipboard.writeText(text); copied = true; } catch (error) { /* Permission rejected. */ }
-      }
-      if (safeModel !== snapshot || !shareText.isConnected) return;
-      if (!copied) {
-        shareText.value = text;
-        shareText.hidden = false;
-        shareText.focus();
-        shareText.select();
-        try { copied = doc.execCommand('copy') === true; } catch (error) { /* Clipboard unavailable. */ }
-      }
-      if (copied) shareText.hidden = true;
-      shareStatus.textContent = copied ? (msg || '已复制') : '复制受限，请长按/Ctrl+C 手动复制';
-    };
+    const copyTextFallback = (text, msg) => copyText(doc, global.navigator, text, shareText, shareStatus, msg, true);
     const copySafeImage = async () => {
       const snapshot = safeModel;
       const ok = await actions.copyPng(snapshot);
@@ -1399,10 +1358,7 @@
         const meme = await readyMeme(model);
         const url = drawShareCard(model, meme);
         try {
-          const bin = global.atob(url.split(',')[1]);
-          const bytes = new Uint8Array(bin.length);
-          for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
-          await global.navigator.clipboard.write([new global.ClipboardItem({ 'image/png': new global.Blob([bytes], { type: 'image/png' }) })]);
+          await global.navigator.clipboard.write([new global.ClipboardItem({ 'image/png': dataUrlToBlob(url) })]);
           return true;
         } catch (error) {
           return false;

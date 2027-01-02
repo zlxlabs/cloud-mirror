@@ -1,12 +1,15 @@
-/* Public landing only. The report has its own entry point and never loads this script. */
+/* Public landing only. */
 (function () {
   'use strict';
 
   const host = 'cloudmirror.dev';
   const repo = 'https://github.com/zlxlabs/cloud-mirror';
   const receipt = (typeof window !== 'undefined' && window.CLOUDMIRROR_RECEIPT) || (typeof require === 'function' ? require('./receipt.js') : null);
-  // Row-major, "clean environment on top, loud environment below; unpaid on the left, paid-off on the right".
-  const QUADRANT_ORDER = receipt.QUADRANT_ORDER;
+  const {
+    QUADRANT_ORDER, MINIMAL_FALLBACK_QUOTE, cleanExtraUsd, computeMonthlyCost,
+    getReceiptQuotes, filterNeutralQuotes, formatQuote, pickQuote: pickLine,
+    computePowerTier, formatMoney: money, sanitizeHolder, dataUrlToBlob, copyText,
+  } = receipt;
   const ENV_TOGGLES = ['local_tools', 'local_overrides', 'virtual_host', 'device_context', 'separate_gateway'];
   const DISCLAIMER = '自测梗图，未查账号或设备；分组仅作娱乐，非官方阈值。';
 
@@ -33,27 +36,16 @@
   const REGION_PICKS = [['SG', '新加坡'], ['US', '美国'], ['JP', '日本'], ['GB', '英国'], ['TW', '台湾'], ['HK', '香港']];
   const APPLE_NOTE = '另含 25% 苹果税，退款直接找 Apple（reportaproblem.apple.com）。';
   const TEAM_TIP = 'Team 明确排除在去年 12 月旧版桌面测试外，仍须遵守账号与地区政策。';
-  const MINIMAL_FALLBACK_QUOTE = receipt.MINIMAL_FALLBACK_QUOTE;
-  const cleanExtraUsd = receipt.cleanExtraUsd;
-  const computeMonthlyCost = receipt.computeMonthlyCost;
-  const getReceiptQuotes = receipt.getReceiptQuotes;
-  const filterNeutralQuotes = receipt.filterNeutralQuotes;
-  const formatQuote = receipt.formatQuote;
-  const pickLine = receipt.pickQuote;
-  const computePowerTier = receipt.computePowerTier;
-  const money = receipt.formatMoney;
-  const sanitizeHolder = receipt.sanitizeHolder;
   const UNSURE_ID = 'unsure';
   const UNSURE_LABEL = '看不懂 / 懒得猜 → 直接丢给 Agent 替我查';
   const NONE_ENV_LABEL = '都没有（纯家用常规环境）';
 
   const profileLines = {
-    friendly: ['基础体检（隐私友好型）：只看语言、时区、会话修改时间；勾加餐则顺便算近 30 天用量。', '不碰对话正文，也不翻进程、端口、hosts 或硬件标识。', '取消「出口网络」即 --offline；用云端 Agent 解读时它会读到这份脱敏汇总。'],
-    intrusive: ['深度体检（隐私侵入型）：加查进程、端口、hosts 覆盖和本机 4 层标识（默认只出存在/缺失与脱敏计数，不出原始硬件码与哈希）。', '不打开对话，不改系统，不输出原始标识。', '默认联网体检；自留明细别发群，敏感情境请取消联网勾选。'],
-    shameless: ['深度+会话统计（臭不要脸型）：① 默认本地脚本统计近 30 天对话类别与占比，不出原句；', '② 汇报后仅在你再次明确同意下，可调用 --semantic-sample 做 Agent 4 维语义研判（脱敏短句进入当前 Agent 上下文，绝不写入小票或上传）。', '回本账单加餐随本档自动开启并锁定。'],
+    friendly: ['基础体检：只看语言、时区、会话修改时间；勾加餐另算近 30 天用量。', '不碰对话正文、进程、端口、hosts 或硬件标识。', '取消「出口网络」即 --offline；云端 Agent 会读到这份脱敏汇总。'],
+    intrusive: ['深度体检：加查进程、端口、hosts 与 4 层标识（只出存在/缺失与计数，不出硬件码与哈希）。', '不打开对话，不改系统，不输出原始标识。', '默认联网体检；自留明细勿发群，敏感场景可取消联网。'],
+    shameless: ['深度+会话统计：① 默认本地脚本统计对话类别与占比，不出原句；', '② 汇报后经再次同意，可调 --semantic-sample 做 4 维研判（短句进 Agent 上下文，不入小票不上传）。', '回本账单随本档锁定开启。'],
   };
 
-  // Which reversed-sample software and ports illustrate each self-check toggle.
   const SAMPLES = {
     local_tools: { processes: ['clash', 'v2ray', 'shadowsocks', 'sing_box', 'tunnel', 'api_relay', 'mitmproxy', 'fiddler', 'charles', 'proxifier'], ports: ['clash', 'v2ray', 'socks', 'api_relay', 'devtools', 'webdriver'] },
     local_overrides: { hosts: true, certs: true },
@@ -79,16 +71,14 @@
       `请先阅读仓库里的 SKILL.md，再使用 CloudMirror（${repo}）的 ${id} 档直接执行只读本机自查（我已选定档位，跳过三档选档反问；也不要让 --check-update 阻塞主流程）。`,
       `仓库落点：请克隆或拉取到独立目录（如 ~/cloud-mirror，Windows 为 %USERPROFILE%\\cloud-mirror），严禁克隆进我当前工作项目目录。`,
       `执行命令：在 CloudMirror 目录运行 python3 scripts/client_check.py ${flags}（Windows 若无 python3 请用 py -3）。`,
-      `网络：${network ? '经你授权做中立边缘直连测速（cloudflare.com）、4 个 Claude 核心域名与 ipinfo.io 匿名出口体检；不带 Cookie、Token 或设备标识，远端会看到出口 IP。' : '复用本机已有脚本全程离线（0 联网）；若本机尚未克隆仓库，首次拉取仓库需先经我联网授权。'}`,
-      `账单：${bill ? `仅读本机 .jsonl 用量元数据，按 $${planUsd} 月费估算近 30 天回本；不读对话正文，不含网页/手机用量。` : '不加账单开关。'}`,
+      `网络：${network ? '授权中立边缘直连测速（cloudflare.com）、4 个 Claude 域名与 ipinfo.io 匿名出口体检，无 Cookie/Token，远端可见出口 IP。' : '复用本机已有脚本全程离线（0 联网）；首次拉取仓库需先经我联网授权。'}`,
+      `账单：${bill ? `仅读本机 .jsonl 用量元数据，按 $${planUsd} 月费估近 30 天回本，不含网页/手机。` : '不加账单开关。'}`,
       id === 'shameless'
-        ? '两步法：① 默认只运行上述脚本产出本地白名单脱敏计数，不要自行打开聊天记录原句；② 汇报完后，仅在我再次明确同意下，才可调用 --semantic-sample 做 Agent 4 维语义研判（如实说明脱敏短句进入当前 Agent 上下文，绝不写入小票或上传 CloudMirror）。不要把原始快照或 --include-digests 明细发给云端模型。'
+        ? '两步法：① 默认只跑脚本出脱敏计数，不要自行打开聊天记录；② 汇报后经我再次同意，才可调 --semantic-sample 做 4 维研判（短句进 Agent 上下文，不入小票不上传）。不要把原始快照或 --include-digests 发云端。'
         : '不要打开对话记录原句；不要把原始快照或 --include-digests 明细发给云端模型。',
-      '不要上传、改系统或覆盖旧报告。执行后从 stderr 读取 REPORT-HTML-PATH 拿到报告完整绝对路径。',
-      '请按 4 段大白话汇报（别堆原始 JSON 或英文枚举；我追问证据等级时再展开 A/B/C/D）：① 最明显的 1–3 个踩雷线索（若测到直连/非支持区，顺带提醒这是终端出口，可能与浏览器代理不同）；② 清缓存只清应用软标 vs 换机前后 --snapshot / --diff 的边界；③ 没查到什么 / 未知项；④ 报告完整绝对路径 + 当前系统直接打开命令（macOS open / Windows PowerShell Start-Process / Linux xdg-open）。不要推断封号概率。',
-      network
-        ? '隐私说明：本次联网体检会让远端看到出口 IP；用云端 Agent 解读时它会读到这份脱敏汇总。'
-        : '隐私说明：复用本机脚本带 --offline 全程 0 联网；用云端 Agent 解读时它会读到这份脱敏汇总。',
+      '不要上传、改系统或覆盖旧报告。执行后从 stderr 读 REPORT-HTML-PATH 拿绝对路径。',
+      '请按 4 段大白话汇报：① 最明显 1–3 个线索（直连/非支持区顺带提醒这是终端出口）；② 清缓存只清软标 vs --snapshot / --diff 边界；③ 未知项；④ 报告绝对路径 + 打开命令（open / Start-Process / xdg-open）。不要推断封号概率。',
+      network ? '隐私：远端可见出口 IP；云端 Agent 会读到这份脱敏汇总。' : '隐私：--offline 全程 0 联网；云端 Agent 会读到这份脱敏汇总。',
     ].join('\n');
   }
 
@@ -328,18 +318,13 @@
     const heroMap = { lv0: '< 0.3×', lv1: '0.3–1×', lv2: '1–3×', lv3: '3–6×', lv4: '6–12×', lv5: '12–25×', lv6: '25–50×', lv7: '≥ 50×' };
     const uKey = USAGE_ALIAS[usage] || usage;
     const heroRatio = heroMap[uKey] || '1–3×';
-    const shares = banned ? [
-      `刚被封号（${freeAccount ? '免费号 $0' : `月付 $${money(cost.totalUsd)}`}），先来看看踩没踩雷\n「${quote}」\n自查：${host}`,
-      `${ticket} · ${title}\n${quote}\n${host}`,
+    const headline = banned ? `刚被封号（${freeAccount ? '免费号 $0' : `月付 $${money(cost.totalUsd)}`}），先来看看踩没踩雷`
+      : freeAccount ? '还没上车 Claude，先摸了遍环境坑'
+      : `Claude Code 月付 $${money(cost.totalUsd)}｜自估 ${heroRatio}｜${tierName}`;
+    const shares = [
+      `${headline}\n「${quote}」\n自查：${host}`,
+      `${ticket}｜${title}${banned || freeAccount ? '' : '｜' + heroRatio}\n「${quote}」\n${host}`,
       `${ticket} · ${title}\n${quote}\nSelf-check: ${host} #ClaudeCode`,
-    ] : freeAccount ? [
-      `还没上车 Claude，先摸了遍环境坑\n「${quote}」\n自查：${host}`,
-      `${ticket} · ${title}\n${quote}\n${host}`,
-      `${ticket} · ${title}\n${quote}\nSelf-check: ${host} #ClaudeCode`,
-    ] : [
-      `Claude Code 月付 $${money(cost.totalUsd)}｜自估 ${heroRatio}｜${tierName}\n「${quote}」\n自查：${host}`,
-      `${ticket}｜${title}｜${heroRatio}\n「${quote}」\n测测你是哪一格：${host}`,
-      `${ticket} · ${title} · ${heroRatio}\n${quote}\nSelf-check: ${host} #ClaudeCode`,
     ];
     const costChip = freeAccount ? (banned ? '免费号 $0' : '$0 观望') : cost.totalUsd > 0 ? `月付 $${money(cost.totalUsd)}` : '免费号 $0';
     const heroValue = banned ? (freeAccount ? '$0 秒封' : (cost.totalUsd > 0 ? `血亏 $${money(cost.totalUsd)}` : '已封号'))
@@ -380,25 +365,8 @@
     }, meme);
   }
 
-  async function copy(text, area, status, hideOnSuccess) {
-    let copied = false;
-    if (navigator.clipboard?.writeText) {
-      try { await navigator.clipboard.writeText(text); copied = true; } catch (error) { /* Permission rejected. */ }
-    }
-    if (!area.isConnected || !hideOnSuccess && area.value !== text) return;
-    if (!copied) {
-      area.hidden = false;
-      area.value = text;
-      area.focus();
-      area.select();
-      try { copied = document.execCommand('copy') === true; } catch (error) { /* Clipboard unavailable. */ }
-    }
-    if (hideOnSuccess && copied) area.hidden = true;
-    // CLIPBOARD-COPY-FALLBACK: preserve the selected, manual-copy text on denial.
-    status.textContent = copied ? '已复制' : '复制受限，请长按/Ctrl+C 手动复制';
-  }
+  const copy = (text, area, status, hideOnSuccess) => copyText(document, navigator, text, area, status, '', hideOnSuccess);
 
-  // Plain-language cards. Rule ids stay; titles in rules/anthropic.json are not shown.
   const PLAIN_RULES = {
     R1: {
       title: '后台代理、远控与监听端口',
@@ -509,7 +477,6 @@
         activate(event.key === 'Home' ? tabs[0] : event.key === 'End' ? tabs[tabs.length - 1] : tabs[(index + (event.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length], true);
       });
     });
-    // Tab 1: the six rule groups in plain words.
     const evidence = (level) => `证据 ${level}`;
     doc.getElementById('rule-cards').replaceChildren(...anthro.rules.filter((rule) => rule.id !== 'SIFT').map((rule) => {
       const card = doc.createElement('article');
@@ -534,7 +501,6 @@
     }));
     doc.getElementById('rule-version').textContent = `规则库 v${manifest.rules_version} · 核查基准 ${manifest.updated_at} · A/B 官方与源码实锤，C 限定实测，D 云端黑盒不可见。`;
 
-    // Tab 2: sample software and ports, with eight buckets and a keyword search.
     const entries = dictionaryEntries(anthro);
     const filters = doc.getElementById('dict-filters');
     const search = doc.getElementById('dict-search');
@@ -591,7 +557,6 @@
     search.addEventListener('input', renderDict);
     renderDict();
 
-    // Tab 3: plain-language 3-column client table.
     const CLIENT_ROWS = [
       ['Claude 桌面版（端侧线索最多）', '能读本机进程、hosts、硬件与网卡标识', '去年 12 月那轮本地重探针就出在它身上；官方称已停采并在新版移除，但第三方反欺诈 Sift 仍在整改中。'],
       ['网页版（运行于浏览器沙盒）', '受浏览器沙盒限制，拿不到本机进程、hosts 和硬件序列号', '风控主要看你的出口 IP、浏览器特征和支付信息；历史上存在聊天标题误传，官方整改中。'],
@@ -641,13 +606,9 @@
     const receiptFilename = () => `cloudmirror-receipt-${receipt.beijingTime().fileStamp}.png`;
     const mk = (tag, cls, txt) => Object.assign(doc.createElement(tag), cls ? { className: cls } : {}, txt != null ? { textContent: txt } : {});
     const group = (title, options) => {
-      const wrap = doc.createElement('div');
-      wrap.className = 'quiz-block';
-      const label = doc.createElement('p');
-      label.className = 'kicker';
-      label.textContent = title;
-      const buttons = doc.createElement('div');
-      buttons.className = 'quiz-options';
+      const wrap = mk('div', 'quiz-block');
+      const label = mk('p', 'kicker', title);
+      const buttons = mk('div', 'quiz-options');
       buttons.setAttribute('role', 'group');
       buttons.setAttribute('aria-label', title);
       buttons.append(...options);
@@ -679,12 +640,6 @@
       node.setAttribute('aria-pressed', String(isOn));
       node.addEventListener('click', () => { pick(); render(); });
       return node;
-    };
-    const dataUrlToBlob = (url) => {
-      const bin = atob(url.split(',')[1]);
-      const bytes = new Uint8Array(bin.length);
-      for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
-      return new Blob([bytes], { type: 'image/png' });
     };
     const result = () => {
       const model = currentModel(false);
@@ -791,17 +746,10 @@
       const picked = [...state.entries];
       const model = currentModel(false);
       const readout = environmentReadout(anthro, selected, picked);
-      const readoutBox = document.createElement('div');
-      readoutBox.className = 'env-readout';
-      const title = document.createElement('h4');
-      title.textContent = readout.title;
-      const list = document.createElement('ul');
-      for (const line of readout.lines) {
-        const li = document.createElement('li');
-        li.textContent = line;
-        list.append(li);
-      }
-      readoutBox.append(title, list);
+      const readoutBox = mk('div', 'env-readout');
+      const list = mk('ul');
+      for (const line of readout.lines) list.append(mk('li', '', line));
+      readoutBox.append(mk('h4', '', readout.title), list);
       const statusGroup = group('① 你现在的账号状态', STATUS_PICKS.map((item) => choice(item.label, state.status === item.key && (state.touched || item.key === 'prospect'), () => {
         state.touched = true;
         state.status = item.key;
@@ -848,14 +796,10 @@
       ]);
       env.dataset.quizBlock = 'env';
       env.lastChild.classList.add('env');
-      const entrySub = doc.createElement('div');
-      entrySub.className = 'entry-sub';
+      const entrySub = mk('div', 'entry-sub');
       entrySub.dataset.quizBlock = 'entry';
-      const entryLabel = doc.createElement('p');
-      entryLabel.className = 'kicker';
-      entryLabel.textContent = '平时主要从哪些端用？（可多选）';
-      const entryBtns = doc.createElement('div');
-      entryBtns.className = 'quiz-options';
+      const entryLabel = mk('p', 'kicker', '平时主要从哪些端用？（可多选）');
+      const entryBtns = mk('div', 'quiz-options');
       entryBtns.setAttribute('role', 'group');
       entryBtns.setAttribute('aria-label', entryLabel.textContent);
       entryBtns.append(...Object.entries(ENTRIES).map(([id, item]) => choice(item.label, state.entries.has(id), () => {
@@ -866,37 +810,20 @@
       env.append(entrySub);
 
       if (state.env.has(UNSURE_ID)) {
-        const bar = doc.createElement('div');
-        bar.className = 'unsure-cta';
-        const desc = doc.createElement('p');
-        desc.textContent = '不用懂术语：点右侧直接复制轻量「基础体检（隐私友好型）」指令给 Agent，不预设 $200 账单，先拿白话结果。';
-        const barActions = doc.createElement('div');
-        barActions.className = 'unsure-cta-actions';
-        const copyBtn = doc.createElement('button');
-        copyBtn.type = 'button';
-        copyBtn.className = 'btn ticket-button';
-        copyBtn.textContent = '一键复制基础体检指令';
-        const copyStatus = doc.createElement('span');
-        copyStatus.className = 'copy-feedback';
+        const bar = mk('div', 'unsure-cta');
+        const barActions = mk('div', 'unsure-cta-actions');
+        const copyBtn = Object.assign(mk('button', 'btn ticket-button', '一键复制基础体检指令'), { type: 'button' });
+        const copyStatus = mk('span', 'copy-feedback');
         copyStatus.setAttribute('role', 'status');
-        const copyFallback = doc.createElement('textarea');
-        copyFallback.className = 'copy-text';
-        copyFallback.readOnly = copyFallback.hidden = true;
+        const copyFallback = Object.assign(mk('textarea', 'copy-text'), { readOnly: true, hidden: true });
         copyFallback.setAttribute('aria-label', 'Agent 指令');
-        copyBtn.addEventListener('click', () => {
-          copy(agentPrompt('friendly', { network: true, bill: false, timestamp: reportTimestamp() }), copyFallback, copyStatus, true);
-        });
-        const jump = doc.createElement('a');
-        jump.className = 'btn';
-        jump.href = '#agent-copy';
-        jump.textContent = '去 03 细选档位 ↓';
+        copyBtn.addEventListener('click', () => copy(agentPrompt('friendly', { network: true, bill: false, timestamp: reportTimestamp() }), copyFallback, copyStatus, true));
+        const jump = Object.assign(mk('a', 'btn', '去 03 细选档位 ↓'), { href: '#agent-copy' });
         barActions.append(copyBtn, jump, copyStatus);
-        bar.append(desc, barActions, copyFallback);
+        bar.append(mk('p', '', '不用懂术语：点右侧复制轻量基础体检指令给 Agent，不预设 $200 账单。'), barActions, copyFallback);
         env.append(bar);
       }
-      const note = doc.createElement('p');
-      note.className = 'env-note';
-      note.textContent = '勾 0–1 类已知项＝环境清爽，2 类及以上＝环境显眼；勾选「看不懂」且已知项 ≤1 时判为「环境未知」，绝不误判清爽。';
+      const note = mk('p', 'env-note', '勾 0–1 类已知项＝环境清爽，2 类及以上＝环境显眼；勾选「看不懂」且已知项 ≤1 时判为「环境未知」，绝不误判清爽。');
       env.append(note);
 
       const isProspect = state.status === 'prospect';
@@ -910,19 +837,15 @@
       const planGroup = group(isBanned ? '③ 被封前的套餐与实付成本（用来算亏了多少 & 退款路径）' : '③ 套餐与真实月成本', planButtons);
       planGroup.dataset.quizBlock = 'plan';
       planGroup.hidden = isProspect;
-      const flags = doc.createElement('div');
-      flags.className = 'plan-flags';
-      const appleInput = doc.createElement('input');
-      appleInput.type = 'checkbox'; appleInput.id = 'quiz-apple'; appleInput.checked = state.appleTax; appleInput.disabled = !personal;
+      const flags = mk('div', 'plan-flags');
+      const appleInput = Object.assign(mk('input'), { type: 'checkbox', id: 'quiz-apple', checked: state.appleTax, disabled: !personal });
       appleInput.addEventListener('change', () => { state.touched = true; state.appleTax = appleInput.checked; render(); });
-      const appleLabel = doc.createElement('label');
+      const appleLabel = mk('label');
       appleLabel.append(appleInput, doc.createTextNode('Apple App Store 苹果税（×1.25）'));
       flags.append(appleLabel);
-      const extraLabel = doc.createElement('label');
-      extraLabel.className = 'extra-cost';
-      const extraInput = doc.createElement('input');
-      extraInput.id = 'quiz-extra'; extraInput.type = 'number'; extraInput.min = '0'; extraInput.max = '5000'; extraInput.step = '1';
-      extraInput.setAttribute('inputmode', 'numeric'); extraInput.setAttribute('aria-label', '额外配套月成本'); extraInput.value = state.extraRaw;
+      const extraLabel = mk('label', 'extra-cost');
+      const extraInput = Object.assign(mk('input'), { id: 'quiz-extra', type: 'number', min: '0', max: '5000', step: '1', value: state.extraRaw });
+      extraInput.setAttribute('inputmode', 'numeric'); extraInput.setAttribute('aria-label', '额外配套月成本');
       extraInput.addEventListener('input', () => {
         state.touched = true;
         state.extraRaw = extraInput.value;
