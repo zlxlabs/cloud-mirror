@@ -133,7 +133,7 @@ test('public and offline templates have separate active assets', () => {
   assert.match(landing, /property="og:image" content="https:\/\/cloudmirror\.dev\/og-card\.png"/);
   assert.match(landing, /property="og:url" content="https:\/\/cloudmirror\.dev\/"/);
   assert.match(landing, /name="twitter:image" content="https:\/\/cloudmirror\.dev\/og-card\.png"/);
-  for (const file of ['docs/index.html', 'docs/landing.js', 'docs/app.js', 'docs/CNAME', 'README.md', 'SKILL.md']) {
+  for (const file of ['docs/index.html', 'docs/landing.js', 'docs/receipt.js', 'docs/app.js', 'docs/CNAME', 'README.md', 'SKILL.md']) {
     assert.doesNotMatch(read(file), /cloudmirror\.zlxlabs\.com/, file);
   }
   assert.match(landing, /name="twitter:card" content="summary_large_image"/);
@@ -152,14 +152,16 @@ test('public and offline templates have separate active assets', () => {
   assert.match(landing, /<title>[^<]*容易触发风控吗？/);
   assert.match(landing, /property="og:title" content="[^"]*容易触发风控吗？"/);
   assert.match(landing, /property="og:description" content="[^"]*风控[^"]*月费吃回本没有/);
-  assert.match(landing, /CLOUDMIRROR 云镜 · \d{4}-\d{2}-\d{2} \d{2}:\d{2} 北京时间/);
+  assert.match(landing, /class="sample-brand">CLOUDMIRROR 云镜<\/span>\s*<span class="sample-time">\d{4}-\d{2}-\d{2} \d{2}:\d{2} 北京时间<\/span>/);
   assert.match(landing, /封号战损（通常不退月费）/);
   assert.match(landing, /血亏 \$200/);
   assert.equal((landing.match(/Dario 天使投资人/g) || []).length, 1, 'hero sample must not duplicate Dario 天使投资人');
   assert.match(read('docs/landing.js'), /月费回本倍率 · 自估/);
-  assert.match(read('docs/landing.js'), /北京时间/);
+  assert.match(read('docs/landing.js'), /CLOUDMIRROR_RECEIPT/);
   assert.match(read('docs/app.js'), /近 30 天月费回本倍率/);
-  assert.match(read('docs/app.js'), /北京时间/);
+  assert.match(read('docs/app.js'), /CLOUDMIRROR_RECEIPT/);
+  assert.ok(landing.indexOf('<script defer src="data.js"></script>') < landing.indexOf('<script defer src="receipt.js"></script>'), 'landing loads data.js before receipt.js');
+  assert.ok(landing.indexOf('<script defer src="receipt.js"></script>') < landing.indexOf('<script defer src="landing.js"></script>'), 'landing loads receipt.js before landing.js');
   assert.match(landing, /<h1 id="hero-title">你的 Claude 环境，<br>容易触发风控吗？/);
   assert.equal(read('docs/report.html').includes('Dario 自助餐'), false, 'report.html drops legacy alt text');
   assert.match(read('docs/report.html'), /CLAUDE 风控体检小票/);
@@ -186,15 +188,20 @@ test('public and offline templates have separate active assets', () => {
   }
   const html = read('docs/report.html');
   const css = read('docs/styles.css');
+  const receiptJs = read('docs/receipt.js');
   const js = read('docs/app.js');
   assert.doesNotMatch(html, /type="module"|og:|id="simulator"|landing\.js/);
-  for (const asset of [html, read('docs/data.js'), js]) assert.doesNotMatch(asset, /https?:\/\/|a7s\.ai/);
+  for (const asset of [html, read('docs/data.js'), receiptJs, js]) assert.doesNotMatch(asset, /https?:\/\/|a7s\.ai/);
+  assert.doesNotMatch(receiptJs, /cloudmirror\.dev|\binnerHTML\b|\bfetch\(|XMLHttpRequest|^\s*(import|export)\s/m, 'receipt.js stays offline, domain-free, and DOM-safe');
+  assert.match(receiptJs, /北京时间/);
+  assert.equal(html.split('</script>').length - 1, 5, 'report.html has exactly 5 script tags');
   assert.equal(/https?:\/\//.test(css), false, 'styles.css must not reference external URLs');
   assert.equal(/@import|url\(/.test(css), false, 'styles.css must not load remote assets');
   assert.equal(/\bfetch\(|XMLHttpRequest|https?:\/\//.test(js), false, 'app.js must not issue network requests');
   assert.doesNotMatch(js + read('docs/landing.js'), /\binnerHTML\b/);
   assert.equal(/^\s*(import|export)\s/m.test(js), false, 'app.js must not be an ES module');
-  assert.ok(html.indexOf('<script src="data.js"></script>') < html.indexOf('<script src="app.js"></script>'), 'data.js loads first');
+  assert.ok(html.indexOf('<script src="data.js"></script>') < html.indexOf('<script src="receipt.js"></script>'), 'data.js loads before receipt.js');
+  assert.ok(html.indexOf('<script src="receipt.js"></script>') < html.indexOf('<script src="app.js"></script>'), 'receipt.js loads before app.js');
   assert.match(html, /class="brand-icon"/);
   assert.doesNotMatch(html, /<link\b[^>]*rel="icon"/);
   assert.match(html, /<script id="cloudmirror-report-data" type="application\/json"><\/script>\s*<script id="cloudmirror-memes" type="application\/json"><\/script>/);
@@ -203,12 +210,27 @@ test('public and offline templates have separate active assets', () => {
 });
 
 test('front-end assets stay within the size budget', () => {
-  const offline = ['docs/report.html', 'docs/styles.css', 'docs/app.js', 'docs/data.js']
+  const offline = ['docs/report.html', 'docs/styles.css', 'docs/receipt.js', 'docs/app.js', 'docs/data.js']
     .reduce((sum, rel) => sum + readFileSync(path.join(ROOT, rel)).length, 0);
   const publicOnly = ['docs/index.html', 'docs/landing.js', 'docs/landing.css', 'docs/CNAME', 'docs/favicon.svg']
     .reduce((sum, rel) => sum + Buffer.byteLength(read(rel)), 0);
   assert.ok(offline < 165_000, `offline assets total ${offline} bytes`);
   assert.ok(offline + publicOnly < 260_000, `public + offline assets total ${offline + publicOnly} bytes`);
+});
+
+test('shared receipt module exposes pure UTC+8 Beijing time and core renderer API', () => {
+  const receipt = require(path.join(ROOT, 'docs/receipt.js'));
+  assert.equal(typeof receipt.drawReceipt, 'function');
+  assert.equal(typeof receipt.drawQr, 'function');
+  assert.equal(typeof receipt.wrapTokens, 'function');
+  assert.deepEqual(receipt.beijingTime(Date.UTC(2027, 0, 2, 8, 5)), {
+    label: '2027-01-02 16:05 北京时间',
+    fileStamp: '20270102-1605',
+  });
+  assert.deepEqual(receipt.beijingTime(Date.UTC(2026, 11, 31, 20, 30)), {
+    label: '2027-01-01 04:30 北京时间',
+    fileStamp: '20270101-0430',
+  });
 });
 
 test('selectMemeKey matches quadrant or falls back cleanly by envRow', () => {

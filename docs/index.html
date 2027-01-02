@@ -18,6 +18,7 @@
 <link rel="stylesheet" href="landing.css">
 <script defer data-site="s_ur9yhdil" data-scroll-depth data-outbound-links data-url-privacy="standard" referrerpolicy="no-referrer" src="https://a7s.ai/js/a7s-privacy.js"></script>
 <script defer src="data.js"></script>
+<script defer src="receipt.js"></script>
 <script defer src="landing.js"></script>
 </head>
 <body class="landing">
@@ -25,8 +26,8 @@
 <header class="landing-nav wrap">
   <a class="landing-brand" href="#main"><svg class="brand-icon" aria-hidden="true" viewBox="0 0 64 64" width="28" height="28"><rect x="3" y="3" width="58" height="58" rx="14" fill="#a52e1c" stroke="#25221c" stroke-width="4"/><line x1="41" y1="41" x2="51" y2="51" stroke="#f9f0dc" stroke-width="5.5" stroke-linecap="round"/><circle cx="29" cy="29" r="16.5" fill="none" stroke="#f9f0dc" stroke-width="4.5"/><line x1="20" y1="22" x2="24" y2="18" stroke="#f9f0dc" stroke-width="2.5" stroke-linecap="round"/><path d="M22 36h14.5a4.4 4.4 0 00.6-8.8 6.8 6.8 0 00-12.7-1.1 4.9 4.9 0 00-2.4 9.9z" fill="#f9f0dc"/></svg><span>CloudMirror 云镜</span></a>
   <nav aria-label="页面导航">
-    <a href="#quiz">10 秒风控快测</a><a href="#agent-copy">本机实测</a><a href="#lab">证据考据</a><a href="#articles">读原文</a>
-    <a href="https://github.com/zlxlabs/cloud-mirror">GitHub ★ Star</a>
+    <a href="#quiz"><span class="nav-desktop-only">10 秒风控</span>快测</a><a href="#agent-copy"><span class="nav-desktop-only">本机</span>实测</a><a class="nav-desktop-only" href="#lab">证据考据</a><a class="nav-desktop-only" href="#articles">读原文</a>
+    <a href="https://github.com/zlxlabs/cloud-mirror"><span class="nav-desktop-only">GitHub </span>★ Star</a>
   </nav>
 </header>
 <main id="main" class="wrap">
@@ -40,16 +41,20 @@
           <li>② 两条用法：10 秒快测先拿梗图小票，或一键丢给 Agent 跑真机体检</li>
           <li>③ 只读开源：全程本机运行、0 上传，源码与每条风控出处公开可查</li>
         </ul>
+        <p class="hero-mobile-pills" aria-label="核心特点"><span>逆向有据</span><span>10 秒出图</span><span>只读 0 上传</span></p>
         <div class="hero-links">
           <a class="btn btn-primary" href="#quiz">10 秒风控快测，拿张小票 ↓</a>
-          <a class="btn" href="#agent-copy">一键复制给 Agent 实测 ↓</a>
-          <a class="btn btn-banned-jump" id="hero-banned-jump" href="#quiz">刚被封号？先查哪踩雷 →</a>
+          <a class="btn btn-agent-jump" href="#agent-copy"><span class="nav-desktop-only">一键复制给 Agent 实测 ↓</span><span class="mobile-only">发给电脑实测</span></a>
+          <a class="btn btn-banned-jump" id="hero-banned-jump" href="#quiz"><span class="nav-desktop-only">刚被封号？先查哪踩雷 →</span><span class="mobile-only">刚被封号？查雷点</span></a>
         </div>
       </div>
       <aside class="hero-sample" aria-label="脱敏实测小票示例预览">
+        <div class="sample-topbar">
+          <span class="sample-brand">CLOUDMIRROR 云镜</span>
+          <span class="sample-time">2027-01-02 16:00 北京时间</span>
+        </div>
         <div class="sample-top">
           <div>
-            <p class="sample-eyebrow">CLOUDMIRROR 云镜 · 2027-01-02 16:00 北京时间</p>
             <p class="sample-title">CLAUDE 风控体检小票</p>
             <span class="sample-holder is-hot">你好，我的中国朋友</span>
           </div>
@@ -86,6 +91,7 @@
     <p>选好档位，复制给你的 Agent（如 Claude Code、Codex、Antigravity、Grok、Cursor、Kimi Code、WorkBuddy 等）。不上传报告、不改系统，结果留在你电脑上带时间戳的 <code>cloudmirror-local-YYYYMMDD-HHMMSS.html</code>。</p>
     <div class="run-panel is-active paper agent-paper" id="run-agent">
       <p class="callout trust-warning"><strong>隐私说明：</strong>脚本只在本机运行不上传；联网测出口时远端会看到你的出口 IP，和平时打开网站一样；用云端 Agent 帮你看结果时，它能读到这份脱敏汇总。不想联网请取消下方「出口网络」勾选，指令会带回 <code>--offline</code>。</p>
+      <p class="mobile-relay-tip">📱 正在用手机？点下方复制发给「微信文件传输助手」，回到电脑贴给你的 Agent 跑真机体检。</p>
       <div class="agent-grid">
         <div class="agent-options-col">
           <p class="ticket-eyebrow">按排查深度选一档 / AGENT TICKET</p>

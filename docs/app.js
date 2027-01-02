@@ -11,7 +11,8 @@
   var DIFF_SCHEMA = 'cloud-mirror.diff.v3';
   var ERROR_INVALID_REPORT = 'INVALID-REPORT-PAYLOAD';
   var REPO_LABEL = 'cloudmirror.dev';
-  var QUADRANT_ORDER = ['steady_under', 'steady_over', 'check_under', 'check_over'];
+  var receipt = global.CLOUDMIRROR_RECEIPT || (typeof require === 'function' && typeof module !== 'undefined' ? require('./receipt.js') : null);
+  var QUADRANT_ORDER = receipt.QUADRANT_ORDER;
 
   var TIERS = ['app_soft', 'os_hard', 'hw_hard', 'lan_anchor'];
   var TIER_LABEL = { app_soft: '应用软标', os_hard: '系统硬标', hw_hard: '硬件硬标', lan_anchor: '局域网标' };
@@ -222,12 +223,6 @@
 
   function safeVersion(value) {
     return typeof value === 'string' && /^\d+(\.\d+){0,3}[A-Za-z0-9.\-]*$/.test(value) ? value : null;
-  }
-
-  function beijingTime(ms) {
-    var d = new Date((Number.isFinite(ms) ? ms : Date.now()) + 288e5), p = function (n) { return String(n).padStart(2, '0'); };
-    var ymd = d.getUTCFullYear() + '-' + p(d.getUTCMonth() + 1) + '-' + p(d.getUTCDate()), hm = p(d.getUTCHours()) + ':' + p(d.getUTCMinutes());
-    return { label: ymd + ' ' + hm + ' 北京时间', file: ymd.replace(/-/g, '') + '-' + hm.replace(':', '') };
   }
 
   function safeDate(value) {
@@ -612,7 +607,7 @@
     return [head, quote, '本机只读自查，0 上传：' + REPO_LABEL].filter(Boolean).join('\n');
   }
 
-  function receiptFilename(ms) { return 'cloudmirror-receipt-' + beijingTime(ms).file + '.png'; }
+  function receiptFilename(ms) { return 'cloudmirror-receipt-' + receipt.beijingTime(ms).fileStamp + '.png'; }
 
   function safePass(clean, anthro, plan, verified, holder = '', showRegion = true, costInfo = null) {
     var info = costInfo || {};
@@ -692,7 +687,7 @@
       title: 'CLAUDE 风控体检小票 · 本机实测版',
       subtitle: verified ? 'LOCAL VERIFIED · 本机实测钢印' : '离线载入 · 来源未经核验',
       generatedAtMs: clean.generatedAtMs || null,
-      bjtLabel: beijingTime(clean.generatedAtMs).label,
+      bjtLabel: receipt.beijingTime(clean.generatedAtMs).label,
       sections,
       quadrants: anthro.buffet_quadrants,
       quadrant: quadrant,
@@ -793,32 +788,6 @@
   var CARD_LINE = 24;
   var CARD_SCALE = 2;
 
-  function wrapText(context, text, maxWidth) {
-    var lines = [];
-    var current = '';
-    var tokens = String(text).match(/\$[\d.,]+(?:\/月)?|[A-Za-z0-9._%+-]+|\s|\S/g) || [''];
-    for (var i = 0; i < tokens.length; i += 1) {
-      var tok = tokens[i];
-      if (tok === '\n') { lines.push(current); current = ''; continue; }
-      if (!current && tok === ' ') continue;
-      if (current && context.measureText(current + tok).width > maxWidth) {
-        lines.push(current.trimEnd());
-        current = tok === ' ' ? '' : tok;
-      } else current += tok;
-      if (context.measureText(current).width > maxWidth) {
-        var chunk = '';
-        for (var j = 0; j < current.length; j += 1) {
-          var ch = current[j];
-          if (chunk && context.measureText(chunk + ch).width > maxWidth) { lines.push(chunk); chunk = ch; }
-          else chunk += ch;
-        }
-        current = chunk;
-      }
-    }
-    if (current || !lines.length) lines.push(current);
-    return lines;
-  }
-
   function layoutCard(model) {
     var canvas = document.createElement('canvas');
     var context = canvas.getContext('2d');
@@ -827,7 +796,7 @@
     var font = function (size, weight) { return (weight || 400) + ' ' + size + 'px "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif'; };
     var push = function (text, style) {
       context.font = font(style.size, style.weight);
-      wrapText(context, text, inner).forEach(function (line) { blocks.push({ text: line, style: style }); });
+      receipt.wrapTokens(context, text, inner).forEach(function (line) { blocks.push({ text: line, style: style }); });
     };
     push(model.title, { size: 24, weight: 700, gapBefore: 0 });
     push(model.subtitle, { size: 14, weight: 400, color: '#595959', gapBefore: 6 });
@@ -874,108 +843,40 @@
   }
 
   function drawLocalReceipt(model, meme) {
-    var ink = '#25221c', red = '#a52e1c', green = '#1f6f43', muted = '#5c5244', paper = '#f9f0dc', cardBg = '#fff9ed';
-    var canvas = document.createElement('canvas'); canvas.width = 1080; canvas.height = 1440;
-    var ctx = canvas.getContext('2d');
-    var font = '"Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", sans-serif';
-    var setF = function (s, w) { ctx.font = (w || 700) + ' ' + s + 'px ' + font; };
-    var fit = function (v, s, max, w, min) {
-      setF(s, w);
-      while (s > (min || 16) && ctx.measureText(v).width > max) setF(s -= 2, w);
-      return s;
-    };
-    var put = function (v, s, x, y, c, max, w) {
-      fit(v, s, max || 900, w || 700); ctx.fillStyle = c || ink; ctx.textBaseline = 'alphabetic'; ctx.fillText(v, x, y);
-    };
-    var pill = function (lbl, x, y, bg, bd, fg, s) {
-      setF(s || 20, 700);
-      var w = Math.ceil(ctx.measureText(lbl).width) + 26, h = 40;
-      ctx.fillStyle = bg; ctx.fillRect(x, y, w, h);
-      if (bd) { ctx.strokeStyle = bd; ctx.lineWidth = 2; ctx.strokeRect(x, y, w, h); }
-      ctx.fillStyle = fg; ctx.textBaseline = 'middle'; ctx.fillText(lbl, x + 13, y + h / 2 + 1);
-      ctx.textBaseline = 'alphabetic';
-      return x + w + 10;
-    };
-    ctx.fillStyle = paper; ctx.fillRect(0, 0, 1080, 1440);
-    ctx.strokeStyle = ink; ctx.lineWidth = 3; ctx.strokeRect(48, 48, 984, 1344);
-    // 1. Header (y=88..258)
-    put('CLOUDMIRROR 云镜 · ' + (model.bjtLabel || beijingTime(model.generatedAtMs).label), 24, 90, 114, red, 596, 800);
-    put('CLAUDE 风控体检小票', 48, 90, 176, ink, 596, 800);
-    if (model.displayHolder) {
-      var hs = fit(model.displayHolder, 21, 566, 700, 15);
-      pill(model.displayHolder, 90, 202, model.regionHot ? red : 'rgba(165,46,28,.08)', red, model.regionHot ? cardBg : red, hs);
-    }
-    ctx.fillStyle = model.verified ? 'rgba(165,46,28,.08)' : 'rgba(92,82,68,.08)';
-    ctx.fillRect(712, 94, 278, 130);
-    ctx.strokeStyle = model.verified ? red : muted; ctx.lineWidth = 3; ctx.strokeRect(712, 94, 278, 130);
-    ctx.lineWidth = 1.5; ctx.strokeRect(722, 104, 258, 110);
-    ctx.textAlign = 'center';
-    put(model.verified ? 'LOCAL VERIFIED' : 'UNVERIFIED', 24, 851, 146, model.verified ? red : muted, 240, 800);
-    put(model.verified ? '本机实测钢印' : '离线载入 · 未核验', 22, 851, 192, model.verified ? red : muted, 240, 700);
-    ctx.textAlign = 'left';
-    // 2. Upper section (y=276..636): meme + equal-height main data card
-    if (meme && meme.complete && meme.naturalWidth > 0) {
-      ctx.drawImage(meme, 90, 276, 360, 360);
-      if (!model.quadrant) {
-        ctx.fillStyle = 'rgba(37,34,28,.82)'; ctx.fillRect(90, 592, 360, 44);
-        ctx.textAlign = 'center'; put('示例配图 · 非账号判定', 19, 270, 621, paper, 330, 700); ctx.textAlign = 'left';
-      }
-    }
-    ctx.strokeStyle = ink; ctx.lineWidth = 2.5; ctx.strokeRect(90, 276, 360, 360);
-    var accent = model.envRow === 'check' ? red : model.envRow === 'steady' ? green : '#7b6f5e';
-    ctx.fillStyle = cardBg; ctx.fillRect(476, 276, 514, 360);
-    ctx.strokeStyle = '#b5a48b'; ctx.lineWidth = 1.5; ctx.strokeRect(476, 276, 514, 360);
-    ctx.fillStyle = accent; ctx.fillRect(476, 276, 10, 360);
-    var costChip = model.banned ? (model.isFree ? '免费号 $0' : '实付 $' + formatMoney(model.bannedUsd || 0))
-      : model.bill ? model.bill.detail : '本机脱敏';
-    var px = pill(model.envStatus, 508, 298, accent === red ? 'rgba(165,46,28,.10)' : accent === green ? 'rgba(31,111,67,.10)' : 'rgba(123,111,94,.12)', accent, accent, 20);
-    px = pill(costChip, px, 298, paper, '#b5a48b', ink, fit(costChip, 19, 250, 700, 14));
-    if (model.appleTax && px < 870) pill('含苹果税', px, 298, paper, red, red, 17);
-    var heroEyebrow = model.banned ? (model.isFree ? '零成本撞风控' : '封号战损（通常不退月费）') : model.bill ? '近 30 天月费回本倍率' : '本机风控体检';
-    var heroVal = model.banned ? (model.isFree ? '$0 秒封' : model.bannedUsd > 0 ? '血亏 $' + formatMoney(model.bannedUsd) : '已封号')
-      : model.bill ? (model.bill.ratio === '尚无可计价样本' ? '待计价' : model.bill.ratio) : (model.envStatus === '资料不足' ? '待补核查' : model.envStatus);
-    var rankTitle = model.banned ? (model.isFree ? '零元体验风控' : 'Dario 天使投资人')
-      : model.bill && model.bill.tierName ? model.bill.tierName : '核查 ' + model.doneCount + ' 项';
-    var subText = model.banned ? (model.isFree ? '先查清环境再重开' : (model.bannedUsd > 0 ? '月付 $' + formatMoney(model.bannedUsd) + ' · ' : '') + '血本无归')
-      : model.bill ? '实付 $' + formatMoney(model.bill.plan) + ' · 估用 $' + model.bill.usd.toFixed(2)
-      : '完成核查 ' + model.doneCount + ' 项 · 本机脱敏';
-    put(heroEyebrow, 21, 508, 368, muted, 456, 700);
-    put(heroVal, 78, 508, 456, accent, 456, 900);
-    put(rankTitle, 36, 508, 516, red, 456, 800);
-    put(subText, 24, 508, 568, ink, 456, 700);
-    put(model.bill && model.quadrant ? model.quadrants[model.quadrant] : model.profileLabel, 19, 508, 608, muted, 456, 500);
-    // 3. Center quote box (y=660..892) — zero refund/terms clutter
-    ctx.fillStyle = cardBg; ctx.fillRect(90, 660, 900, 232);
-    ctx.strokeStyle = '#d5c6ae'; ctx.lineWidth = 1.5; ctx.strokeRect(90, 660, 900, 232);
-    ctx.fillStyle = red; ctx.fillRect(90, 660, 10, 232);
-    var qText = '“' + (model.heroQuote || MINIMAL_FALLBACK_QUOTE) + '”', qs = 40, qLines = [];
-    [40, 38, 36, 34].some(function (t) { qs = t; setF(t, 800); qLines = wrapText(ctx, qText, 836); return qLines.length <= 2; });
-    qLines = qLines.slice(0, 3);
-    var lh = qs * 1.38, qy = 776 - (qLines.length - 1) * lh / 2 + qs * 0.32;
-    ctx.fillStyle = red;
-    qLines.forEach(function (line) { ctx.fillText(line, 126, qy); qy += lh; });
-    // 4. Bottom 2x2 grid + QR (y=916..1382)
-    put('上：环境清爽  下：环境显眼  ｜  ← 纯纯送钱   机房干冒烟 →', 20, 90, 942, muted, 900, 600);
-    QUADRANT_ORDER.forEach(function (key, i) {
-      var x = 90 + (i % 2) * 450, y = 960 + Math.floor(i / 2) * 92, hit = key === model.quadrant;
-      ctx.fillStyle = hit ? red : cardBg; ctx.fillRect(x, y, 450, 92);
-      ctx.strokeStyle = '#9b8d78'; ctx.lineWidth = 1.5; ctx.strokeRect(x, y, 450, 92);
-      put((hit ? '✓ ' : '') + model.quadrants[key], 27, x + 22, y + 56, hit ? paper : ink, 406, 700);
-    });
-    ctx.strokeStyle = '#9b8d78'; ctx.lineWidth = 2; ctx.setLineDash([10, 7]);
-    ctx.beginPath(); ctx.moveTo(90, 1174); ctx.lineTo(990, 1174); ctx.stroke(); ctx.setLineDash([]);
-    put('扫码测测你在哪一格 →', 25, 90, 1230, ink, 700, 800);
-    put(REPO_LABEL, 38, 90, 1284, red, 700, 900);
-    put('Dario = Claude 母公司 Anthropic CEO', 20, 90, 1326, muted, 700, 600);
-    put('本机单设备估算，非官方安全或封禁判定', 18, 90, 1362, muted, 700, 500);
-    if (model.qr) {
-      var side = 168, mod = side / (model.qr.size + 4);
-      ctx.fillStyle = '#ffffff'; ctx.fillRect(822, 1200, side, side); ctx.fillStyle = ink;
-      model.qr.rows.forEach(function (row, r) {
-        for (var c = 0; c < row.length; c += 1) if (row[c] === '1') ctx.fillRect(822 + (c + 2) * mod, 1200 + (r + 2) * mod, Math.ceil(mod), Math.ceil(mod));
-      });
-    }
-    return canvas.toDataURL('image/png');
+    return receipt.drawReceipt({
+      timestampLabel: model.bjtLabel || receipt.beijingTime(model.generatedAtMs).label,
+      generatedAtMs: model.generatedAtMs,
+      title: 'CLAUDE 风控体检小票',
+      pillText: model.displayHolder || '',
+      pillHot: !!model.regionHot,
+      stampTop: model.verified ? 'LOCAL VERIFIED' : 'UNVERIFIED',
+      stampBottom: model.verified ? '本机实测钢印' : '离线载入 · 未核验',
+      stampHot: !!model.verified,
+      stampDouble: true,
+      memeNote: !model.quadrant ? '示例配图 · 非账号判定' : '',
+      tone: model.envRow === 'check' ? 'check' : model.envRow === 'steady' ? 'steady' : 'unknown',
+      envChip: model.envStatus,
+      costChip: model.banned ? (model.isFree ? '免费号 $0' : '实付 $' + formatMoney(model.bannedUsd || 0))
+        : model.bill ? model.bill.detail : '本机脱敏',
+      extraChip: model.appleTax ? '含苹果税' : '',
+      heroEyebrow: model.banned ? (model.isFree ? '零成本撞风控' : '封号战损（通常不退月费）')
+        : model.bill ? '近 30 天月费回本倍率' : '本机风控体检',
+      heroValue: model.banned ? (model.isFree ? '$0 秒封' : model.bannedUsd > 0 ? '血亏 $' + formatMoney(model.bannedUsd) : '已封号')
+        : model.bill ? (model.bill.ratio === '尚无可计价样本' ? '待计价' : model.bill.ratio)
+        : (model.envStatus === '资料不足' ? '待补核查' : model.envStatus),
+      rankLabel: model.banned ? (model.isFree ? '零元体验风控' : 'Dario 天使投资人')
+        : model.bill && model.bill.tierName ? model.bill.tierName : '核查 ' + model.doneCount + ' 项',
+      subLine: model.banned ? (model.isFree ? '先查清环境再重开' : (model.bannedUsd > 0 ? '月付 $' + formatMoney(model.bannedUsd) + ' · ' : '') + '血本无归')
+        : model.bill ? '实付 $' + formatMoney(model.bill.plan) + ' · 估用 $' + model.bill.usd.toFixed(2)
+        : '完成核查 ' + model.doneCount + ' 项 · 本机脱敏',
+      cardFoot: model.bill && model.quadrant ? model.quadrants[model.quadrant] : model.profileLabel,
+      quote: model.heroQuote || MINIMAL_FALLBACK_QUOTE,
+      quadrants: model.quadrants,
+      stampedKey: model.quadrant,
+      siteLabel: REPO_LABEL,
+      disclaimer: '本机单设备估算，非官方安全或封禁判定',
+      qr: model.qr,
+    }, meme);
   }
 
   function drawShareCard(model, meme) {
@@ -1006,15 +907,8 @@
       context.fillStyle = block.style.color || '#1a1a1a';
       context.textBaseline = 'top';
       if (block.qr) {
-        var side = block.style.height, module = side / (model.qr.size + 4);
-        context.fillStyle = '#ffffff';
-        context.fillRect(CARD_PAD, y, side, side);
-        context.fillStyle = '#000000';
-        model.qr.rows.forEach(function (row, r) {
-          for (var c = 0; c < row.length; c += 1) if (row[c] === '1') {
-            context.fillRect(CARD_PAD + (c + 2) * module, y + (r + 2) * module, Math.ceil(module), Math.ceil(module));
-          }
-        });
+        var side = block.style.height;
+        receipt.drawQr(context, model.qr, CARD_PAD, y, side);
         context.fillStyle = block.style.color;
         context.fillText('扫码打开 ' + REPO_LABEL + ' 自测', CARD_PAD + side + 16, y + 20);
         context.fillText('Dario = Claude 母公司 Anthropic CEO', CARD_PAD + side + 16, y + 48);

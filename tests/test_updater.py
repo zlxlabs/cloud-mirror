@@ -324,6 +324,7 @@ class InstallerTests(Fixture):
         skill.write_text('updated', encoding='utf-8')
         self.installer('--refresh', copy_mode=True)
         self.assertEqual((target / 'SKILL.md').read_text(encoding='utf-8'), 'updated')
+        self.assertEqual((target / 'docs/receipt.js').read_bytes(), (self.app / 'docs/receipt.js').read_bytes())
         old = self.snapshot(target)
         self.assertIn('Not a Git installation', self.cli('--upgrade', cwd=target, code=2).stderr)
         self.assertEqual(self.snapshot(target), old)

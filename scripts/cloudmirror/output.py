@@ -175,6 +175,7 @@ def render_offline_html(report, assets_dir):
     template = _asset(assets_dir, 'report.html')
     style = _asset(assets_dir, 'styles.css', 'style')
     data = _asset(assets_dir, 'data.js', 'script')
+    receipt = _asset(assets_dir, 'receipt.js', 'script')
     app = _asset(assets_dir, 'app.js', 'script')
     memes = _memes_payload(assets_dir)
     payload = json.dumps(report, ensure_ascii=False, allow_nan=False).translate(_INLINE_ESCAPES)
@@ -187,6 +188,7 @@ def render_offline_html(report, assets_dir):
         mount + '</script>': mount + payload + '</script>',
         meme_mount + '</script>': meme_mount + memes + '</script>',
         '<script src="data.js"></script>': f'<script>\n{data}\n</script>',
+        '<script src="receipt.js"></script>': f'<script>\n{receipt}\n</script>',
         '<script src="app.js"></script>': f'<script>\n{app}\n</script>',
     }
     if any(template.count(slot) != 1 for slot in slots):
