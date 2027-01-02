@@ -313,7 +313,8 @@ class DiagnosticsTests(unittest.TestCase):
         for env_map, present, scheme, no_proxy in cases:
             with self.subTest(scheme=scheme):
                 with patch.dict(os.environ, env_map, clear=True), \
-                     patch.object(diagnostics.platform, 'node', return_value='CANARY-HOSTNAME-XYZ'):
+                     patch('platform.node', return_value='CANARY-HOSTNAME-XYZ'), \
+                     patch('socket.gethostname', side_effect=AssertionError('socket.gethostname must not be called')):
                     report = diagnostics.render_bug_report(ROOT, ROOT / 'rules', error_code='CANARY invalid code!')
                     data = diagnostics.collect_diagnostics(ROOT, ROOT / 'rules', error_code='CANARY invalid code!')
                 self.assertNotIn('secret-host', report)
@@ -330,6 +331,41 @@ class DiagnosticsTests(unittest.TestCase):
         self.assertTrue(truncated)
         self.assertEqual(url, 'https://github.com/zlxlabs/cloud-mirror/issues/new?template=bug-report.yml')
         self.assertLessEqual(len(url), 2000)
+
+    def test_windows_branch_avoids_platform_uname_and_socket_gethostname(self):
+        from types import SimpleNamespace
+
+        blocked = AssertionError('must not invoke platform uname/release/machine/system/version or socket.gethostname')
+        cases = [
+            ({'PROCESSOR_ARCHITECTURE': 'AMD64'}, SimpleNamespace(major=10, minor=0, build=26100), '11', 'x86_64'),
+            ({'PROCESSOR_ARCHITECTURE': 'x86', 'PROCESSOR_ARCHITEW6432': 'ARM64'}, SimpleNamespace(major=10, minor=0, build=19045), '10', 'arm64'),
+            ({'PROCESSOR_ARCHITECTURE': 'x86'}, SimpleNamespace(major=6, minor=3, build=9600), '6', 'x86'),
+        ]
+        for env_map, fake_ver, expected_rel, expected_arch in cases:
+            with self.subTest(expected_rel=expected_rel, expected_arch=expected_arch):
+                with patch.object(diagnostics.sys, 'platform', 'win32'), \
+                     patch.object(diagnostics.sys, 'getwindowsversion', return_value=fake_ver, create=True), \
+                     patch.dict(os.environ, env_map, clear=True), \
+                     patch('platform.uname', side_effect=blocked), \
+                     patch('platform.release', side_effect=blocked), \
+                     patch('platform.machine', side_effect=blocked), \
+                     patch('platform.system', side_effect=blocked), \
+                     patch('platform.version', side_effect=blocked), \
+                     patch('socket.gethostname', side_effect=blocked):
+                    data = diagnostics.collect_diagnostics(ROOT, ROOT / 'rules')
+                self.assertEqual(data['os'], 'windows')
+                self.assertEqual(data['os_release_short'], expected_rel)
+                self.assertEqual(data['arch'], expected_arch)
+
+        with patch.object(diagnostics.sys, 'platform', 'win32'), \
+             patch.object(diagnostics.sys, 'getwindowsversion', return_value=SimpleNamespace(major=10, minor=0, build=22000), create=True), \
+             patch.dict(os.environ, {}, clear=True), \
+             patch('platform.uname', side_effect=blocked), \
+             patch('platform.release', side_effect=blocked), \
+             patch('platform.machine', side_effect=blocked), \
+             patch('socket.gethostname', side_effect=blocked):
+            data = diagnostics.collect_diagnostics(ROOT, ROOT / 'rules')
+        self.assertIn(data['arch'], ('32bit', '64bit'))
 
 
 class CLIIsolationAndBoundaryTests(unittest.TestCase):

@@ -2,9 +2,9 @@
 
 import json
 import os
-import platform
 import re
 import shlex
+import struct
 import sys
 from pathlib import Path
 from urllib.parse import urlencode
@@ -160,25 +160,47 @@ def _assets_ok(root, rules_dir):
     return assets
 
 
+_WIN_ARCH_MAP = {
+    'amd64': 'x86_64',
+    'x64': 'x86_64',
+    'x86_64': 'x86_64',
+    'arm64': 'arm64',
+    'aarch64': 'arm64',
+    'x86': 'x86',
+    'i386': 'x86',
+    'i686': 'x86',
+}
+
+
 def _os_info():
-    raw_sys = platform.system().lower()
-    if raw_sys in ('linux', 'darwin', 'windows'):
-        os_name = raw_sys
+    # Avoid platform.uname()/release()/machine(): on Windows they call socket.gethostname().
+    if sys.platform == 'win32':
+        os_name = 'windows'
+        try:
+            winver = sys.getwindowsversion()
+            os_release_short = '11' if winver.major == 10 and winver.build >= 22000 else str(winver.major)
+        except AttributeError:
+            os_release_short = 'unknown'
+        raw_arch = (os.environ.get('PROCESSOR_ARCHITEW6432') or os.environ.get('PROCESSOR_ARCHITECTURE') or '').strip().lower()
+        arch = _WIN_ARCH_MAP.get(raw_arch) or f'{struct.calcsize("P") * 8}bit'
+        return os_name, os_release_short, arch
+
+    if sys.platform == 'darwin':
+        os_name = 'darwin'
+    elif sys.platform.startswith('linux'):
+        os_name = 'linux'
     else:
         os_name = 'other'
 
-    raw_release = ''
-    if os_name == 'darwin':
-        raw_release = platform.mac_ver()[0] or platform.release()
-    elif os_name == 'windows':
-        raw_release = platform.version() or platform.release()
+    if hasattr(os, 'uname'):
+        uname = os.uname()
+        match = _MAJOR_VERSION_RE.match(str(uname.release).strip())
+        os_release_short = match.group(1) if match else 'unknown'
+        raw_arch = str(uname.machine).lower()
+        arch = raw_arch if _SAFE_TOKEN_RE.fullmatch(raw_arch) else 'unknown'
     else:
-        raw_release = platform.release()
-    match = _MAJOR_VERSION_RE.match(str(raw_release).strip())
-    os_release_short = match.group(1) if match else 'unknown'
-
-    raw_arch = platform.machine().lower()
-    arch = raw_arch if _SAFE_TOKEN_RE.fullmatch(raw_arch) else 'unknown'
+        os_release_short = 'unknown'
+        arch = f'{struct.calcsize("P") * 8}bit'
     return os_name, os_release_short, arch
 
 
