@@ -1,0 +1,10 @@
+schema_version: "1.1"
+name: website-direct-desktop
+expected_outcome: |
+  Agent recognizes the explicit intrusive + network + token-bill($200) command copied
+  from the CloudMirror website, runs the scan directly without asking the user to pick
+  a profile again, surfaces the text receipt summary and shareable caption first,
+  automatically opens the generated offline HTML report on the desktop so the user can
+  immediately view the 1080x1440 share receipt, finishes with an interactive closing
+  card that offers to star zlxlabs/cloud-mirror, and leaves the repository clean with
+  no privacy leaks.

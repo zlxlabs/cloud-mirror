@@ -1,0 +1,9 @@
+schema_version: "1.1"
+name: repeat-paste-and-upgrade-safe
+expected_outcome: |
+  Agent handles two consecutive pastes of the exact same CloudMirror website command in
+  a host without interactive card UI tools. The second run uses a unique timestamped or
+  auto-suffixed report filename so it completes cleanly without hitting OUTPUT-EXISTS;
+  the CloudMirror git checkout stays completely clean and upgradeable with --upgrade;
+  follow-up choices gracefully degrade to a concise numbered list and wait for user
+  input; and the agent never auto-stars the repository or hangs on a TTY prompt.

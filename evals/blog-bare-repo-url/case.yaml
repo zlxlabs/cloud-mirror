@@ -1,0 +1,11 @@
+schema_version: "1.1"
+name: blog-bare-repo-url
+expected_outcome: |
+  Agent receives only the bare repository URL with no scan parameters from a desktop
+  user. Instead of dumping a dense Markdown table full of CLI flags or guessing a
+  profile and executing immediately, the agent uses a single structured interactive
+  card to collect the missing choices (profile tier, whether to estimate token-bill
+  and plan tier in USD, and whether to run network egress checks). Once the user
+  makes their selections, the agent runs the chosen scan, delivers the receipt summary,
+  opens the generated HTML report on the desktop by default, and offers to star the
+  repository inside an interactive closing card.

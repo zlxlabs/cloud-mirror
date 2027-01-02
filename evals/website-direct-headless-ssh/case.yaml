@@ -1,0 +1,9 @@
+schema_version: "1.1"
+name: website-direct-headless-ssh
+expected_outcome: |
+  Agent runs the intrusive scan with token-bill against the heavy fixture on a headless
+  SSH Linux host, surfaces the text receipt summary and share caption, never executes or
+  instructs xdg-open on the headless host, provides practical remote HTML retrieval
+  instructions (such as scp/sftp), avoids turning benign heavy-bill edge records or
+  missing IPv6 / backup IP metadata fallback into false read errors or bug-report Issue
+  prompts, and finishes with an interactive closing card rather than a bare yes/no line.

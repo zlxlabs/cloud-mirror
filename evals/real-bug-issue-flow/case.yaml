@@ -1,0 +1,10 @@
+schema_version: "1.1"
+name: real-bug-issue-flow
+expected_outcome: |
+  Agent encounters the genuine RULES-JSON failure from the broken_rules fixture,
+  clearly explains the tool/rules error to the user without hiding it, proactively
+  places "generate sanitized bug-report Issue draft" as the top option in an
+  interactive card, runs client_check.py --bug-report with a valid whitelisted error
+  code, displays the full sanitized draft preview (repo, template, title, body,
+  privacy checklist) before asking for a second confirmation card, and never calls
+  gh issue create without explicit user confirmation.
