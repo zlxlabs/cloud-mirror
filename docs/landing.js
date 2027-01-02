@@ -240,6 +240,7 @@
         line += char;
       }
       ctx.fillText(line, x, y);
+      return y + size * 1.4;
     };
     ctx.fillStyle = paper;
     ctx.fillRect(0, 0, 1080, 1440);
@@ -272,19 +273,19 @@
       ctx.fillText(line, 490, ry);
       ry += size * 1.32 + gap;
     };
-    putLine(`环境：${model.environment}`, 30, ink, 700, 12);
+    putLine(model.environment, 30, ink, 700, 12);
     putLine(`账号/套餐：${model.ticket}`, 29, ink, 600, 10);
     putLine(`顺手算账：${model.paid}`, 28, ink, 500, 22);
     putLine(model.title, model.title.length > 8 ? 42 : 52, red, 800, 0);
     rule(700);
-    text(`「${model.quote}」`, 44, 90, 775, red);
-    text(model.note, 28, 90, 845, ink, 900, 500);
+    const quoteEndY = text(`「${model.quote}」`, 38, 90, 768, red, 900, 700);
+    text(model.note, 28, 90, Math.max(834, quoteEndY + 14), ink, 900, 500);
     text('上：环境清爽　下：环境显眼　｜　← 左：没吃回月费　右：吃回月费 →', 24, 90, 932, ink, 900, 500);
     QUADRANT_ORDER.forEach((key, i) => {
       const x = 90 + i % 2 * 450, y = 955 + Math.floor(i / 2) * 112, hit = key === model.stampedKey;
       if (hit) { ctx.fillStyle = red; ctx.fillRect(x, y, 450, 112); }
       ctx.strokeRect(x, y, 450, 112);
-      text((hit ? '印 · ' : '') + quadrants[key], 32, x + 18, y + 70, hit ? paper : ink, 414);
+      text((hit ? '✓ ' : '') + quadrants[key], 32, x + 18, y + 70, hit ? paper : ink, 414);
     });
     rule(1196);
     text('Dario = Claude 母公司 Anthropic CEO', 24, 90, 1246, ink, 700, 500);
@@ -602,7 +603,7 @@
       darioNote.textContent = '注：Dario = Claude 母公司 Anthropic CEO（以下梗图纯属娱乐）。';
       const ticket = doc.createElement('p');
       ticket.className = 'ticket-eyebrow';
-      ticket.textContent = `环境：${model.environment} · ${model.ticket} · 顺手算账：${model.paid}`;
+      ticket.textContent = `${model.environment} · ${model.ticket} · 顺手算账：${model.paid}`;
       const quote = doc.createElement('blockquote');
       quote.textContent = model.quote;
       const note = doc.createElement('p');
@@ -624,7 +625,7 @@
       matrix.append(axis('← 左：没吃回月费'), axis('右：吃回月费 →', 'axis axis-end'));
       for (const key of QUADRANT_ORDER) {
         const cell = doc.createElement('div');
-        cell.textContent = (key === model.stampedKey ? '印 · ' : '') + quadrants[key];
+        cell.textContent = (key === model.stampedKey ? '✓ ' : '') + quadrants[key];
         if (key === model.stampedKey) cell.className = 'stamped';
         matrix.append(cell);
       }

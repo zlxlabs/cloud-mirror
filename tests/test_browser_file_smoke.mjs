@@ -310,7 +310,7 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     assert.deepEqual(await js(`['Ultra', 'Pro', 'Max'].map(name => {
       [...document.querySelectorAll('.plan-pills button')].find(node => node.textContent.startsWith(name)).click();
       return [document.querySelector('.bill-ratio').textContent, document.querySelector('.stamped').textContent];
-    })`), [['月费 $200 · 0.9×', '印 · Dario 天使投资人'], ['月费 $20 · 9.0×', '印 · 顶风干饭人'], ['月费 $100 · 1.8×', '印 · 顶风干饭人']]);
+    })`), [['月费 $200 · 0.9×', '✓ Dario 天使投资人'], ['月费 $20 · 9.0×', '✓ 顶风干饭人'], ['月费 $100 · 1.8×', '✓ 顶风干饭人']]);
     await js(`document.querySelector('.technical').open = true`);
     const networkText = await js(`document.querySelector('.network-qc').innerText`);
     for (const text of ['claude.ai', '401', 'HKG', '时区', 'IPv4', 'IPv6', '跨国分裂', '机房', '权威 DNS', 'WebRTC', 'ipqc.cc/claude']) {
@@ -558,12 +558,12 @@ runpy.run_path(sys.argv[0], run_name='__main__')
       assert.deepEqual([actualKey, actualTitle, width, height, samePng, filename, meme, memeWidth], [key, title, 1080, 1440, true, 'cloudmirror-receipt.png', `${memeKey}.webp`, 420]);
       pngs.add(await js(`document.querySelector('.receipt-preview img').src`));
       assert.deepEqual(cells.slice(0, 2), ['← 左：没吃回月费', '右：吃回月费 →']);
-      assert.deepEqual(cells.slice(2, 6).map((text) => text.replace('印 · ', '')), ['Dario 最爱 VIP', '把 Dario 吃破产宗师', 'Dario 天使投资人', '顶风干饭人']);
+      assert.deepEqual(cells.slice(2, 6).map((text) => text.replace('✓ ', '')), ['Dario 最爱 VIP', '把 Dario 吃破产宗师', 'Dario 天使投资人', '顶风干饭人']);
       if (stamped) {
-        assert.equal(cells.filter((text) => text.startsWith('印 · ')).length, 1);
-        assert.equal(cells.find((text) => text.startsWith('印 · ')), `印 · ${title}`);
+        assert.equal(cells.filter((text) => text.startsWith('✓ ')).length, 1);
+        assert.equal(cells.find((text) => text.startsWith('✓ ')), `✓ ${title}`);
       } else {
-        assert.equal(cells.filter((text) => text.startsWith('印 · ')).length, 0);
+        assert.equal(cells.filter((text) => text.startsWith('✓ ')).length, 0);
       }
       assert.ok(eyebrow.includes(ticket), eyebrow);
       if (key.startsWith('unknown')) {
@@ -582,7 +582,9 @@ runpy.run_path(sys.argv[0], run_name='__main__')
       const drawn = await js(`cardText.splice(0).join(' | ')`);
       assert.ok(drawn.includes(title) && drawn.includes(ticket), 'receipt prints title and ticket');
       assert.ok(drawn.includes('CLAUDE 风控体检小票') && drawn.includes('CLOUDMIRROR 云镜 · RISK CHECK') && drawn.includes('Dario = Claude 母公司 Anthropic CEO') && drawn.includes('cloudmirror.zlxlabs.com'));
-      assert.ok(drawn.indexOf('环境：') < drawn.indexOf('账号/套餐：') && drawn.indexOf('账号/套餐：') < drawn.indexOf('顺手算账：'), 'receipt lists environment before account and bonus bill');
+      assert.equal(drawn.includes('环境：环境'), false, 'receipt must not duplicate 环境： prefix');
+      assert.equal(drawn.includes('印 · '), false, 'receipt must use ✓ instead of 印 · ');
+      assert.ok(drawn.indexOf('环境') < drawn.indexOf('账号/套餐：') && drawn.indexOf('账号/套餐：') < drawn.indexOf('顺手算账：'), 'receipt lists environment before account and bonus bill');
       for (const leak of ['代理、转发或开发调试工具', 'hosts 覆盖或自定义根证书', '容器、虚拟机或托管机器', '语言、地区或设备状态有变化', '独立网关或有自定义 DNS']) {
         assert.equal(drawn.includes(leak), false, `receipt must not print the chosen items: ${leak}`);
       }

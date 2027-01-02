@@ -647,7 +647,7 @@
       push('象限印章 · ' + (model.quadrants[model.quadrant] || '资料不足，暂不盖章'),
         { size: 17, weight: 700, color: '#a52e1c', gapBefore: 18 });
       QUADRANT_ORDER.forEach((key, index) => {
-        blocks.push({ text: (key === model.quadrant ? '印 · ' : '') + model.quadrants[key], cell: index,
+        blocks.push({ text: (key === model.quadrant ? '✓ ' : '') + model.quadrants[key], cell: index,
           style: { size: 17, weight: 700, color: key === model.quadrant ? '#fff9ed' : '#25221c', gapBefore: 0 } });
       });
     }
@@ -802,7 +802,7 @@
       ctx.strokeStyle = '#9b8d78';
       ctx.lineWidth = 2;
       ctx.strokeRect(x, y, 450, 112);
-      put((hit ? '印 · ' : '') + model.quadrants[key], 30, x + 22, y + 66, hit ? paper : ink, 700, 406);
+      put((hit ? '✓ ' : '') + model.quadrants[key], 30, x + 22, y + 66, hit ? paper : ink, 700, 406);
     });
     put('上两格：环境清爽　·　下两格：环境显眼', 21, 90, 1148, muted, 500, 900);
 
@@ -1079,7 +1079,7 @@
         el(doc, 'div', { className: 'axis', text: '← 左：没吃回月费' }),
         el(doc, 'div', { className: 'axis axis-end', text: '右：吃回月费 →' }),
         ...QUADRANT_ORDER.map((key) => el(doc, 'div', {
-          className: key === model.quadrant ? 'stamped' : null, text: (key === model.quadrant ? '印 · ' : '') + model.quadrants[key],
+          className: key === model.quadrant ? 'stamped' : null, text: (key === model.quadrant ? '✓ ' : '') + model.quadrants[key],
         })),
         el(doc, 'div', { className: 'axis axis-row', text: '上两格：环境清爽 · 下两格：环境显眼' }),
       ]);
