@@ -400,7 +400,7 @@ test('self-check receipts, environment readout and Agent prompts follow the lock
   assert.equal(freeBanned.regionHot, false);
   assert.equal(freeBanned.costChip, '免费号 $0');
   assert.equal(freeBanned.appleTax, false);
-  assert.match(freeBanned.shares[0], /^「[^」]+」\n\n封号记录：免费号 \$0 秒封（Dario 天使投资人）\n你好，我的新加坡朋友\n刚被封或准备买？10 秒查雷点：cloudmirror\.dev$/);
+  assert.match(freeBanned.shares[0], /^「[^」]+」\n\n封号记录：免费号 \$0 秒封（零元体验风控）\n你好，我的新加坡朋友\n刚被封或准备买？10 秒查雷点：cloudmirror\.dev$/);
   assert.match(freeBanned.note, /无需退款/);
   assert.doesNotMatch(freeBanned.note, /不退月费|比例退款/);
   const freeBannedBusted = receiptModel(plans, quadrants, 'prospect', 'under', ['local_tools', 'virtual_host'], 'cli', '', { banned: true, region: 'SG' });
@@ -1227,6 +1227,32 @@ test('apple tax and overhead cost breakdown, placeholders, quote pools, and capt
   assert.deepEqual([pubOhUnder.costChip, pubOhUnder.extraChip], ['总投入 $280', '官价 $200 · 损耗 $80']);
   assert.equal(pubOhUnder.quote, formatQuote(rq.overhead_under[0], 280, { baseUsd: 200, overheadUsd: 80 }));
   assert.match(pubOhUnder.shares[0], /总投入 \$280（官价 \$200 \+ 损耗 \$80）/);
+  // Public quiz multi-account ban counts (1 / 3 / 4), clamping, and cumulative overhead breakdown.
+  const pubBan1 = receiptModel(plans, quadrants, 'Ultra', 'lv0', [], 'cli', '', { banned: true, planKey: 'Ultra', bannedCount: 1 });
+  assert.deepEqual([pubBan1.bannedCount, pubBan1.usd, pubBan1.tierName, pubBan1.costChip, pubBan1.heroValue], [1, 200, 'Dario 天使投资人', '月付 $200', '血亏 $200']);
+  const pubBan3 = receiptModel(plans, quadrants, 'Ultra', 'lv0', [], 'cli', '', { banned: true, planKey: 'Ultra', bannedCount: 3 });
+  assert.deepEqual([pubBan3.bannedCount, pubBan3.usd, pubBan3.tierName, pubBan3.banPlanLabel, pubBan3.costChip, pubBan3.heroValue, pubBan3.ticket], [3, 600, 'Dario 连续天使投资人', 'Ultra', '已封 3 号 · 单号 $200', '血亏 $600', 'Ultra $200/月 × 3 = 血亏 $600']);
+  assert.match(pubBan3.shares[0], /封号战损：血亏 \$600（Dario 连续天使投资人）/);
+  const pubBan4 = receiptModel(plans, quadrants, 'Pro', 'lv0', [], 'cli', '', { banned: true, planKey: 'Pro', bannedCount: 4 });
+  assert.deepEqual([pubBan4.bannedCount, pubBan4.usd, pubBan4.tierName], [4, 80, 'Dario 领投股东']);
+  assert.match(pubBan4.shares[0], /封号战损：血亏 \$80（Dario 领投股东）/);
+  const pubOhBan3 = receiptModel(plans, quadrants, 'Ultra', 'lv0', [], 'cli', '', { banned: true, planKey: 'Ultra', appleTax: true, extraUsd: 30, bannedCount: 3, quoteIndex: 2 });
+  assert.deepEqual(
+    [pubOhBan3.bannedCount, pubOhBan3.usd, pubOhBan3.baseUsd, pubOhBan3.overheadUsd, pubOhBan3.costChip, pubOhBan3.extraChip, pubOhBan3.heroValue, pubOhBan3.tierName],
+    [3, 840, 600, 240, '封 3 号 · 实掏 $840', '官价 $600 · 损耗 $240', '血亏 $840', 'Dario 连续天使投资人'],
+  );
+  assert.equal(pubOhBan3.ticket, 'Ultra 苹果税 $250 + 配套 $30 = 实付 $280/月 × 3 = 血亏 $840');
+  assert.equal(pubOhBan3.quote, formatQuote(rq.banned_overhead[2], 840, { baseUsd: 600, overheadUsd: 240 }));
+  assert.match(pubOhBan3.note, /Claude 只收官价 \$600；多出的 \$240/);
+  assert.match(pubOhBan3.shares[0], /封号总战损：血亏 \$840（官价 \$600 \+ 苹果税\/配套损耗 \$240，Dario 连续天使投资人）/);
+  const pubFreeBan3 = receiptModel(plans, quadrants, 'prospect', 'lv0', [], 'cli', '', { banned: true, planKey: 'prospect', bannedCount: 3 });
+  assert.deepEqual([pubFreeBan3.bannedCount, pubFreeBan3.usd, pubFreeBan3.tierName, pubFreeBan3.costChip, pubFreeBan3.heroValue, pubFreeBan3.ticket], [3, null, '零元体验风控', '已封 3 个 · 免费号 $0', '已封 3 个 · $0', '已封 3 个免费号 $0']);
+  assert.match(pubFreeBan3.shares[0], /封号记录：免费号 \$0 秒封（零元体验风控）/);
+  for (const [raw, expected] of [[0, 1], [-2, 1], ['', 1], ['abc', 1], [3.9, 3], [120, 99]]) {
+    assert.equal(receiptModel(plans, quadrants, 'Ultra', 'lv0', [], 'cli', '', { banned: true, planKey: 'Ultra', bannedCount: raw }).bannedCount, expected, `clamp ${String(raw)}`);
+  }
+  assert.equal(receiptModel(plans, quadrants, 'Ultra', 'lv0', [], 'cli', '', { banned: false, planKey: 'Ultra', bannedCount: 5 }).bannedCount, 1);
+  assert.equal(receiptModel(plans, quadrants, 'banned', 'lv0', [], 'cli', '', { bannedCount: 5 }).bannedCount, 1);
   // Old misleading attributions are removed from receipt_quotes.
   const rqText = JSON.stringify(rq);
   for (const stale of ['Dario 收钱挺快', '交了 {usd} 还要配网络', '给 Anthropic 交房租', '连订个 {usd} 月卡']) {
@@ -1344,17 +1370,18 @@ test('full state-space formal invariant check (I1-I8) across landing and offline
     ['apple_and_extra', true, 30],
   ];
   const landingUsages = [
-    ['prospect', 'prospect', 'lv0', false],
-    ['under', 'Ultra', 'lv1', false],
-    ['over', 'Ultra', 'lv3', false],
-    ['banned_free', 'prospect', 'lv0', true],
-    ['banned_1', 'Ultra', 'lv0', true],
+    ['prospect', 'prospect', 'lv0', false, 1],
+    ['under', 'Ultra', 'lv1', false, 1],
+    ['over', 'Ultra', 'lv3', false, 1],
+    ['banned_free', 'prospect', 'lv0', true, 1],
+    ['banned_1', 'Ultra', 'lv0', true, 1],
+    ['banned_3', 'Ultra', 'lv0', true, 3],
   ];
   for (const [envId, envSel, envOpt] of landingEnvs) {
-    for (const [uId, planKey, usage, isBanned] of landingUsages) {
+    for (const [uId, planKey, usage, isBanned, bannedCount] of landingUsages) {
       for (const [cId, appleTax, extraUsd] of landingCosts) {
         const m = receiptModel(plans, quadrants, planKey, usage, envSel, 'cli', '', {
-          ...envOpt, banned: isBanned, planKey, appleTax, extraUsd, region: 'SG', quoteIndex: stateCount,
+          ...envOpt, banned: isBanned, bannedCount, planKey, appleTax, extraUsd, region: 'SG', quoteIndex: stateCount,
         });
         const tone = m.banned || m.key.startsWith('check_') ? 'check' : m.key.startsWith('steady_') ? 'steady' : 'unknown';
         const isFree = m.freeAccount;
@@ -1365,7 +1392,10 @@ test('full state-space formal invariant check (I1-I8) across landing and offline
           heroEyebrow: m.banned ? '封号战损（通常不退月费）' : m.freeAccount ? '还没买 · 先看避坑' : '月费回本倍率 · 自估',
           heroValue: m.heroValue, rankLabel: m.banned && m.freeAccount ? '零元体验风控' : m.tierName,
           subLine: m.banned
-            ? (m.freeAccount ? '先查清环境再重开' : m.overheadUsd > 0 ? `官价 $${m.baseUsd} + 苹果税/配套损耗 $${m.overheadUsd}（血本无归）` : `${m.costChip} · 血本无归`)
+            ? (m.freeAccount ? '先查清环境再重开'
+              : m.overheadUsd > 0 ? `官价 $${m.baseUsd} + 苹果税/配套损耗 $${m.overheadUsd}（血本无归）`
+              : m.bannedCount > 1 ? `${m.bannedCount} 个 ${m.banPlanLabel || '账号'} · 累计血亏 $${m.usd}`
+              : `${m.costChip} · 血本无归`)
             : m.freeAccount ? '钱还在兜里 · 先看清楚' : m.overheadUsd > 0 ? `官价 $${m.baseUsd} + 损耗 $${m.overheadUsd} · 自估 ${m.heroValue}` : `${m.costChip} · ${m.title}`,
           cardFoot: m.environment, quote: m.quote, quadrants, stampedKey: m.stampedKey,
           candidateKeys: m.candidateKeys, axisLine: m.axisLine, showQuadrants: m.showQuadrants,
@@ -1476,5 +1506,5 @@ test('full state-space formal invariant check (I1-I8) across landing and offline
       }
     }
   }
-  assert.ok(stateCount >= 80, `expected >= 80 exhaustive states, checked ${stateCount}`);
+  assert.equal(stateCount, 231, `expected 231 exhaustive states (96 landing + 135 offline), checked ${stateCount}`);
 });

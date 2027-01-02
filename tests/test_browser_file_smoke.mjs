@@ -1042,6 +1042,69 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     await js(`document.querySelector('#hero-banned-jump').click()`);
     assert.equal(await js(`document.querySelector('#quiz-stage').dataset.quadrant`), 'banned');
     assert.match(await js(`document.querySelector('.appeal-card')?.textContent || ''`), /reportaproblem\.apple\.com[\s\S]*Anthropic 消费条款/);
+    // Verify landing multi-account ban count UI: quick buttons, live custom input without losing focus, rank upgrade, overhead total, hidden outside banned mode.
+    const banUi = await js(`(async () => {
+      const waitDrawn = async (pred) => {
+        const end = Date.now() + 3000;
+        while (Date.now() < end) {
+          const text = cardText.join(' ');
+          if (pred(text)) return text;
+          await new Promise((r) => setTimeout(r, 25));
+        }
+        return cardText.join(' ');
+      };
+      const hasWrap = !!document.querySelector('.ban-count-wrap');
+      const quickLabels = [...document.querySelectorAll('.ban-count-row button[data-ban-count]')].map((b) => b.textContent);
+      cardText.length = 0;
+      document.querySelector('[data-ban-count="3"]').click();
+      const threeDrawn = await waitDrawn((t) => t.includes('血亏 $600'));
+      const threeChips = [...document.querySelectorAll('.status-chips .status-chip')].map((n) => n.textContent);
+      const threePressed = [...document.querySelectorAll('[data-ban-count]')].filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.dataset.banCount);
+      const custom = document.querySelector('#quiz-ban-count');
+      custom.focus();
+      cardText.length = 0;
+      custom.value = '4';
+      custom.dispatchEvent(new Event('input', { bubbles: true }));
+      const keptFocus = document.activeElement === custom;
+      const fourDrawn = await waitDrawn((t) => t.includes('血亏 $800'));
+      const fourChips = [...document.querySelectorAll('.status-chips .status-chip')].map((n) => n.textContent);
+      const fourPressed = [...document.querySelectorAll('[data-ban-count]')].filter((b) => b.getAttribute('aria-pressed') === 'true').length;
+      document.querySelector('[data-ban-count="3"]').click();
+      const apple = document.querySelector('#quiz-apple');
+      if (!apple.checked) apple.click();
+      const extra = document.querySelector('#quiz-extra');
+      cardText.length = 0;
+      extra.value = '30';
+      extra.dispatchEvent(new Event('input', { bubbles: true }));
+      const oh3Drawn = await waitDrawn((t) => t.includes('血亏 $840'));
+      const oh3Note = document.querySelector('.receipt-note')?.textContent || '';
+      let copied = '';
+      navigator.clipboard.writeText = (t) => { copied = t; return Promise.resolve(); };
+      document.querySelectorAll('.quiz-actions button')[1].click();
+      await Promise.resolve();
+      // Reset ban count/apple/extra and switch to active to verify ban count UI hides cleanly.
+      document.querySelector('[data-ban-count="1"]').click();
+      document.querySelector('#quiz-extra').value = '';
+      document.querySelector('#quiz-extra').dispatchEvent(new Event('input', { bubbles: true }));
+      if (document.querySelector('#quiz-apple').checked) document.querySelector('#quiz-apple').click();
+      document.querySelector('[data-quiz-block="status"] .quiz-options').children[1].click();
+      const hiddenInActive = !document.querySelector('.ban-count-wrap');
+      return { hasWrap, quickLabels, threeDrawn, threeChips, threePressed, keptFocus, fourDrawn, fourChips, fourPressed, oh3Drawn, oh3Note, copied, hiddenInActive };
+    })()`);
+    assert.equal(banUi.hasWrap, true, 'landing banned mode shows ban count block');
+    assert.deepEqual(banUi.quickLabels, ['1 个', '2 个', '3 个', '5 个']);
+    assert.deepEqual(banUi.threePressed, ['3']);
+    assert.match(banUi.threeChips[1], /Ultra \$200\/月 × 3 = 血亏 \$600/);
+    assert.equal(banUi.threeChips[2], 'Dario 连续天使投资人');
+    assert.ok(banUi.threeDrawn.includes('血亏 $600') && banUi.threeDrawn.includes('已封 3 号 · 单号 $200') && banUi.threeDrawn.includes('Dario 连续天使投资人') && banUi.threeDrawn.includes('3 个 Ultra · 累计血亏 $600'));
+    assert.equal(banUi.keptFocus, true, 'custom ban count input keeps focus while typing');
+    assert.equal(banUi.fourPressed, 0, 'custom value 4 clears preset button selection');
+    assert.equal(banUi.fourChips[2], 'Dario 领投股东');
+    assert.ok(banUi.fourDrawn.includes('血亏 $800') && banUi.fourDrawn.includes('Dario 领投股东'));
+    assert.ok(banUi.oh3Drawn.includes('血亏 $840') && banUi.oh3Drawn.includes('封 3 号 · 实掏 $840') && banUi.oh3Drawn.includes('官价 $600 + 苹果税/配套损耗 $240（血本无归）'));
+    assert.match(banUi.oh3Note, /Claude 只收官价 \$600；多出的 \$240/);
+    assert.match(banUi.copied, /封号总战损：血亏 \$840（官价 \$600 \+ 苹果税\/配套损耗 \$240，Dario 连续天使投资人）/);
+    assert.equal(banUi.hiddenInActive, true, 'active mode hides ban count block');
     // One-screen self-check: status -> env -> plan -> usage (8 tiers, hidden for prospect/banned).
     const heroCheck = await js(`(() => {
       const box = document.querySelector('.hero-sample');
