@@ -3,11 +3,11 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>CloudMirror 云镜 · Claude 桌面版偷偷查了你的电脑什么？185 项检查逐条说清</title>
-<meta name="description" content="旧版 Claude 桌面应用内置 185 项本机环境检查，12 月测试已停。CloudMirror 是免费开源的只读自查工具：讲清每项检查看什么、你电脑上有哪些同类信号。不预测封号，不上传数据。">
+<title>CloudMirror 云镜 · 你的 Claude 月费吃回本了吗？顺手查清本机与网络风控线索</title>
+<meta name="description" content="免费开源的只读自查工具：按本机记录估算近 30 天 Claude 月费吃回本没，看清电脑和网络留下了哪些风控线索，支持换机前后对比。不预测封号，不上传数据。">
 <link rel="canonical" href="https://cloudmirror.zlxlabs.com/">
-<meta property="og:title" content="CloudMirror 云镜 · Claude 桌面版偷偷查了你的电脑什么？">
-<meta property="og:description" content="185 项检查逐条说清。免费开源、只读自查工具，不预测封号，不上传数据。">
+<meta property="og:title" content="CloudMirror 云镜 · 你的 Claude 月费吃回本了吗？">
+<meta property="og:description" content="免费开源、只读自查：10 秒尝鲜小票、本机 30 天回本账单与换机前后对比。不预测封号，不上传数据。">
 <meta property="og:url" content="https://cloudmirror.zlxlabs.com/">
 <meta property="og:image" content="https://cloudmirror.zlxlabs.com/og-card.png">
 <meta property="og:type" content="website">
@@ -24,83 +24,139 @@
 <header class="landing-nav wrap">
   <a class="landing-brand" href="#main"><span aria-hidden="true">云</span> CloudMirror 云镜</a>
   <nav aria-label="页面导航">
-    <a href="#quiz">60 秒自测</a><a href="#agent-copy">给 Agent 自查</a><a href="#lab">证据实验室</a><a href="#articles">读原文</a>
+    <a href="#quiz">10 秒自测</a><a href="#agent-copy">本机实测</a><a href="#lab">证据考据</a><a href="#articles">读原文</a>
     <a href="https://github.com/zlxlabs/cloud-mirror">GitHub ★ Star</a>
   </nav>
 </header>
 <main id="main" class="wrap">
   <section class="scene hero" aria-labelledby="hero-title">
-    <div class="hero-copy">
-      <p class="scene-index">01 / 发生了什么</p>
-      <h1 id="hero-title">Claude 桌面版偷偷查了你的电脑什么？<span>185 项检查，逐条说清。</span></h1>
-      <p class="hero-lead">2026 年 12 月，安全研究者逆向了<strong>旧版 Claude 桌面应用</strong>，发现它内置一套 185 项的本机环境检查。Anthropic 已在 <strong>12 月 27 日停止</strong>这项桌面测试，并在新版移除。终端版 Claude Code 和网页版<strong>不在</strong>这项测试范围内。<strong>CloudMirror 是一个免费、开源、只读的自查工具</strong>：告诉你这些检查看什么、你的电脑上有哪些同类信号。它不预测封号，也不上传任何东西。</p>
-      <div class="hero-links"><a class="btn btn-primary" href="#quiz">60 秒自测，拿一张小票 ↓</a><a class="btn" href="#agent-copy">让 Agent 替我自查本机</a></div>
-      <ul class="faq" aria-label="三个最常问的问题">
-        <li><b>我现在还会被查吗？</b><span>这项桌面测试已停采、对应新版已移除。官方另承认网页与桌面版曾把聊天标题误传给第三方反欺诈服务 Sift，整改中；终端 CLI 不在误传范围内。</span></li>
-        <li><b>查到就会被封吗？</b><span>没有公开证据表明单项命中就封号。平台公布的封禁与申诉总数是全平台数字，不是你个人的概率。</span></li>
-        <li><b>被封能退款吗？</b><span>按官方消费条款：因违规被封不退；其他原因被终止、且是从官网直接购买的，按剩余订阅时间比例退款。</span></li>
-      </ul>
-      <p class="small muted">官方原文：<a href="https://www.anthropic.com/transparency">透明度页 ↗</a> · <a href="https://www.anthropic.com/legal/consumer-terms">消费条款 ↗</a></p>
+    <div class="hero-grid">
+      <div class="hero-copy">
+        <p class="scene-index">01 / 先看懂</p>
+        <h1 id="hero-title">你的 Claude 月费<br>吃回本了吗？<span>顺手看清电脑和网络留下了哪些风控线索。</span></h1>
+        <p class="hero-lead"><strong>CloudMirror（云镜）是免费、开源、只读的本机自查工具</strong>：估算你近 30 天用量值多少钱，列出本机与网络线索，并支持换机前后对比。不预测封号、不上传数据；旧版桌面 185 项检查已于 2026-12-27 停采，证据见第 04 区。</p>
+        <div class="hero-links">
+          <a class="btn btn-primary" href="#quiz">10 秒自测，拿张小票 ↓</a>
+          <a class="btn" href="#agent-copy">去 03 算真实回本账单</a>
+        </div>
+        <p class="small muted hero-dev-jump">开发者？<a href="#lab">直达证据考据与软件字典 (#lab) ↓</a></p>
+      </div>
+      <aside class="hero-sample" aria-label="脱敏实测小票示例预览">
+        <div class="sample-head">
+          <span class="sample-eyebrow">CLOUDMIRROR 云镜 · LOCAL RECEIPT</span>
+          <span class="sample-badge">示例数据</span>
+        </div>
+        <p class="sample-title">CLAUDE 订阅体检小票 · 本机实测版</p>
+        <p class="sample-stamp">LOCAL VERIFIED · 本机实测钢印（示例）</p>
+        <div class="sample-bill">
+          <small>近 30 天估算 · 本机可读 API 等值</small>
+          <div class="sample-bill-row">
+            <strong>$180.00</strong>
+            <span>月费 $200<br><b>0.9× 回本</b></span>
+          </div>
+        </div>
+        <p class="sample-meta">档位：隐私友好型 · 完成核查 9 项 · 不带环境明细</p>
+        <p class="sample-quadrant">示例象限印章：<strong>Dario 天使投资人</strong></p>
+        <p class="sample-foot">示例数值，非你本人结果。<a href="#agent-copy">去 03 跑出你的 1080×1440 PNG ↓</a></p>
+      </aside>
     </div>
+    <ul class="faq" aria-label="三个最常问的问题">
+      <li><b>清缓存、换号或重买会被关联吗？</b><span>清应用缓存只影响软件层标识；系统与硬件层标识、网络出口与付款行为仍在。CloudMirror 支持换机前后对比，把「未变化 / 已变化 / 确认已清除 / 新增 / 不可比」五态分清。</span></li>
+      <li><b>网页版、终端 Claude Code 和桌面版一样吗？</b><span>不一样。12 月那轮 185 项本机检查只在旧版桌面应用里且已于 12-27 停采；网页版受浏览器沙盒限制，官方承认曾误传聊天标题给 Sift（整改中）；终端 CLI 不在该桌面测试范围。</span></li>
+      <li><b>能预测封号或包退款吗？</b><span>不能。服务端评分与关联规则是云端黑盒，本机全绿不等于免封，命中也不等于必封。按官方消费条款：违规封禁不退；其他原因终止且官网直购的按剩余订阅时间比例退。</span></li>
+    </ul>
+    <p class="small muted hero-sources">官方原文：<a href="https://www.anthropic.com/transparency">透明度页 ↗</a> · <a href="https://www.anthropic.com/legal/consumer-terms">消费条款 ↗</a></p>
   </section>
-  <section class="scene" aria-labelledby="evidence-title">
-    <p class="scene-index">02 / 哪些是实锤，哪些只是推测</p>
-    <h2 id="evidence-title">证据分四级，本页只讲前三级</h2>
-    <div class="evidence-grid">
-      <article class="paper ev ev-ab"><span class="ev-grade">A / B</span><h3>官方与源码实锤</h3><p>官方帮助中心承认的事，以及能从旧版安装包里逆向出的代码字段。185 项、12-27 停采、Sift 误传，都在这一级。</p><p class="small muted">能被引用、被复核；不随解读变化。</p></article>
-      <article class="paper ev ev-c"><span class="ev-grade">C</span><h3>限定实测与本地估算</h3><p>一次实机抓包只点名 26 项；本机账单按 API 参考价折算。结论只在当时的版本、样本和条件下成立。</p><p class="small muted">换版本、换机器、换时间都可能不一样。</p></article>
-      <article class="paper ev ev-d"><span class="ev-grade">D</span><h3>云端黑盒，本机看不到</h3><p>服务端如何给信号打分、怎样关联多账号、阈值在哪，没有任何公开证据。本机全绿不能推出免封，命中也不能推出必封。</p><p class="small muted">本页不给「安全分」，也不给封号概率。</p></article>
-    </div>
-    <aside id="report" class="paper offline-route">
-      <h3>想看你自己电脑上的真实结果？不要上传报告。</h3>
-      <p>把上面的指令交给你的 Agent，或在克隆后的仓库运行：</p>
-      <pre class="cli"><code>python3 scripts/client_check.py --scan --offline --token-bill --report-html cloudmirror-local.html</code></pre>
-      <p>双击生成的 HTML 看本机报告：零统计、零外网请求。只想先看界面，可双击仓库里的 <code>docs/report.html</code>。</p>
-    </aside>
-  </section>
+
   <section id="quiz" class="scene" aria-labelledby="quiz-title">
     <span id="simulator" class="anchor-alias"></span>
-    <p class="scene-index">03 / 60 秒自测</p>
-    <h2 id="quiz-title">一屏选完，拿一张你的小票</h2>
-    <p>选套餐、用量、常用入口，再勾你电脑上有的环境项。不用交账号，不用填设备信息；勾选内容只留在这一页的内存里，不写进网址，也不上报统计。</p>
+    <p class="scene-index">02 / 10 秒尝鲜自测</p>
+    <h2 id="quiz-title">一屏选完，先拿一张梗图小票</h2>
+    <p>不用交账号、不读你电脑、不写进网址。勾选只留在内存里，选完立刻给出针对性避坑建议；想看真实美元账单请去第 03 区。</p>
     <div id="quiz-stage" class="quiz-stage paper"></div>
-    <noscript>自测与小票需打开 JavaScript；下方证据与文章仍可阅读。</noscript>
+    <noscript>自测与小票需打开 JavaScript；下方命令与证据仍可阅读。</noscript>
   </section>
-  <section class="scene" aria-labelledby="agent-title">
-    <p class="scene-index">04 / 一键自查</p>
-    <h2 id="agent-title">指令已经写好，所见即所得</h2>
-    <div class="agent-grid">
-      <div class="agent-explain">
-        <p>三档区别只在<strong>你的 Agent 能看本机什么</strong>。两个复选框直接决定指令里有没有对应开关；三档都<strong>不上传报告、不改系统</strong>，也不让 Agent 读对话原句。</p>
-      </div>
-      <div id="agent-copy" class="paper agent-paper">
-        <p class="ticket-eyebrow">本机自查 / AGENT TICKET</p>
-        <h2>选一档，把活交给你的 Agent</h2>
-        <fieldset class="choices profile-choices">
-          <legend class="sr-only">本机自查的隐私档位</legend>
-          <label><input type="radio" name="agent-profile" value="friendly" checked><span><b>① 隐私友好型</b><small>只看语言、时区和会话文件的修改时间</small></span></label>
-          <label><input type="radio" name="agent-profile" value="intrusive"><span><b>② 隐私侵入型</b><small>再加进程、端口、hosts 和设备标识</small></span></label>
-          <label><input type="radio" name="agent-profile" value="shameless"><span><b>③ 臭不要脸型</b><small>再加本地对话的脱敏计数</small></span></label>
-        </fieldset>
-        <fieldset class="choices opt-choices">
-          <legend class="sr-only">可选项</legend>
-          <label><input type="checkbox" id="opt-network"><span><b>顺便查 5 项匿名出口网络</b><small id="opt-network-note">默认不勾：指令带 --offline，全程 0 联网</small></span></label>
-          <label><input type="checkbox" id="opt-bill"><span><b>顺便算近 30 天 Claude Code 回本账单</b><small id="opt-bill-note">默认不勾：不加账单开关</small></span></label>
-          <label class="plan-select"><span><b>账单按哪档月费算</b><small id="bill-plan-note">随账单开关一起生效</small><select id="bill-plan" aria-label="账单月费档位"></select></span></label>
-        </fieldset>
-        <ul id="agent-boundaries" class="boundaries"></ul>
-        <label class="sr-only" for="agent-prompt">完整 Agent 指令</label>
-        <textarea id="agent-prompt" class="copy-text" readonly rows="9"></textarea>
-        <button id="copy-agent" class="btn ticket-button" type="button">一键复制，发给你的 Claude Code / Codex / Cursor</button>
-        <p id="agent-feedback" class="small copy-feedback" role="status"></p>
-        <p class="small muted phone-tip">手机上可先发给微信文件传输助手，回电脑丢给 Agent。</p>
+
+  <section id="agent-copy" class="scene" aria-labelledby="agent-title">
+    <span id="report" class="anchor-alias"></span>
+    <p class="scene-index">03 / 本机真数据实测</p>
+    <h2 id="agent-title">两种跑法，拿到你的真实 1080×1440 小票</h2>
+    <p>不上传报告、不改系统，结果留在你电脑的 <code>cloudmirror-local.html</code> 里（0 统计、0 外网请求）。</p>
+    <div class="tabs run-tabs" role="tablist" aria-label="本机实测方式">
+      <button class="tab is-active" role="tab" aria-selected="true" aria-controls="run-agent" id="tab-run-agent" data-run-tab="agent" type="button">给 Agent 一键跑</button>
+      <button class="tab" role="tab" aria-selected="false" aria-controls="run-terminal" id="tab-run-terminal" data-run-tab="terminal" tabindex="-1" type="button">自己终端离线跑 / 换机前后对比</button>
+    </div>
+
+    <div class="run-panel is-active paper agent-paper" id="run-agent" role="tabpanel" aria-labelledby="tab-run-agent">
+      <p class="callout trust-warning"><strong>信任边界提醒：</strong>脚本默认带 <code>--offline</code>，全程 0 联网；但如果你让云端 Agent 读取扫描结果或终端输出，内容仍会进入模型商上下文。敏感情境或刚被封号，请切到「自己终端离线跑」。</p>
+      <div class="agent-grid">
+        <div class="agent-options-col">
+          <p class="ticket-eyebrow">按目的选一档 / AGENT TICKET</p>
+          <fieldset class="choices profile-choices">
+            <legend class="sr-only">本机自查档位</legend>
+            <label><input type="radio" name="agent-profile" value="friendly" checked><span><b>① 基础体检 + 回本账单（推荐）</b><small>只看语言、时区和会话修改时间，加近 30 天用量折算；不碰对话正文，也不翻进程/端口</small></span></label>
+            <label><input type="radio" name="agent-profile" value="intrusive"><span><b>② 完整设备与环境清单</b><small>再加进程、端口、hosts 覆盖和本机标识；不打开对话，不改系统</small></span></label>
+            <label><input type="radio" name="agent-profile" value="shameless"><span><b>③ 附加本地对话脱敏计数（含博客“臭不要脸型”）</b><small>让本地脚本统计近 30 天对话类别与占比，不出原句；不让 Agent 读原句</small></span></label>
+          </fieldset>
+          <fieldset class="choices opt-choices">
+            <legend class="sr-only">可选项</legend>
+            <label><input type="checkbox" id="opt-bill" checked><span><b>顺便算近 30 天 Claude Code 回本账单</b><small id="opt-bill-note">默认已勾：追加 --token-bill --plan-usd 200；只读本机 .jsonl 用量数字，不含网页/手机</small></span></label>
+            <label><input type="checkbox" id="opt-network"><span><b>顺便查 5 项匿名出口网络</b><small id="opt-network-note">默认不勾：指令带 --offline，全程 0 联网</small></span></label>
+            <label class="plan-select"><span><b>账单按哪档月费算</b><small id="bill-plan-note">随账单开关一起生效</small><select id="bill-plan" aria-label="账单月费档位"></select></span></label>
+          </fieldset>
+        </div>
+        <div class="agent-prompt-col">
+          <ul id="agent-boundaries" class="boundaries"></ul>
+          <label class="sr-only" for="agent-prompt">完整 Agent 指令</label>
+          <textarea id="agent-prompt" class="copy-text" readonly rows="10"></textarea>
+          <button id="copy-agent" class="btn ticket-button" type="button">一键复制，发给你的 Claude Code / Codex / Cursor</button>
+          <p id="agent-feedback" class="small copy-feedback" role="status"></p>
+          <p class="small muted phone-tip">手机上可先发给微信文件传输助手，回电脑丢给 Agent。</p>
+        </div>
       </div>
     </div>
+
+    <div class="run-panel paper terminal-paper" id="run-terminal" role="tabpanel" aria-labelledby="tab-run-terminal" hidden>
+      <p class="ticket-eyebrow">纯本地执行 / OFFLINE TERMINAL</p>
+      <p>克隆仓库后直接在本机终端运行，全程不经过任何云端 Agent，报告只在你硬盘上打开。</p>
+      <div class="term-block">
+        <h3>1. 单次本机实测（含 30 天回本账单，0 联网）</h3>
+        <pre class="cli"><code id="cmd-single">python3 scripts/client_check.py --scan --offline --token-bill --report-html cloudmirror-local.html</code></pre>
+        <div class="term-actions">
+          <button class="btn copy-cmd" type="button" data-copy-target="cmd-single">复制单次实测命令</button>
+          <span class="small copy-feedback" role="status"></span>
+        </div>
+      </div>
+      <div class="term-block">
+        <h3>2. 换机 / 清缓存前后对比（生成五态验身单）</h3>
+        <pre class="cli"><code id="cmd-diff">python3 scripts/client_check.py --snapshot before.json
+python3 scripts/client_check.py --diff before.json --report-html cloudmirror-diff.html</code></pre>
+        <div class="term-actions">
+          <button class="btn copy-cmd" type="button" data-copy-target="cmd-diff">复制前后对比命令</button>
+          <span class="small copy-feedback" role="status"></span>
+        </div>
+        <ul class="diff-states" aria-label="对比报告五态说明">
+          <li><strong>未变化</strong>：两次来源一致且本地摘要完全相同。</li>
+          <li><strong>已变化</strong>：两次来源一致且本地摘要已变化。</li>
+          <li><strong>确认已清除</strong>：旧快照存在，本次确认已不存在。</li>
+          <li><strong>新增</strong>：旧快照不存在，本次新增存在。</li>
+          <li><strong>不可比</strong>：读取失败、不支持、两次都不存在或来源变化——绝不当作「已清除」。</li>
+        </ul>
+      </div>
+      <p class="small muted term-foot">仓库源码与安装说明：<a href="https://github.com/zlxlabs/cloud-mirror">github.com/zlxlabs/cloud-mirror ↗</a> · 只想先看报告界面，双击仓库里的 <code>docs/report.html</code> 即可（0 外网请求、0 统计）。</p>
+    </div>
   </section>
+
   <section id="lab" class="scene" aria-labelledby="lab-title">
     <span id="framework" class="anchor-alias"></span>
-    <p class="scene-index">05 / 证据实验室</p>
-    <h2 id="lab-title">专业版：给想较真的你</h2>
+    <p class="scene-index">04 / 证据考据区（免费开源）</p>
+    <h2 id="lab-title">想较真再往下翻：证据分级与完整字典</h2>
+    <p class="callout counts-recap"><strong>口径速览 185 / 136 / 26：</strong>旧版桌面安装包逆向字段 185 → 离线拉满实验输出 136 → 一次实机抓包服务器点名 26。该桌面测试已于 2026-12-27 停采；<strong>能查 ≠ 真查 ≠ 因此封号。</strong></p>
+    <div class="evidence-grid">
+      <article class="paper ev ev-ab"><span class="ev-grade">A / B</span><h3>官方与源码实锤</h3><p>官方帮助中心承认的事，以及旧版安装包逆向出的代码字段。185 项、12-27 停采、Sift 误传，都在这一级。</p></article>
+      <article class="paper ev ev-c"><span class="ev-grade">C</span><h3>限定实测与本地估算</h3><p>一次实机抓包只点名 26 项；本机账单按 API 参考价折算。结论只在当时的版本、样本和条件下成立。</p></article>
+      <article class="paper ev ev-d"><span class="ev-grade">D</span><h3>云端黑盒，本机看不到</h3><p>服务端如何打分、关联多账号或设定阈值，无公开证据。本页不给「安全分」，也不给封号概率。</p></article>
+    </div>
     <div class="tabs lab-tabs" role="tablist" aria-label="证据实验室">
       <button class="tab is-active" role="tab" aria-selected="true" aria-controls="lab-checks" id="tab-checks" data-tab="checks" type="button">6 类检查</button>
       <button class="tab" role="tab" aria-selected="false" aria-controls="lab-dict" id="tab-dict" data-tab="dict" tabindex="-1" type="button">软件与端口字典</button>
@@ -129,9 +185,10 @@
       <p>原始逆向报告：<a href="https://symbolic.software/blog/2026-12-29-umber-finch/">Symbolic Software · Umber Finch ↗</a></p>
     </div>
   </section>
+
   <section id="articles" class="scene" aria-labelledby="articles-title">
-    <p class="scene-index">06 / 读原文</p>
-    <h2 id="articles-title">作者博客：来龙去脉与后续更新</h2>
+    <p class="scene-index">05 / 作者博客与开源仓</p>
+    <h2 id="articles-title">来龙去脉与后续更新</h2>
     <div class="door-grid article-grid">
       <a class="paper" href="https://zj1123581321.com/"><strong>作者博客 ↗</strong><span>系列目录与后续更新</span></a>
       <a class="paper" href="https://zj1123581321.com/posts/260328-claude-code-risk-model-philosophy/"><strong>01 · 风控模型的底层逻辑 ↗</strong><span>平台在区分什么</span></a>

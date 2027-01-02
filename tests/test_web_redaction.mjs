@@ -73,9 +73,17 @@ test('public and offline templates have separate active assets', () => {
   assert.equal(og.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
   assert.deepEqual([og.readUInt32BE(16), og.readUInt32BE(20)], [1200, 630]);
   assert.ok(og.length < 120_000, `og-card.png is ${og.length} bytes`);
-  for (const word of ['从菜单到实机', '三张收据', '自助餐牌桌', '改指路牌', '贴胶带', '男女全套', '礼貌敲门版', '悬剑']) {
+  for (const word of ['从菜单到实机', '三张收据', '自助餐牌桌', '改指路牌', '贴胶带', '男女全套', '礼貌敲门版', '悬剑', '185 项检查逐条说清', '把上面的指令', '专业版：给想较真的你']) {
     assert.equal(landing.includes(word), false, `landing still says ${word}`);
   }
+  const order = ['class="scene hero"', 'id="quiz"', 'id="agent-copy"', 'id="lab"', 'id="articles"'].map((marker) => landing.indexOf(marker));
+  assert.ok(order.every((pos) => pos > 0), 'all 5 scenes exist');
+  assert.deepEqual(order, [...order].sort((a, b) => a - b), 'landing scene order is Hero -> #quiz -> #agent-copy -> #lab -> #articles');
+  assert.equal(read('docs/report.html').includes('Dario 自助餐'), false, 'report.html drops legacy alt text');
+  assert.match(landing, /id="opt-bill"[^>]*checked/, 'opt-bill is checked by default');
+  assert.match(landing, /云端 Agent 读取扫描结果/);
+  assert.match(landing, /--snapshot before\.json/);
+  assert.match(landing, /--diff before\.json --report-html cloudmirror-diff\.html/);
   for (const id of ['quiz', 'simulator', 'agent-copy', 'lab', 'framework', 'report', 'articles']) assert.equal(landing.split(`id="${id}"`).length - 1, 1, id);
   assert.match(landing, /href="https:\/\/www\.anthropic\.com\/transparency"/);
   assert.match(landing, /href="https:\/\/www\.anthropic\.com\/legal\/consumer-terms"/);
@@ -114,7 +122,7 @@ test('front-end assets stay within the size budget', () => {
     .reduce((sum, rel) => sum + readFileSync(path.join(ROOT, rel)).length, 0);
   const publicOnly = ['docs/index.html', 'docs/landing.js', 'docs/landing.css', 'docs/CNAME'].reduce((sum, rel) => sum + Buffer.byteLength(read(rel)), 0);
   assert.ok(offline < 135_000, `offline assets total ${offline} bytes`);
-  assert.ok(offline + publicOnly < 180_000, `public + offline assets total ${offline + publicOnly} bytes`);
+  assert.ok(offline + publicOnly < 220_000, `public + offline assets total ${offline + publicOnly} bytes`);
 });
 
 test('self-check receipts, environment readout and Agent prompts follow the locked contract', () => {
@@ -127,6 +135,9 @@ test('self-check receipts, environment readout and Agent prompts follow the lock
   assert.equal(classifyEnvironment([]), 'steady');
   assert.equal(classifyEnvironment(['clash']), 'steady');
   assert.equal(classifyEnvironment(['clash', 'v2ray']), 'check');
+  assert.equal(classifyEnvironment(['unsure']), 'unknown');
+  assert.equal(classifyEnvironment(['local_tools', 'unsure']), 'unknown');
+  assert.equal(classifyEnvironment(['local_tools', 'virtual_host', 'unsure']), 'check');
   for (const [name, usd] of Object.entries(plans)) {
     for (const [usage, selected, key, title] of [
       ['under', ['clash'], 'steady_under', 'Dario 最爱 VIP'], ['over', [], 'steady_over', '把 Dario 吃破产宗师'],
@@ -134,22 +145,44 @@ test('self-check receipts, environment readout and Agent prompts follow the lock
     ]) {
       const receipt = receiptModel(plans, quadrants, name, usage, selected, 'cli');
       assert.equal(receipt.key, key);
+      assert.equal(receipt.stampedKey, key);
       assert.equal(receipt.title, title);
       assert.equal(receipt.ticket, `${name} $${usd}/月`);
       if (key !== 'steady_over') assert.ok((receipt.quote + receipt.note).includes(`$${usd}`));
       assert.ok(receipt.environment.includes(`命中 ${selected.length} 类`));
+      assert.ok(receipt.advice.length >= 2 && receipt.advice.length <= 3, 'receipt emits 2-3 advice tips');
       for (const secret of ['clash', 'v2ray']) assert.equal(JSON.stringify(receipt).includes(secret), false, 'receipt prints counts, not choices');
       assert.ok(receipt.shares.every((share) => share.includes(receipt.ticket) && share.includes(title) && share.includes(receipt.quote)));
     }
   }
+  const unsureReceipt = receiptModel(plans, quadrants, 'Pro', 'under', ['unsure'], 'cli');
+  assert.equal(unsureReceipt.stampedKey, null);
+  assert.match(unsureReceipt.environment, /环境未知/);
+  assert.doesNotMatch(unsureReceipt.environment, /环境清爽/);
+  assert.ok(unsureReceipt.advice.length >= 2 && unsureReceipt.advice.length <= 3);
+  const prospectReceipt = receiptModel(plans, quadrants, 'prospect', 'under', ['local_tools'], 'cli');
+  assert.equal(prospectReceipt.key, 'prospect');
+  assert.equal(prospectReceipt.memeKey, 'steady_under');
+  assert.equal(prospectReceipt.stampedKey, null);
+  assert.ok(prospectReceipt.advice.length >= 2 && prospectReceipt.advice.length <= 3);
+  const bannedReceipt = receiptModel(plans, quadrants, 'banned', 'over', ['unsure'], 'cli');
+  assert.equal(bannedReceipt.key, 'banned');
+  assert.equal(bannedReceipt.memeKey, 'check_under');
+  assert.equal(bannedReceipt.stampedKey, null);
+  assert.match(bannedReceipt.advice.join(' '), /退款|条款/);
+  assert.match(bannedReceipt.advice.join(' '), /终端离线/);
   const readout = environmentReadout(anthro, ['local_tools'], 'cli');
   assert.match(readout.lines[0], /R1|本机程序与监听端口〔证据 B〕.*clash.*7890/);
+  assert.match(readout.lines.join(' '), /不等于高危或违规/);
   assert.match(readout.lines.join(' '), /终端版 Claude Code 不在 12 月桌面测试范围内/);
+  assert.doesNotMatch(readout.lines.join(' '), /Umber Finch/);
+  assert.match(environmentReadout(anthro, ['unsure'], 'cli').title, /环境未知/);
   assert.match(environmentReadout(anthro, [], 'mobile').lines.join(' '), /手机.*已停采/);
   for (const id of ['friendly', 'intrusive', 'shameless']) {
     const text = agentPrompt(id);
     assert.match(text, new RegExp(`--scan --offline --no-star-prompt --profile ${id} --report-html cloudmirror-local\\.html`));
     assert.match(text, /不要上传/);
+    assert.match(text, /模型商上下文/);
     assert.doesNotMatch(text, /--token-bill/);
     const network = agentPrompt(id, { network: true, bill: true, planUsd: 20 });
     assert.match(network, new RegExp(`--scan --no-star-prompt --profile ${id} --token-bill --plan-usd 20 --report-html cloudmirror-local\\.html`));
@@ -182,6 +215,7 @@ test('default report card exposes only a coarse pass, and incomplete measurement
   assert.match(markdown(raw), /近 30 天估算 \$180\.00 · 月费 \$200 · 回本 0\.9×/);
   assert.match(markdown(raw), /CLAUDE 订阅体检小票 · 本机实测版/);
   assert.match(markdown(raw), /Dario = Claude 母公司 Anthropic CEO/);
+  assert.match(markdown(raw), /← 左：没吃回月费 · 右：吃回月费 →/);
   assert.doesNotMatch(markdown(raw), /自助餐|后厨|通行证/);
   assert.match(markdown(raw), /Dario 天使投资人/);
   assert.doesNotMatch(markdown(raw), /clash|SJC|claude\.ai|\bUS\b|2027-01-01|语义暴露|活跃/);
