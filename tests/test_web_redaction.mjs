@@ -1247,7 +1247,7 @@ test('full state-space formal invariant check (I1-I8) across landing and offline
       measureText: (s) => ({ width: Array.from(String(s)).length * 14 }),
       fillRect: (x, y, w, h) => rects.push(['fill', x, y, w, h, ctx.fillStyle]),
       strokeRect: (x, y, w, h) => rects.push(['stroke', x, y, w, h, ctx.strokeStyle, ctx.lineWidth]),
-      fillText: (t, x, y) => texts.push([String(t), x, y, ctx.fillStyle]),
+      fillText: (t, x, y, maxW) => texts.push([String(t), x, y, ctx.fillStyle, maxW, ctx.font]),
       setLineDash: (arr) => dashes.push(arr.slice()),
       beginPath() {}, moveTo() {}, lineTo() {}, stroke() {}, drawImage() {},
     };
@@ -1313,9 +1313,13 @@ test('full state-space formal invariant check (I1-I8) across landing and offline
       assert.equal(spec.stampTop, 'LOCAL + SELF-REPORT', `${label} I6 stampTop`);
       assert.equal(spec.stampBottom, '风控实测 · 战绩自填', `${label} I6 stampBottom`);
     }
-    // I7: all upper-body elements stay <= y=1150 (above y=1174 dashed rule) and wrapped lines avoid leading close punct.
+    // I7: all upper-body elements stay <= y=1150 (above y=1174 dashed rule), right-card lines enforce maxW <= 456, cardFoot stays concise, and wrapped lines avoid leading close punct.
     const upperRects = drawn.rects.filter(([k, , y, , h]) => k === 'fill' && y > 0 && y < 1174 && h < 1000);
     assert.ok(upperRects.every(([, , y, , h]) => y + h <= 1150), `${label} I7 rect exceeds y=1150`);
+    const rightCardTexts = drawn.texts.filter(([, x]) => x === 508);
+    assert.ok(rightCardTexts.length > 0 && rightCardTexts.every(([, , , , maxW]) => typeof maxW === 'number' && maxW <= 456), `${label} I7 right-card line missing maxW <= 456`);
+    const footCompactLen = String(spec.cardFoot || '').replace(/\s+/g, '').length;
+    assert.ok(footCompactLen <= 30, `${label} I7 cardFoot too long (${footCompactLen}): ${spec.cardFoot}`);
     const qLines = wrapTokens({ measureText: (s) => ({ width: Array.from(String(s)).length * 36 }) }, '“' + spec.quote + '”', 836);
     for (const line of qLines.slice(1)) {
       assert.doesNotMatch(line, /^[，。！？；：、]/, `${label} I7 leading punctuation: ${line}`);
@@ -1450,7 +1454,9 @@ test('full state-space formal invariant check (I1-I8) across landing and offline
             : roi ? (hasOh ? `官价 $${m.baseUsd} + 损耗 $${oh} · 自估 ${m.manualRatio}×` : `实付 $${m.manualPlanUsd}`)
             : fullB ? (hasOh ? `官价 $${m.baseUsd} + 损耗 $${oh}` : `实付 $${b.plan}`) + ` · 估用 $${b.usd.toFixed(2)}`
             : m.riskSubLine,
-          cardFoot: pure ? '只读本机信号，不代表官方封禁判定' : '风控实测',
+          cardFoot: pure ? '只读本机信号，不代表官方封禁判定'
+            : roi ? '风控信号来自本机实测 · 倍率为自填估算'
+            : (m.profileLabel ? m.profileLabel + ' · ' : '') + (ban ? (m.isFree ? '查清本机线索再重开' : '苹果内购找 Apple 退款；官网直购查申诉邮件') : b && m.quadrant ? m.quadrants[m.quadrant] : '风控实测'),
           quote: m.heroQuote || MINIMAL_FALLBACK_QUOTE, quadrants: m.quadrants, stampedKey: m.quadrant,
           candidateKeys: m.candidateKeys, axisLine: m.axisLine, showQuadrants: !!m.showQuadrants,
           riskGrid: m.riskGrid, siteLabel: 'cloudmirror.dev',

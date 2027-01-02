@@ -139,12 +139,13 @@
     var setF = function (sz, w) { ctx.font = (w || 700) + ' ' + sz + 'px ' + FONT; };
     var fit = function (v, sz, max, w) {
       setF(sz, w);
-      while (sz > 16 && ctx.measureText(v).width > max) setF(sz -= 2, w);
+      while (sz > 13 && ctx.measureText(v).width > max) setF(sz -= 1, w);
       return sz;
     };
     var put = function (v, sz, x, y, c, max, w) {
-      fit(v, sz, max || 900, w || 700);
-      ctx.fillStyle = c || INK; ctx.textBaseline = 'alphabetic'; ctx.fillText(v, x, y);
+      var mw = max || 900;
+      fit(v, sz, mw, w || 700);
+      ctx.fillStyle = c || INK; ctx.textBaseline = 'alphabetic'; ctx.fillText(v, x, y, mw);
     };
     var box = function (x, y, w, h, f, st, lw) {
       if (f) { ctx.fillStyle = f; ctx.fillRect(x, y, w, h); }

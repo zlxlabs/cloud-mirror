@@ -872,7 +872,7 @@
       cardFoot: pure
         ? (model.hiddenBillUsd > 0 ? '另：本地已计价部分估用 $' + model.hiddenBillUsd.toFixed(2) + '（默认不入主位）' : '只读本机信号，不代表官方封禁判定')
         : roi ? '风控信号来自本机实测 · 倍率为自填估算'
-        : (model.profileLabel ? model.profileLabel + ' · ' : '') + (b && model.quadrant ? model.quadrants[model.quadrant]
+        : (model.profileLabel ? model.profileLabel + ' · ' : '') + (ban ? (free ? '查清本机线索再重开' : '苹果内购找 Apple 退款；官网直购查申诉邮件') : b && model.quadrant ? model.quadrants[model.quadrant]
           : (b && b.partial ? '仅按已计价部分估算' : model.envHint)),
       quote: model.heroQuote || MINIMAL_FALLBACK_QUOTE,
       quadrants: model.quadrants,
