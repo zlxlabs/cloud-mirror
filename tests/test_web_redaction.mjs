@@ -470,7 +470,7 @@ test('self-check receipts, environment readout and Agent prompts follow the lock
   assert.equal(DICTIONARY.length, 8);
   for (const entry of entries) assert.ok(DICTIONARY.some((group) => group.id === entry.group), `${entry.key} falls into a bucket`);
   assert.equal(rules.vendors.anthropic.share_qr.rows.length, 29);
-  assert.doesNotMatch(read('docs/data.js'), /symbolic\.software|zlxlabs|cloudmirror\.dev|anthropic\.com\/legal/);
+  assert.doesNotMatch(read('docs/data.js'), /symbolic\.software|zlxlabs|cloudmirror\.dev|anthropic\.com\/legal|yetone\/magpie/);
   for (const [code, greeting] of [['SG', '你好，我的新加坡朋友'], ['US', '你好，我的美国朋友'], ['CN', '你好，我的中国朋友'], ['HK', '你好，我的香港朋友'], ['TW', '你好，我的台湾朋友']]) {
     assert.equal(regionGreeting(code), greeting);
   }
@@ -960,4 +960,54 @@ test('oversized, malformed and unsupported inputs return explicit Chinese errors
   }
   const atLimit = validateReportInput(JSON.stringify(examples.scan));
   assert.equal(atLimit.ok, true);
+});
+
+test('user-facing assets never leak internal jargon', () => {
+  const files = ['docs/index.html', 'docs/guide/index.html', 'docs/report.html', 'docs/app.js', 'docs/landing.js', 'docs/data.js', 'rules/anthropic.json'];
+  for (const rel of files) {
+    assert.doesNotMatch(read(rel), /yetone|magpie|herdr|delegate/i, `${rel} leaks internal term`);
+  }
+});
+
+test('native append/replaceChildren calls never pass raw ternary null or undefined', () => {
+  const findRawNull = (source) => {
+    const callRe = /\.(append|replaceChildren)\(/g;
+    let match;
+    while ((match = callRe.exec(source)) !== null) {
+      let depth = 1;
+      let i = match.index + match[0].length;
+      let quote = null;
+      let topLevel = '';
+      while (i < source.length && depth > 0) {
+        const ch = source[i];
+        if (quote) {
+          if (ch === '\\') i += 1;
+          else if (ch === quote) quote = null;
+        } else if (ch === '\'' || ch === '"' || ch === '`') {
+          quote = ch;
+        } else if (ch === '(' || ch === '[' || ch === '{') {
+          depth += 1;
+        } else if (ch === ')' || ch === ']' || ch === '}') {
+          depth -= 1;
+        } else if (depth === 1) {
+          topLevel += ch;
+        }
+        i += 1;
+      }
+      const args = source.slice(match.index + match[0].length, i - 1).trim();
+      if (!/^\.\.\.\[[\s\S]*\]\.filter\(Boolean\)$/.test(args) && /:\s*(?:null|undefined)\b/.test(topLevel)) {
+        return `.${match[1]}(): ${args.slice(0, 80)}`;
+      }
+    }
+    return null;
+  };
+  // Sanity-check the guard itself catches raw ternary null while allowing safe builders and filtered spreads.
+  assert.ok(findRawNull('costPanel.append(a, flag ? x : null);'));
+  assert.ok(findRawNull('box.replaceChildren(flag ? x : undefined);'));
+  assert.equal(findRawNull('costPanel.append(...[flag ? x : null].filter(Boolean));'), null);
+  assert.equal(findRawNull('box.replaceChildren(h("div", 0, 0, [flag ? x : null]));'), null);
+  for (const rel of ['docs/app.js', 'docs/landing.js']) {
+    const hit = findRawNull(read(rel));
+    assert.equal(hit, null, `${rel} passes raw null/undefined to ${hit}`);
+  }
 });
