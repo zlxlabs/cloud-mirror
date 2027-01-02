@@ -29,8 +29,11 @@
     var personal = /^(Pro|Max|Ultra)$/.test(planKey);
     var base = Number(baseUsd), safeBase = isFinite(base) && base > 0 ? base : 0;
     var taxed = !!(appleTax && personal), sub = taxed ? Math.round(safeBase * 1.25) : safeBase;
-    var extra = cleanExtraUsd(extraUsd);
-    return { planKey: planKey, baseUsd: safeBase, appleTax: taxed, extraUsd: extra, subscriptionUsd: sub, totalUsd: sub + extra };
+    var extra = cleanExtraUsd(extraUsd), appleTaxUsd = sub - safeBase;
+    return { planKey: planKey, baseUsd: safeBase, appleTax: taxed, appleTaxUsd: appleTaxUsd, extraUsd: extra, overheadUsd: appleTaxUsd + extra, subscriptionUsd: sub, totalUsd: sub + extra };
+  }
+  function overheadNote(baseUsd, overheadUsd) {
+    return 'Claude 只收官价 $' + formatMoney(baseUsd) + '；多出的 $' + formatMoney(overheadUsd) + '（苹果税/家宽配套）归 Apple 或配套方，不进 Anthropic 口袋，但全算你的真实成本与回本门槛。';
   }
   function getReceiptQuotes(explicit) {
     if (explicit && typeof explicit === 'object') return explicit;
@@ -41,9 +44,14 @@
     var neutral = pool.filter(function (line) { return !ENV_CLEAN_CLAIM.test(line); });
     return neutral.length ? neutral : pool;
   }
-  function formatQuote(tpl, usd) {
+  function formatQuote(tpl, usd, costMeta) {
     var s = String(tpl || FALLBACK_QUOTE);
-    return usd == null ? s : s.replace(/\{usd\}/g, '$' + formatMoney(usd));
+    if (usd != null) s = s.replace(/\{usd\}/g, '$' + formatMoney(usd));
+    if (costMeta && typeof costMeta === 'object') {
+      if (costMeta.baseUsd != null) s = s.replace(/\{base\}/g, '$' + formatMoney(costMeta.baseUsd));
+      if (costMeta.overheadUsd != null) s = s.replace(/\{overhead\}/g, '$' + formatMoney(costMeta.overheadUsd));
+    }
+    return s;
   }
   function pickQuote(pool, i) {
     var list = Array.isArray(pool) && pool.length ? pool : [FALLBACK_QUOTE];
@@ -185,8 +193,8 @@
     var chipFg = isBanned ? RED : isPending ? NEU : ac;
     var cbg = chipFg === RED ? 'rgba(165,46,28,.10)' : chipFg === GREEN ? 'rgba(31,111,67,.10)' : 'rgba(123,111,94,.12)';
     var px = pill(chipText, 508, 298, cbg, chipFg, chipFg, fit(chipText, 20, 280, 700));
-    px = pill(spec.costChip, px, 298, PAPER, '#b5a48b', INK, fit(spec.costChip, 19, 250, 700));
-    if (spec.extraChip && px < 870) pill(spec.extraChip, px, 298, PAPER, RED, RED, 17);
+    px = pill(spec.costChip, px, 298, PAPER, '#b5a48b', INK, fit(spec.costChip, 19, spec.extraChip ? 200 : 250, 700));
+    if (spec.extraChip && px < 890) pill(spec.extraChip, px, 298, PAPER, RED, RED, fit(spec.extraChip, 17, Math.max(80, 976 - px - 26), 700));
     put(spec.heroEyebrow, 21, 508, 368, MUTED, 456, 700);
     put(spec.heroValue, 78, 508, 456, ac, 456, 900);
     put(spec.rankLabel, 36, 508, 516, isPending && !isBanned ? NEU : RED, 456, 800);
@@ -285,6 +293,8 @@
     var s = spec || {}, host = s.host || '', isPub = s.source === 'public';
     var holder = sanitizeHolder(s.holder);
     var attach = function (t) { return holder ? (t ? t + ' · 持票人：' + holder : '持票人：' + holder) : t; };
+    var hasOh = Number(s.overheadUsd) > 0;
+    var ohParts = function (sep) { return '官价 $' + moneyCommas(s.baseUsd || 0) + ' + ' + sep + ' $' + moneyCommas(s.overheadUsd); };
     var line2, line3, line4;
     if (s.kind === 'prospect') {
       line2 = '当前状态：观望中 · 先看付款前避坑清单';
@@ -293,14 +303,17 @@
     } else if (s.kind === 'banned') {
       var rank = s.rank || 'Dario 天使投资人';
       line2 = s.free ? '封号记录：免费号 $0 秒封（' + rank + '）'
-        : '封号战损：' + (Number(s.plan) > 0 ? '血亏 $' + moneyCommas(s.plan) : '血本无归') + '（' + rank + '）';
+        : hasOh && Number(s.plan) > 0
+          ? '封号总战损：血亏 $' + moneyCommas(s.plan) + '（' + ohParts('苹果税/配套损耗') + '，' + rank + '）'
+          : '封号战损：' + (Number(s.plan) > 0 ? '血亏 $' + moneyCommas(s.plan) : '血本无归') + '（' + rank + '）';
       line3 = attach(s.region || (isPub ? '刚跑完 10 秒风控快测' : '已跑完本机环境排雷'));
       line4 = '刚被封或准备买？10 秒查雷点：' + host;
     } else if (s.kind === 'bill') {
       var noUse = s.hasUsage === false;
       var meta = [s.tierName, !noUse && s.ratio ? (isPub ? '自估 ' : '') + s.ratio : ''].filter(Boolean).join(' · ');
       line2 = (isPub ? '自测结果：' : '实测战绩：') + (s.title || s.envStatus || '') + (meta ? '（' + meta + '）' : '');
-      var cost = '月付 $' + moneyCommas(s.plan) + (isPub ? '' : noUse ? ' · 尚无可计价样本'
+      var costHead = hasOh ? '总投入 $' + moneyCommas(s.plan) + '（' + ohParts('损耗') + '）' : '月付 $' + moneyCommas(s.plan);
+      var cost = costHead + (isPub ? '' : noUse ? ' · 尚无可计价样本'
         : (s.partial && Number(s.usd) >= Number(s.plan) ? ' 至少已吃回 $' : ' 吃回 $') + moneyCommas(s.usd) + (s.partial ? '（仅已计价部分）' : ''));
       var tail = attach(s.region || s.envStatus || '');
       line3 = tail ? cost + '｜' + tail : cost;
@@ -318,7 +331,7 @@
   var api = {
     QUADRANT_ORDER, AXIS_LINE, TIER_THRESHOLDS, MINIMAL_FALLBACK_QUOTE: FALLBACK_QUOTE, ENV_CLEAN_CLAIM,
     beijingTime, drawQr, wrapTokens, drawReceipt, sanitizeHolder, formatMoney, cleanExtraUsd,
-    computeMonthlyCost, getReceiptQuotes, filterNeutralQuotes, formatQuote, pickQuote, computePowerTier,
+    computeMonthlyCost, overheadNote, getReceiptQuotes, filterNeutralQuotes, formatQuote, pickQuote, computePowerTier,
     dataUrlToBlob, copyText, buildCaption,
   };
   global.CLOUDMIRROR_RECEIPT = api;

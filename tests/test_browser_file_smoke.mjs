@@ -617,7 +617,9 @@ runpy.run_path(sys.argv[0], run_name='__main__')
       const overMax = document.querySelector('.bill-ratio').textContent;
       extra.value = '40';
       extra.dispatchEvent(new Event('input'));
-      return { teamDisabled, focused, ratio, negative, overMax, reshuffle: [...document.querySelectorAll('button')].some((node) => node.textContent.includes('换一句吐槽')) };
+      const ohNote = document.querySelector('.overhead-note')?.textContent || '';
+      const ohHidden = document.querySelector('.overhead-note')?.hidden ?? true;
+      return { teamDisabled, focused, ratio, negative, overMax, ohNote, ohHidden, reshuffle: [...document.querySelectorAll('button')].some((node) => node.textContent.includes('换一句吐槽')) };
     })()`);
     assert.equal(offlineCost.teamDisabled, true, 'Team disables Apple tax');
     assert.equal(offlineCost.focused, true, 'extra cost input keeps focus');
@@ -625,7 +627,21 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     assert.match(offlineCost.negative, /苹果税 \$250/);
     assert.doesNotMatch(offlineCost.negative, /配套/);
     assert.match(offlineCost.overMax, /苹果税 \$250/);
+    assert.equal(offlineCost.ohHidden, false, 'offline overhead note is visible when overhead > 0');
+    assert.match(offlineCost.ohNote, /Claude 只收官价 \$200；多出的 \$90/);
     assert.equal(offlineCost.reshuffle, true);
+    const offlineOhCanvas = await js(`(async () => {
+      cardText.length = 0;
+      navigator.clipboard.write = () => Promise.reject(new Error('denied'));
+      document.querySelectorAll('.share-actions button')[0].click();
+      await (${waitPreview})();
+      const text = cardText.join(' ');
+      document.querySelector('#wechat-close').click();
+      return text;
+    })()`);
+    assert.match(offlineOhCanvas, /总投入 \$290/);
+    assert.match(offlineOhCanvas, /官价 \$200 · 损耗 \$90/);
+    assert.match(offlineOhCanvas, /官价 \$200 \+ 损耗 \$90/);
     assert.deepEqual(await js(`(async () => {
       const box = document.querySelector('#local-show-region');
       const before = [box.checked, document.querySelector('.share-card').textContent.includes('你好，我的中国朋友')];
@@ -1216,28 +1232,36 @@ runpy.run_path(sys.argv[0], run_name='__main__')
       if (!apple.checked) apple.click();
       const extra = document.querySelector('#quiz-extra');
       extra.focus();
-      extra.value = '40';
+      extra.value = '30';
       extra.dispatchEvent(new Event('input'));
       const focused = document.activeElement === extra;
       const ticket = document.querySelectorAll('.status-chips .status-chip')[1].textContent;
+      const ohNote = document.querySelector('.receipt-note')?.textContent || '';
       buttons().find((node) => node.textContent.startsWith('Team 标准')).click();
       const teamDisabled = document.querySelector('#quiz-apple').disabled === true;
       const teamTicket = document.querySelectorAll('.status-chips .status-chip')[1].textContent;
       const teamAdvice = document.querySelector('.advice-box').textContent;
+      cardText.length = 0;
       buttons().find((node) => node.textContent.startsWith('Ultra')).click();
       const bill = document.querySelector('#opt-bill');
       if (!bill.checked) bill.click();
       const cta = document.querySelector('.quiz-cta a');
       cta.addEventListener('click', (event) => event.preventDefault(), { capture: true });
       cta.click();
-      return { focused, ticket, teamDisabled, teamTicket, teamAdvice, prompt: document.querySelector('#agent-prompt').value };
+      const agentOhNote = document.querySelector('#bill-apple-note')?.textContent || '';
+      await new Promise(resolve => setTimeout(resolve, 250));
+      return { focused, ticket, ohNote, agentOhNote, teamDisabled, teamTicket, teamAdvice, prompt: document.querySelector('#agent-prompt').value, drawnOh: cardText.slice().join(' ') };
     })()`);
     assert.equal(liveCost.focused, true, 'public extra cost field keeps focus');
-    assert.match(liveCost.ticket, /实付 \$290/);
+    assert.match(liveCost.ticket, /实付 \$280/);
+    assert.match(liveCost.ohNote, /Claude 只收官价 \$200；多出的 \$80/);
+    assert.match(liveCost.agentOhNote, /Claude 只收官价 \$200；多出的 \$80/);
+    assert.match(liveCost.drawnOh, /总投入 \$280/);
+    assert.match(liveCost.drawnOh, /官价 \$200 · 损耗 \$80/);
     assert.equal(liveCost.teamDisabled, true);
     assert.match(liveCost.teamTicket, /Team 标准 \$25/);
     assert.doesNotMatch(liveCost.teamTicket, /苹果税/);
-    assert.match(liveCost.prompt, /--plan-usd 290/);
+    assert.match(liveCost.prompt, /--plan-usd 280/);
     assert.match(liveCost.teamAdvice, /12 月旧版桌面测试/);
     // Test unsure strip copies friendly profile prompt (not intrusive/$200).
     const unsurePrompt = await js(`(async () => {

@@ -6,7 +6,7 @@
   const repo = 'https://github.com/zlxlabs/cloud-mirror';
   const receipt = (typeof window !== 'undefined' && window.CLOUDMIRROR_RECEIPT) || (typeof require === 'function' ? require('./receipt.js') : null);
   const {
-    QUADRANT_ORDER, MINIMAL_FALLBACK_QUOTE, cleanExtraUsd, computeMonthlyCost,
+    QUADRANT_ORDER, MINIMAL_FALLBACK_QUOTE, cleanExtraUsd, computeMonthlyCost, overheadNote,
     getReceiptQuotes, filterNeutralQuotes, formatQuote, pickQuote: pickLine,
     computePowerTier, formatMoney: money, sanitizeHolder, dataUrlToBlob, copyText,
   } = receipt;
@@ -237,6 +237,8 @@
       title: model.title,
       envStatus: model.envChip,
       plan: model.usd || 0,
+      baseUsd: model.baseUsd,
+      overheadUsd: model.overheadUsd,
       ratio: model.heroValue,
       tierName: model.tierName,
       free: model.freeAccount && !model.legacyBanned,
@@ -263,6 +265,8 @@
     const felt = usageRatio(usage);
     const column = felt >= 1 ? 'over' : 'under';
     const freeAccount = !plan || plan.key === 'prospect';
+    const hasOh = !freeAccount && cost.overheadUsd > 0;
+    const costMeta = hasOh ? { baseUsd: cost.baseUsd, overheadUsd: cost.overheadUsd } : null;
     const adviceName = banned ? 'banned' : (plan ? plan.key : 'prospect');
     let advice = buildAdvice(adviceName, column === 'over' ? 'over' : 'under', known, hasUnsure, entry, { appleTax: cost.appleTax, free: freeAccount && !legacyBanned });
     if (plan && (plan.key === 'TeamStd' || plan.key === 'TeamPrem')) advice = [TEAM_TIP, ...advice].slice(0, 3);
@@ -276,16 +280,16 @@
       quote = formatQuote(pickLine(pool, opt.quoteIndex), cost.totalUsd || 0).replace(/\$0/g, '月费');
       note = '大部分封禁按官方条款不退月费；非违规终止且官网直购可按剩余时间比例申请退款。';
     } else if (banned) {
-      const pool = freeAccount ? (quotes?.banned_free || [MINIMAL_FALLBACK_QUOTE]) : (quotes?.banned_paid || [MINIMAL_FALLBACK_QUOTE]);
+      const pool = freeAccount ? (quotes?.banned_free || [MINIMAL_FALLBACK_QUOTE]) : (hasOh && quotes?.banned_overhead ? quotes.banned_overhead : (quotes?.banned_paid || [MINIMAL_FALLBACK_QUOTE]));
       key = 'banned'; memeKey = 'check_under'; stampedKey = loud ? 'check_under' : null;
       title = envPending ? '自报封号 · 环境待确认' : loud ? quadrants.check_under : '自报封号';
       tierName = freeAccount ? '免费号 · 零成本体验风控' : '天使投资人 · 血本无归';
-      quote = freeAccount ? pickLine(pool, opt.quoteIndex) : formatQuote(pickLine(pool, opt.quoteIndex), cost.totalUsd);
+      quote = freeAccount ? pickLine(pool, opt.quoteIndex) : formatQuote(pickLine(pool, opt.quoteIndex), cost.totalUsd, costMeta);
       note = freeAccount
         ? '一分钱没掏号先没了，无需退款——先去 03 查清本机与出口线索再开新号。'
-        : cost.appleTax
+        : (hasOh ? overheadNote(cost.baseUsd, cost.overheadUsd) + ' ' : '') + (cost.appleTax
           ? 'Apple 内购封禁请直接去 reportaproblem.apple.com 申请退款并取消自动续费。'
-          : '大部分封禁按官方条款不退月费；非违规终止且官网直购可按剩余时间比例申请退款。';
+          : '大部分封禁按官方条款不退月费；非违规终止且官网直购可按剩余时间比例申请退款。');
     } else if (freeAccount) {
       const pool = quotes?.prospect || [MINIMAL_FALLBACK_QUOTE];
       key = 'prospect'; memeKey = 'steady_under'; stampedKey = null; tierName = '观望党 · 钱包健在'; title = tierName;
@@ -293,22 +297,22 @@
       note = '观望期不需要纠结回本，先把环境边界和付费方式看明白。';
     } else if (envPending || row === 'unknown') {
       const tier = computePowerTier(felt, quotes);
-      const pool = filterNeutralQuotes(tier.calm);
+      const pool = filterNeutralQuotes(hasOh && felt < 1 && quotes?.overhead_under ? quotes.overhead_under : tier.calm);
       key = 'unknown_' + column; memeKey = column === 'over' ? 'steady_over' : 'steady_under'; stampedKey = null;
       tierName = tier.name;
       title = envPending ? '环境待确认 · 选完第 ② 题出结果' : '环境未知 · 建议本机实测';
-      quote = formatQuote(pickLine(pool, opt.quoteIndex), cost.totalUsd);
-      note = envPending
-        ? `请点选第 ② 题环境线索（或点「都没有」）；未确认前不会判你环境清爽。每月实付 $${money(cost.totalUsd)}。`
-        : `你勾选了「看不懂 / 不确定」，在未确认前不会把你判成「环境清爽」。每月实付 $${money(cost.totalUsd)}。`;
+      quote = formatQuote(pickLine(pool, opt.quoteIndex), cost.totalUsd, costMeta);
+      note = (envPending
+        ? '请点选第 ② 题环境线索（或点「都没有」）；未确认前不会判你环境清爽。'
+        : '你勾选了「看不懂 / 不确定」，在未确认前不会把你判成「环境清爽」。') + (hasOh ? overheadNote(cost.baseUsd, cost.overheadUsd) : `每月实付 $${money(cost.totalUsd)}。`);
     } else {
       const tier = computePowerTier(felt, quotes);
-      const pool = loud ? tier.loud : tier.calm;
+      const pool = hasOh && felt < 1 && quotes?.overhead_under ? quotes.overhead_under : (loud ? tier.loud : tier.calm);
       key = row + '_' + column; memeKey = key; stampedKey = key; tierName = tier.name; title = quadrants[key];
-      quote = formatQuote(pickLine(pool, opt.quoteIndex), cost.totalUsd);
-      note = `每月实付 $${money(cost.totalUsd)}。`;
+      quote = formatQuote(pickLine(pool, opt.quoteIndex), cost.totalUsd, costMeta);
+      note = hasOh ? overheadNote(cost.baseUsd, cost.overheadUsd) : `每月实付 $${money(cost.totalUsd)}。`;
     }
-    if (cost.appleTax && !banned) note += APPLE_NOTE;
+    if (cost.appleTax && !banned) note += hasOh ? ' 退款找 Apple（reportaproblem.apple.com）。' : APPLE_NOTE;
     const ticket = legacyBanned ? '刚被封号（血本无归）' : ticketText(plan, cost, banned);
     const environment = freeAccount && !banned && !opt.touched && known.length === 0 && !hasUnsure
       ? '示例预览 · 尚未点选环境线索'
@@ -329,7 +333,8 @@
       `${ticket}｜${title}${banned || freeAccount ? '' : '｜' + heroRatio}\n「${quote}」\n${host}`,
       `${ticket} · ${title}\n${quote}\nSelf-check: ${host} #ClaudeCode`,
     ];
-    const costChip = freeAccount ? (banned ? '免费号 $0' : '$0 观望') : cost.totalUsd > 0 ? `月付 $${money(cost.totalUsd)}` : '免费号 $0';
+    const costChip = freeAccount ? (banned ? '免费号 $0' : '$0 观望') : hasOh ? `总投入 $${money(cost.totalUsd)}` : cost.totalUsd > 0 ? `月付 $${money(cost.totalUsd)}` : '免费号 $0';
+    const extraChip = hasOh ? `官价 $${money(cost.baseUsd)} · 损耗 $${money(cost.overheadUsd)}` : (!freeAccount && cost.appleTax ? '含苹果税' : '');
     const heroValue = banned ? (freeAccount ? '$0 秒封' : (cost.totalUsd > 0 ? `血亏 $${money(cost.totalUsd)}` : '已封号'))
       : freeAccount ? '$0 观望' : heroRatio;
     const has = (id) => known.includes(id), envDone = opt.envAnswered !== false, idle = hasUnsure || !envDone;
@@ -343,7 +348,7 @@
       cell('⑥ 使用节律', '实测后统计', 'neutral'),
     ];
     return { key, memeKey, stampedKey, riskGrid, showQuadrants: key !== 'prospect', title, quote, note, ticket, usd, tierName, envChip, envRow: row, envPending, environment, paid, advice, shares,
-      isExample: !!(opt.isExample), appleTax: !freeAccount && cost.appleTax, costChip, heroValue, banned, freeAccount, legacyBanned };
+      isExample: !!(opt.isExample), appleTax: !freeAccount && cost.appleTax, baseUsd: hasOh ? cost.baseUsd : 0, overheadUsd: hasOh ? cost.overheadUsd : 0, costChip, extraChip, heroValue, banned, freeAccount, legacyBanned };
   }
 
   function renderReceipt(model, quadrants, qr, meme) {
@@ -360,14 +365,14 @@
       tone,
       envChip: model.envChip,
       costChip: model.costChip,
-      extraChip: model.appleTax ? '含苹果税' : '',
+      extraChip: model.extraChip || (model.appleTax ? '含苹果税' : ''),
       heroEyebrow: model.banned ? (model.freeAccount ? '零成本撞风控' : '封号战损（通常不退月费）')
         : model.freeAccount ? '还没买 · 先看避坑' : '月费回本倍率 · 自估',
       heroValue: model.heroValue,
       rankLabel: model.banned && model.freeAccount ? '零元体验风控' : model.tierName,
       subLine: model.banned
-        ? (model.freeAccount ? '先查清环境再重开' : `${model.costChip} · 血本无归`)
-        : model.freeAccount ? '钱还在兜里 · 先看清楚' : `${model.costChip} · ${model.title}`,
+        ? (model.freeAccount ? '先查清环境再重开' : model.overheadUsd > 0 ? `官价 $${money(model.baseUsd)} + 苹果税/配套损耗 $${money(model.overheadUsd)}（血本无归）` : `${model.costChip} · 血本无归`)
+        : model.freeAccount ? '钱还在兜里 · 先看清楚' : model.overheadUsd > 0 ? `官价 $${money(model.baseUsd)} + 损耗 $${money(model.overheadUsd)} · 自估 ${model.heroValue}` : `${model.costChip} · ${model.title}`,
       cardFoot: model.environment,
       quote: model.quote,
       quadrants,
@@ -962,7 +967,9 @@
       byId('opt-network-note').textContent = flags.network ? '默认已勾：去掉 --offline，访问 4 个 Claude 核心域名与 ipinfo.io；远端会看到你的出口 IP' : '已取消：指令带 --offline，全程 0 联网';
       byId('opt-bill-note').textContent = flags.bill ? `可选加餐，已勾：追加 --token-bill --plan-usd ${flags.planUsd}；只读本机用量数字，不碰聊天正文（不含网页/手机）` : '已取消：不加账单开关（可随时再勾）';
       byId('bill-plan-note').textContent = locked ? `第三档固定开加餐 · 合计 $${cost.totalUsd}` : `合计 $${cost.totalUsd}；Team 不计苹果税`;
-      byId('bill-apple-note').textContent = picked.personal ? '个人 ×1.25：$20→$25，$100→$125，$200→$250。退款找 Apple。' : 'Team 不计苹果税。';
+      byId('bill-apple-note').textContent = cost.overheadUsd > 0
+        ? overheadNote(cost.baseUsd, cost.overheadUsd) + (cost.appleTax ? ' 退款找 Apple。' : '')
+        : (picked.personal ? '个人 ×1.25：$20→$25，$100→$125，$200→$250。退款找 Apple。' : 'Team 不计苹果税。');
       status.textContent = '';
       return { id, network: flags.network ? 'on' : 'off', bill: flags.bill ? 'on' : 'off' };
     }

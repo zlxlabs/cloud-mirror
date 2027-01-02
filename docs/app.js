@@ -9,7 +9,7 @@
   var REPO_LABEL = 'cloudmirror.dev';
   var receipt = global.CLOUDMIRROR_RECEIPT || (typeof require === 'function' && typeof module !== 'undefined' ? require('./receipt.js') : null);
   var {
-    QUADRANT_ORDER, MINIMAL_FALLBACK_QUOTE, TIER_THRESHOLDS, computeMonthlyCost,
+    QUADRANT_ORDER, MINIMAL_FALLBACK_QUOTE, TIER_THRESHOLDS, computeMonthlyCost, overheadNote,
     getReceiptQuotes, filterNeutralQuotes, formatMoney, formatQuote, pickQuote,
     computePowerTier, sanitizeHolder, dataUrlToBlob, copyText,
   } = receipt;
@@ -554,6 +554,7 @@
       usd: b && b.usd,
       ratio: b && b.hasUsage ? b.ratio : (model.manualRoi ? formatMoney(model.manualRatio) + '×' : ''),
       tierName: b ? b.tierName : model.manualTierName,
+      baseUsd: model.baseUsd, overheadUsd: model.overheadUsd,
       partial: !!(b && b.partial), hasUsage: b ? b.hasUsage : undefined, free: !!model.isFree,
       region: model.regionGreeting, holder: model.holder, host: REPO_LABEL,
     });
@@ -609,14 +610,23 @@
     var heroQuote = '';
     var singleUsd = banned && !isFree ? (plan || 0) : 0;
     var bannedUsd = singleUsd * bannedCount;
+    var rawOh = Number(info.overheadUsd), unitOh = isFree || !isFinite(rawOh) || rawOh <= 0 ? 0 : rawOh;
+    var rawBase = Number(info.baseUsd);
+    var unitBase = isFree ? 0 : (unitOh > 0 && isFinite(rawBase) && rawBase >= 0 ? rawBase : Math.max(0, (plan || 0) - unitOh));
+    var totalBase = banned ? unitBase * bannedCount : unitBase;
+    var totalOh = banned ? unitOh * bannedCount : unitOh;
+    var costMeta = totalOh > 0 ? { baseUsd: totalBase, overheadUsd: totalOh } : null;
     var banRank = isFree ? '零元体验风控' : bannedCount >= 4 ? 'Dario 领投股东' : bannedCount >= 2 ? 'Dario 连续天使投资人' : 'Dario 天使投资人';
     var manualCol = manualRatio >= 1 ? 'over' : 'under';
     if (banned) {
-      var bPool = isFree ? (quotes && quotes.banned_free) : (quotes && quotes.banned_paid);
-      heroQuote = formatQuote(pickQuote(bPool, quoteIndex), bannedUsd);
+      var bPool = isFree ? (quotes && quotes.banned_free) : (totalOh > 0 && quotes && quotes.banned_overhead ? quotes.banned_overhead : quotes && quotes.banned_paid);
+      heroQuote = formatQuote(pickQuote(bPool, quoteIndex), bannedUsd, costMeta);
     } else if (tier) {
-      var tPool = envRow === 'check' ? tier.loud : envRow === 'steady' ? tier.calm : filterNeutralQuotes(tier.calm);
-      heroQuote = formatQuote(pickQuote(tPool, quoteIndex), plan);
+      var isTrap = !!(bill && bill.hasUsage && !lowP && totalOh > 0 && usage.usd >= unitBase && usage.usd < plan);
+      var tPool = isTrap && quotes && quotes.overhead_trap ? quotes.overhead_trap
+        : totalOh > 0 && tier.level <= 1 && quotes && quotes.overhead_under ? quotes.overhead_under
+        : envRow === 'check' ? tier.loud : envRow === 'steady' ? tier.calm : filterNeutralQuotes(tier.calm);
+      heroQuote = formatQuote(pickQuote(tPool, quoteIndex), plan, costMeta);
     } else {
       var sPool = envRow === 'check' ? (quotes && quotes.scan_only_check) : (quotes && quotes.scan_only_steady);
       heroQuote = pickQuote(sPool, quoteIndex);
@@ -644,7 +654,7 @@
     return {
       isReceipt: true, banned, manual, manualRoi, manualRatio, manualPlanUsd: manualRoi ? plan : 0,
       manualTierName: manualRoi ? tier.name : '', manualDetail: manualRoi ? detail : '',
-      isFree, bannedCount, singleUsd, bannedUsd, banRank, banPlanLabel: info.planLabel || '',
+      isFree, bannedCount, singleUsd, bannedUsd, baseUsd: totalBase, overheadUsd: totalOh, banRank, banPlanLabel: info.planLabel || '',
       memeKey, appleTax: isFree ? false : !!(info.appleTax), heroQuote,
       holder: who.holder, regionGreeting: who.regionGreeting, displayHolder: who.displayHolder,
       regionHot: who.regionHot, shareLine: who.shareLine, verified: !!verified, kind: clean.kind,
@@ -816,6 +826,8 @@
   function drawLocalReceipt(model, meme) {
     var b = model.bill, fullB = !!(b && b.hasUsage && !b.lowP), ban = model.banned, free = model.isFree, roi = model.manualRoi;
     var pure = !ban && !b && !roi, bc = model.bannedCount || 1, single = formatMoney(model.singleUsd || 0), loss = formatMoney(model.bannedUsd || 0);
+    var oh = model.overheadUsd || 0, base = formatMoney(model.baseUsd || 0), ohStr = formatMoney(oh);
+    var hasOh = oh > 0 && !free && !pure;
     return receipt.drawReceipt({
       timestampLabel: model.bjtLabel || receipt.beijingTime(model.generatedAtMs).label,
       generatedAtMs: model.generatedAtMs,
@@ -830,10 +842,11 @@
       tone: model.envRow === 'check' ? 'check' : model.envRow === 'steady' ? 'steady' : 'unknown',
       envChip: model.envStatus,
       costChip: ban ? (free ? (bc > 1 ? '已封 ' + bc + ' 个号 · 免费号 $0' : '免费号 $0')
+          : hasOh ? (bc > 1 ? '已封 ' + bc + ' 号 · 总投入 $' + loss : '总投入 $' + loss)
           : (bc > 1 ? '已封 ' + bc + ' 个号 · 单号 $' + single : '实付 $' + single))
-        : roi ? model.manualDetail
-        : b ? b.detail : (model.profileLabel || '本机实测'),
-      extraChip: !free && !pure && model.appleTax ? '含苹果税' : '',
+        : roi ? (hasOh ? '总投入 $' + formatMoney(model.manualPlanUsd) : model.manualDetail)
+        : b ? (hasOh ? '总投入 $' + formatMoney(b.plan) : b.detail) : (model.profileLabel || '本机实测'),
+      extraChip: hasOh ? '官价 $' + base + ' · 损耗 $' + ohStr : (!free && !pure && model.appleTax ? '含苹果税' : ''),
       heroEyebrow: ban ? (free ? '零成本撞风控' : '封号战损（通常不退月费）')
         : roi ? '自填体感回本倍率'
         : b ? '近 30 天月费回本倍率' : '本机风控体检结论',
@@ -845,10 +858,12 @@
         : roi ? model.manualTierName
         : b && b.tierName ? b.tierName : model.riskRankLabel,
       subLine: ban ? (free ? '先查清环境再重开'
+          : hasOh ? '官价 $' + base + ' + 苹果税/配套损耗 $' + ohStr + '（血本无归）'
           : bc > 1 ? bc + ' 个 ' + (model.banPlanLabel || '账号') + ' · 累计血亏 $' + loss
           : (model.bannedUsd > 0 ? '月付 $' + loss + ' · ' : '') + '血本无归')
-        : roi ? '实付 $' + formatMoney(model.manualPlanUsd) + ' · ' + (model.quadrant ? model.quadrants[model.quadrant] : '环境待复测（未盖章）')
-        : fullB ? '实付 $' + formatMoney(b.plan) + (b.highP ? ' · 至少估用 $' : ' · 估用 $') + b.usd.toFixed(2) + (b.partial ? '（仅已计价部分）' : '')
+        : roi ? (hasOh ? '官价 $' + base + ' + 损耗 $' + ohStr + ' · 自估 ' + formatMoney(model.manualRatio) + '×'
+          : '实付 $' + formatMoney(model.manualPlanUsd) + ' · ' + (model.quadrant ? model.quadrants[model.quadrant] : '环境待复测（未盖章）'))
+        : fullB ? (hasOh ? '官价 $' + base + ' + 损耗 $' + ohStr : '实付 $' + formatMoney(b.plan)) + (b.highP ? ' · 至少估用 $' : ' · 估用 $') + b.usd.toFixed(2) + (b.partial ? '（仅已计价部分）' : '')
         : model.riskSubLine,
       cardFoot: pure
         ? (model.hiddenBillUsd > 0 ? '另：本地已计价部分估用 $' + model.hiddenBillUsd.toFixed(2) + '（默认不入主位）' : '只读本机信号，不代表官方封禁判定')
@@ -1151,7 +1166,7 @@
     const appleInput = chk('offline-apple'); appleInput.setAttribute('aria-label', 'Apple App Store 苹果税（×1.25）');
     const extraInput = el(doc, 'input', { id: 'offline-extra', type: 'number', min: '0', max: '5000', step: '1', value: '0', 'aria-label': '额外配套月成本' });
     const costKicker = h('p', 'kicker'), costTitle = h('h3'), costMeta = h('p', 'muted small');
-    const costHint = h('p', 'bill-hint'), costBody = h('div', 'bill-body'), costPanel = h('section', 'panel bill-panel');
+    const costHint = h('p', 'bill-hint'), costOhNote = h('p', 'muted small overhead-note'), costBody = h('div', 'bill-body'), costPanel = h('section', 'panel bill-panel');
     const posterImg = el(doc, 'img', { className: 'local-receipt-img', alt: 'CLAUDE 风控体检小票 · 本机实测版' });
     posterImg.style.cssText = 'display:block;width:100%;height:auto;border:1px solid #b5a48b;background:#f9f0dc';
     function offlineCost() {
@@ -1187,6 +1202,8 @@
         mode: effectiveMode, quoteIndex, showBill: isBill, bannedCount, manualRatio,
         planLabel: picked ? picked.row.text.split(' ')[0] : '',
         detail: isFree ? '免费号 $0' : (picked ? picked.detail : '未附账单'),
+        baseUsd: isFree || !picked ? 0 : picked.cost.baseUsd,
+        overheadUsd: isFree || !picked ? 0 : picked.cost.overheadUsd,
         banned: isBanned, isFree, appleTax: !isFree && !!(picked && picked.cost.appleTax),
         receiptQuotes: anthro.receipt_quotes,
       };
@@ -1222,6 +1239,9 @@
       if (isBill) costTitle.textContent = '等值 API 费用 ' + usd(bill.usd);
       costMeta.hidden = !isBill;
       if (isBill) costMeta.textContent = `参考价估算｜${bill.responses} 条响应 · ${bill.tokens.toFixed(2)} M · ${bill.unpriced} 未计价 · ${bill.errors} 异常${bill.truncated ? ` · ${bill.truncated} 裁剪` : ''}。`;
+      const showOhNote = !isRisk && !isFree && !!picked && picked.cost.overheadUsd > 0;
+      costOhNote.hidden = !showOhNote;
+      if (showOhNote) costOhNote.textContent = overheadNote(picked.cost.baseUsd, picked.cost.overheadUsd);
       ratioText.textContent = isBanned
         ? (isFree ? (bannedCount > 1 ? '已封 ' + bannedCount + ' 个 · 免费号 $0 秒封' : '免费号 $0 秒封')
           : '累计血亏 $' + formatMoney(pay * bannedCount) + '（' + bannedCount + ' × ' + picked.detail + '）')
@@ -1313,6 +1333,7 @@
         h('label', 0, 0, [appleInput, 'Apple 税 ×1.25']),
         h('label', 0, 0, ['额外配套 +$', extraInput, '/月']),
       ]),
+      costOhNote,
       costMeta,
     );
     costPanel.append(costHint, costBody);

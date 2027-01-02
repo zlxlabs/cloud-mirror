@@ -253,8 +253,8 @@ test('front-end assets stay within the size budget', () => {
     .reduce((sum, rel) => sum + readFileSync(path.join(ROOT, rel)).length, 0);
   const publicOnly = ['docs/index.html', 'docs/landing.js', 'docs/landing.css', 'docs/CNAME', 'docs/favicon.svg']
     .reduce((sum, rel) => sum + Buffer.byteLength(read(rel)), 0);
-  assert.ok(offline < 175_000, `offline assets total ${offline} bytes`);
-  assert.ok(offline + publicOnly <= 280_000, `public + offline assets total ${offline + publicOnly} bytes`);
+  assert.ok(offline < 182_000, `offline assets total ${offline} bytes`);
+  assert.ok(offline + publicOnly <= 288_000, `public + offline assets total ${offline + publicOnly} bytes`);
 });
 
 test('shared receipt module exposes pure UTC+8 Beijing time and core renderer API', () => {
@@ -287,7 +287,13 @@ test('self-check receipts, environment readout and Agent prompts follow the lock
   assert.deepEqual(QUADRANT_ORDER, ['steady_under', 'steady_over', 'check_under', 'check_over']);
   assert.deepEqual(Object.values(quadrants), ['Dario 天使投资人', '在 Dario 红线上蹦迪', 'Dario 最爱 VIP', '把 Dario 吃破产宗师']);
   assert.equal(computeMonthlyCost('Ultra', 200, true, 40).totalUsd, 290);
+  assert.equal(computeMonthlyCost('Ultra', 200, true, 30).appleTaxUsd, 50);
+  assert.equal(computeMonthlyCost('Ultra', 200, true, 30).overheadUsd, 80);
+  assert.equal(computeMonthlyCost('Ultra', 200, false, 30).appleTaxUsd, 0);
+  assert.equal(computeMonthlyCost('Ultra', 200, false, 30).overheadUsd, 30);
   assert.equal(computeMonthlyCost('TeamPrem', 125, true, 9).appleTax, false);
+  assert.equal(computeMonthlyCost('TeamPrem', 125, true, 9).appleTaxUsd, 0);
+  assert.equal(computeMonthlyCost('TeamPrem', 125, true, 9).overheadUsd, 9);
   assert.equal(computeMonthlyCost('TeamPrem', 125, true, 9).totalUsd, 134);
   assert.equal(computeMonthlyCost('Pro', 20, true, -3).extraUsd, 0);
   assert.equal(computeMonthlyCost('Pro', 20, true, 5001).totalUsd, 25);
@@ -305,13 +311,16 @@ test('self-check receipts, environment readout and Agent prompts follow the lock
   assert.equal(require(path.join(ROOT, 'docs/app.js')).computePowerTier(18).name, 'Lv.5 显卡杀手');
   assert.equal(require(path.join(ROOT, 'docs/app.js')).computePowerTier(18).calm.length, 5);
   assert.equal(require(path.join(ROOT, 'docs/app.js')).computeMonthlyCost('Ultra', 200, true, 40).totalUsd, 290);
-  // Single-source 120 quotes contract & clean-term check
+  // Single-source 131 quotes contract & clean-term check
   const rq = anthro.receipt_quotes;
   const rqKeys = Object.keys(rq);
-  assert.equal(rqKeys.length, 19);
-  assert.equal(rqKeys.reduce((s, k) => s + rq[k].length, 0), 120);
+  assert.equal(rqKeys.length, 22);
+  assert.equal(rqKeys.reduce((s, k) => s + rq[k].length, 0), 131);
   assert.equal(rq.scan_only_steady.length, 5);
   assert.equal(rq.scan_only_check.length, 5);
+  assert.equal(rq.banned_overhead.length, 4);
+  assert.equal(rq.overhead_trap.length, 3);
+  assert.equal(rq.overhead_under.length, 4);
   for (const banned of ['财务', '缅北', '火葬场', '喜丧', '骨灰盒']) {
     assert.equal(JSON.stringify(rq).includes(banned), false, `receipt_quotes must not contain ${banned}`);
   }
@@ -1162,4 +1171,65 @@ test('dual-mode risk grid, pure-risk caption, and drawReceipt riskGrid branch st
   const roiUnknown = buildShareCardModel({ type: 'report', kind: 'scan', report: { ...examples.scan, observations: [], network_quality: null }, costInfo: { mode: 'manual-roi', plan: 200, manualRatio: 15 } }, rules);
   assert.deepEqual([roiUnknown.quadrant, roiUnknown.memeKey, roiUnknown.manualTierName], [null, 'steady_over', 'Lv.5 显卡杀手']);
   assertNoCanary(JSON.stringify(roiCheck) + receiptCaption(roiCheck), 'manual-roi');
+});
+
+test('apple tax and overhead cost breakdown, placeholders, quote pools, and captions', () => {
+  const { formatQuote, buildCaption, overheadNote } = require(path.join(ROOT, 'docs/receipt.js'));
+  const anthro = rules.vendors.anthropic;
+  const rq = anthro.receipt_quotes;
+  const { model_pricing: { plans }, buffet_quadrants: quadrants } = anthro;
+
+  // formatQuote backward compatibility and {base}/{overhead}/{usd} placeholders.
+  assert.equal(formatQuote('实掏 {usd}', 280), '实掏 $280');
+  assert.equal(
+    formatQuote('官价 {base} + 损耗 {overhead} = 实掏 {usd}', 280, { baseUsd: 200, overheadUsd: 80 }),
+    '官价 $200 + 损耗 $80 = 实掏 $280',
+  );
+  assert.equal(overheadNote(200, 80), 'Claude 只收官价 $200；多出的 $80（苹果税/家宽配套）归 Apple 或配套方，不进 Anthropic 口袋，但全算你的真实成本与回本门槛。');
+
+  // buildCaption overhead breakdowns for banned and normal/bill modes.
+  assert.equal(
+    buildCaption({ source: 'local', kind: 'banned', quote: '血亏', plan: 280, baseUsd: 200, overheadUsd: 80, free: false, region: '', host: 'cloudmirror.dev' }),
+    '「血亏」\n\n封号总战损：血亏 $280（官价 $200 + 苹果税/配套损耗 $80，Dario 天使投资人）\n已跑完本机环境排雷\n刚被封或准备买？10 秒查雷点：cloudmirror.dev',
+  );
+  const pubOhBillCap = buildCaption({ source: 'public', kind: 'bill', quote: '倒贴', title: 'Dario 最爱 VIP', tierName: 'Lv.1 续费股东', ratio: '0.3–1×', plan: 280, baseUsd: 200, overheadUsd: 80, host: 'cloudmirror.dev' });
+  assert.match(pubOhBillCap, /^「倒贴」\n\n自测结果：Dario 最爱 VIP（Lv\.1 续费股东 · 自估 0\.3–1×）\n总投入 \$280（官价 \$200 \+ 损耗 \$80）/);
+
+  // Real-bill overhead_trap: base $200, total $280, usage $230 => ate back base but lost to overhead.
+  const trapRaw = { ...examples.scan, token_bill: { ...examples.scan.token_bill, plan_usd: 280, estimated_api_usd: 230 } };
+  const trapModel = buildShareCardModel({ type: 'report', kind: 'scan', report: trapRaw, costInfo: { mode: 'bill', plan: 280, baseUsd: 200, overheadUsd: 80, quoteIndex: 0 } }, rules);
+  assert.equal(trapModel.heroQuote, formatQuote(rq.overhead_trap[0], 280, { baseUsd: 200, overheadUsd: 80 }));
+  assert.match(trapModel.heroQuote, /\$200[\s\S]*\$80[\s\S]*\$280/);
+  assert.match(receiptCaption(trapModel), /总投入 \$280（官价 \$200 \+ 损耗 \$80） 吃回 \$230/);
+
+  // Real-bill overhead_under: usage $180 < base $200 => overhead_under pool.
+  const underRaw = { ...examples.scan, token_bill: { ...examples.scan.token_bill, plan_usd: 280, estimated_api_usd: 180 } };
+  const underModel = buildShareCardModel({ type: 'report', kind: 'scan', report: underRaw, costInfo: { mode: 'bill', plan: 280, baseUsd: 200, overheadUsd: 80, quoteIndex: 1 } }, rules);
+  assert.equal(underModel.heroQuote, formatQuote(rq.overhead_under[1], 280, { baseUsd: 200, overheadUsd: 80 }));
+
+  // Banned with overhead: single account and 3-account cumulative totals.
+  const ban1 = buildShareCardModel({ type: 'report', kind: 'scan', report: examples.scan, costInfo: { mode: 'manual-banned', plan: 280, baseUsd: 200, overheadUsd: 80, bannedCount: 1, quoteIndex: 1 } }, rules);
+  assert.equal(ban1.heroQuote, formatQuote(rq.banned_overhead[1], 280, { baseUsd: 200, overheadUsd: 80 }));
+  assert.match(ban1.heroQuote, /\$280[\s\S]*\$200[\s\S]*\$80/);
+  const ban3 = buildShareCardModel({ type: 'report', kind: 'scan', report: examples.scan, costInfo: { mode: 'manual-banned', plan: 280, baseUsd: 200, overheadUsd: 80, bannedCount: 3, quoteIndex: 2 } }, rules);
+  assert.deepEqual([ban3.bannedUsd, ban3.baseUsd, ban3.overheadUsd], [840, 600, 240]);
+  assert.equal(ban3.heroQuote, formatQuote(rq.banned_overhead[2], 840, { baseUsd: 600, overheadUsd: 240 }));
+  assert.match(receiptCaption(ban3), /封号总战损：血亏 \$840（官价 \$600 \+ 苹果税\/配套损耗 \$240，Dario 连续天使投资人）/);
+
+  // Public quiz overhead model & caption.
+  const pubOhBan = receiptModel(plans, quadrants, 'Ultra', 'lv0', [], 'cli', '', { banned: true, planKey: 'Ultra', appleTax: true, extraUsd: 30, quoteIndex: 0 });
+  assert.deepEqual([pubOhBan.costChip, pubOhBan.extraChip, pubOhBan.baseUsd, pubOhBan.overheadUsd], ['总投入 $280', '官价 $200 · 损耗 $80', 200, 80]);
+  assert.equal(pubOhBan.quote, formatQuote(rq.banned_overhead[0], 280, { baseUsd: 200, overheadUsd: 80 }));
+  assert.match(pubOhBan.note, /Claude 只收官价 \$200；多出的 \$80/);
+  assert.match(pubOhBan.shares[0], /封号总战损：血亏 \$280（官价 \$200 \+ 苹果税\/配套损耗 \$80，Dario 天使投资人）/);
+
+  const pubOhUnder = receiptModel(plans, quadrants, 'Ultra', 'lv1', [], 'cli', '', { appleTax: true, extraUsd: 30, quoteIndex: 0 });
+  assert.deepEqual([pubOhUnder.costChip, pubOhUnder.extraChip], ['总投入 $280', '官价 $200 · 损耗 $80']);
+  assert.equal(pubOhUnder.quote, formatQuote(rq.overhead_under[0], 280, { baseUsd: 200, overheadUsd: 80 }));
+  assert.match(pubOhUnder.shares[0], /总投入 \$280（官价 \$200 \+ 损耗 \$80）/);
+  // Old misleading attributions are removed from receipt_quotes.
+  const rqText = JSON.stringify(rq);
+  for (const stale of ['Dario 收钱挺快', '交了 {usd} 还要配网络', '给 Anthropic 交房租', '连订个 {usd} 月卡']) {
+    assert.equal(rqText.includes(stale), false, `stale quote remains: ${stale}`);
+  }
 });
