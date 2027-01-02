@@ -770,6 +770,7 @@ raise SystemExit(code)
             install_skill.copy_skill(ROOT, dest)
             self.assertTrue((dest / 'scripts/cloudmirror/sampler.py').is_file())
             self.assertTrue((dest / 'scripts/cloudmirror/diagnostics.py').is_file())
+            self.assertTrue((dest / 'scripts/cloudmirror/delivery.py').is_file())
             self.assertTrue((dest / 'SECURITY.md').is_file())
 
         templates_dir = ROOT / '.github' / 'ISSUE_TEMPLATE'

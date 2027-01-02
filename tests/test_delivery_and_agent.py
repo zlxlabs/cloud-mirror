@@ -100,6 +100,26 @@ class DeliveryTests(unittest.TestCase):
         self.assertNotEqual(*paths)
         self.assertEqual(status(), before)
 
+    def test_auto_report_coexists_with_legacy_update_state_directory(self):
+        self.env.pop('CLOUDMIRROR_STATE_DIR', None)
+        self.env.pop('XDG_CACHE_HOME', None)
+        self.cli('--update-disable')
+        base = self.home if sys.platform == 'win32' else self.home / '.cache'
+        cache = base / 'cloudmirror'
+        if os.name != 'nt':
+            cache.chmod(0o755)
+        state = cache / 'update-state.json'
+        before = state.read_bytes()
+        self.assertEqual(json.loads(before), {'disabled': True})
+        result = self.cli('--agent', '--scan', '--offline', '--report-html', 'auto')
+        path = Path(self.payload(result)['report_html_path'])
+        self.assertTrue(path.is_file())
+        self.assertEqual(path.parent, cache / 'reports')
+        self.assertEqual(state.read_bytes(), before)
+        if os.name != 'nt':
+            self.assertEqual(stat.S_IMODE(path.parent.stat().st_mode), 0o700)
+            self.assertEqual(stat.S_IMODE(cache.stat().st_mode), 0o755)
+
     def test_auto_collision_is_reallocated_without_overwriting(self):
         with patch.dict(os.environ, self.env, clear=True):
             existing = delivery.resolve_auto_path('snapshot')

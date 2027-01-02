@@ -41,8 +41,11 @@ def resolve_auto_path(kind):
         info = path.lstat()
         if not stat.S_ISDIR(info.st_mode) or getattr(info, 'st_file_attributes', 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
             raise PermissionError('unsafe auto output directory')
-        if os.name != 'nt' and (info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o700):
-            raise PermissionError('auto output directory is not private')
+        if os.name != 'nt':
+            mode = stat.S_IMODE(info.st_mode)
+            # Older update-state writers may already own the shared cache root with mode 0755.
+            if info.st_uid != os.getuid() or mode & 0o022 or (path == directory and mode != 0o700):
+                raise PermissionError('auto output directory is not private')
     stamp = dt.datetime.now().strftime('%Y%m%d-%H%M%S')
     return directory.resolve() / f'cloudmirror-{tag}-{stamp}-{secrets.token_hex(2)}.{extension}'
 
