@@ -325,7 +325,7 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     assert.equal(await js(`cardText.join(' ').includes('持票人')`), false, 'offline default receipt omits holder');
     assert.equal(await js(`cardText.join(' ').includes('示例配图 · 非账号判定')`), true, 'unstamped offline canvas paints honest caption');
     assert.equal(await js(`cardText.join(' ').includes('扫码测测你在哪一格')`), true, 'offline canvas includes scan lure');
-    assert.match(await js(`cardText.join(' ')`), /CLOUDMIRROR 云镜 · \d{4}-\d{2}-\d{2} \d{2}:\d{2} 北京时间/, 'offline canvas prints Beijing time');
+    assert.match(await js(`cardText.join(' ')`), /CLOUDMIRROR 云镜[\s\S]*\d{4}-\d{2}-\d{2} \d{2}:\d{2} 北京时间/, 'offline canvas prints Beijing time');
     assert.equal(await js(`cardText.join(' ').includes('本机风控体检')`), true, 'offline no-bill canvas explains metric eyebrow');
     assert.equal(await js(`cardText.join(' ').includes('退款找 Apple')`), false, 'offline canvas excludes refund wording');
     assert.deepEqual(await js(`(async () => {
@@ -637,7 +637,7 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     assert.match(drawn, /禁止直接对外转发/);
     noCanaries(drawn);
     assert.deepEqual(await js('cspViolations'), []);
-    noUnexpectedRequests(docsUrl, ...['data.js', 'app.js', 'styles.css'].map((asset) => new URL(asset, docsUrl).href));
+    noUnexpectedRequests(docsUrl, ...['data.js', 'receipt.js', 'app.js', 'styles.css'].map((asset) => new URL(asset, docsUrl).href));
     assert.deepEqual(errors, []);
 
     // Exercise the actual outbound script request without contacting the analytics service.
@@ -650,7 +650,7 @@ runpy.run_path(sys.argv[0], run_name='__main__')
         : send('Fetch.failRequest', { requestId, errorReason: 'Aborted' });
       reply.catch((error) => errors.push(error.message));
     });
-    const assets = ['data.js', 'landing.js', 'styles.css', 'landing.css', 'favicon.svg'].map((asset) => new URL(asset, publicUrl).href);
+    const assets = ['data.js', 'receipt.js', 'landing.js', 'styles.css', 'landing.css', 'favicon.svg'].map((asset) => new URL(asset, publicUrl).href);
     const memes = ['steady_under', 'steady_over', 'check_under', 'check_over'].map((key) => new URL(`memes/${key}.webp`, publicUrl).href);
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
     await open(publicUrl);
@@ -661,26 +661,56 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     assert.doesNotMatch(await js('document.title'), /月费吃回本了吗/);
     assert.match(await js('document.querySelector("h1").innerText'), /容易触发风控吗？/);
     assert.deepEqual(await js(`[document.querySelector('link[rel="icon"]')?.getAttribute('href'), document.querySelectorAll('.landing-brand svg.brand-icon').length, (() => { const img = document.querySelector('.hero-sample img.sample-meme'); return [img?.getAttribute('src'), img?.complete && img?.naturalWidth > 0]; })()]`), ['favicon.svg', 1, ['memes/check_under.webp', true]], 'public landing loads favicon, brand SVG, and hero sample meme');
-    assert.match(await js('document.querySelector(".hero-sample").innerText'), /CLOUDMIRROR 云镜 · \d{4}-\d{2}-\d{2} \d{2}:\d{2} 北京时间[\s\S]*CLAUDE 风控体检小票[\s\S]*你好，我的中国朋友[\s\S]*LOCAL VERIFIED[\s\S]*环境显眼[\s\S]*核查 9 项[\s\S]*封号战损（通常不退月费）[\s\S]*血亏 \$200[\s\S]*刚交月费就撞风控 · 还没回本[\s\S]*扣款短信跟封号邮件[\s\S]*Dario 天使投资人[\s\S]*去 02 拿同款小票/);
+    assert.match(await js('document.querySelector(".hero-sample").innerText'), /CLOUDMIRROR 云镜[\s\S]*\d{4}-\d{2}-\d{2} \d{2}:\d{2} 北京时间[\s\S]*CLAUDE 风控体检小票[\s\S]*你好，我的中国朋友[\s\S]*LOCAL VERIFIED[\s\S]*环境显眼[\s\S]*核查 9 项[\s\S]*封号战损（通常不退月费）[\s\S]*血亏 \$200[\s\S]*刚交月费就撞风控 · 还没回本[\s\S]*「.+」[\s\S]*Dario 天使投资人[\s\S]*去 02 拿同款小票/);
+    const heroQuoteCheck = await js(`(() => {
+      const pool = window.CLOUDMIRROR_RULES.vendors.anthropic.receipt_quotes.banned_paid.map((q) => '「' + q.replace(/\\{usd\\}/g, '$200') + '」');
+      const heroText = document.querySelector('.hero-sample .sample-quote')?.textContent || '';
+      const quizPool = window.CLOUDMIRROR_RULES.vendors.anthropic.receipt_quotes.prospect;
+      const before = document.querySelector('.receipt-quote')?.textContent || '';
+      const btn = [...document.querySelectorAll('.holder-row button')].find((b) => b.textContent.includes('换一句吐槽'));
+      btn.click();
+      const after = document.querySelector('.receipt-quote')?.textContent || '';
+      return { heroInPool: pool.includes(heroText), beforeInPool: quizPool.includes(before), afterInPool: quizPool.includes(after), changed: before !== after };
+    })()`);
+    assert.deepEqual(heroQuoteCheck, { heroInPool: true, beforeInPool: true, afterInPool: true, changed: true }, 'hero and quiz quotes pick from pool and reshuffle to a distinct line');
     assert.match(await js('document.querySelector(".hero-copy").innerText'), /不是玄学猜封号[\s\S]*有据可查[\s\S]*两条用法[\s\S]*只读开源/);
     assert.equal(await js('document.querySelectorAll(".hero .faq, .hero-lead").length'), 0, 'hero drops the dense lead and the three FAQ cards');
-    const heroBox = async (width) => {
-      await send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
+    const heroBox = async (width, height = 900, mobile = false) => {
+      await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile });
       return js(`(() => {
-        const box = (sel) => { const r = document.querySelector(sel).getBoundingClientRect(); return { x: r.x, y: r.y, r: r.right, b: r.bottom, w: r.width }; };
-        const stamp = box('.sample-stamp'), holder = box('.sample-holder'), meme = box('.sample-meme'), risk = box('.sample-risk'), visual = box('.sample-visual');
+        const box = (sel) => { const r = document.querySelector(sel).getBoundingClientRect(); return { x: r.x, y: r.y, r: r.right, b: r.bottom, w: r.width, h: r.height }; };
+        const brand = box('.sample-brand'), time = box('.sample-time'), topbar = box('.sample-topbar');
+        const title = box('.sample-title'), stamp = box('.sample-stamp'), holder = box('.sample-holder');
+        const meme = box('.sample-meme'), risk = box('.sample-risk'), visual = box('.sample-visual');
         const overlap = (a, b) => a.x < b.r - 1 && b.x < a.r - 1 && a.y < b.b - 1 && b.y < a.b - 1;
-        return { stampHolder: overlap(stamp, holder), memeRisk: overlap(meme, risk), gap: Math.round(risk.x - meme.r), slack: Math.round(visual.w - meme.w - risk.w), riskW: Math.round(risk.w), memeW: Math.round(meme.w) };
+        const overflow = document.documentElement.scrollWidth > document.documentElement.clientWidth || document.body.scrollWidth > document.documentElement.clientWidth;
+        return {
+          brandTime: overlap(brand, time), brandTimeGap: Math.round(time.x - brand.r),
+          topbarStamp: overlap(topbar, stamp), topbarStampGap: Math.round(stamp.y - topbar.b),
+          stampTitle: overlap(stamp, title), stampTitleGap: Math.round(stamp.x - title.r),
+          stampHolder: overlap(stamp, holder), stampHolderGap: Math.round(stamp.x - holder.r),
+          memeRisk: overlap(meme, risk), gap: Math.round(risk.x - meme.r),
+          slack: Math.round(visual.w - meme.w - risk.w), riskW: Math.round(risk.w), memeW: Math.round(meme.w),
+          overflow,
+        };
       })()`);
     };
-    for (const width of [1440, 1180]) {
-      const box = await heroBox(width);
+    for (const [width, height, mobile] of [[390, 844, true], [768, 900, false], [1024, 900, false], [1280, 900, false], [1360, 920, false]]) {
+      const box = await heroBox(width, height, mobile);
+      assert.equal(box.overflow, false, `no horizontal overflow at ${width}`);
+      assert.equal(box.brandTime, false, `brand overlaps timestamp at ${width}`);
+      assert.ok(box.brandTimeGap >= 4, `brand/time gap ${box.brandTimeGap} at ${width}`);
+      assert.equal(box.topbarStamp, false, `eyebrow bar overlaps stamp at ${width}`);
+      assert.ok(box.topbarStampGap >= 4, `eyebrow/stamp gap ${box.topbarStampGap} at ${width}`);
+      assert.equal(box.stampTitle, false, `LOCAL VERIFIED overlaps title at ${width}`);
+      assert.ok(box.stampTitleGap >= 4, `stamp/title gap ${box.stampTitleGap} at ${width}`);
       assert.equal(box.stampHolder, false, `LOCAL VERIFIED overlaps 你好，我的中国朋友 at ${width}`);
+      assert.ok(box.stampHolderGap >= 4, `stamp/holder gap ${box.stampHolderGap} at ${width}`);
       assert.equal(box.memeRisk, false, `meme overlaps risk box at ${width}`);
       assert.ok(box.gap >= 8 && box.gap <= 20, `hero visual gap ${box.gap} at ${width}`);
       assert.ok(box.slack >= 8 && box.slack <= 28, `hero visual dead space ${box.slack} at ${width}`);
       assert.ok(box.riskW >= 150 && box.riskW <= 340, `risk column ${box.riskW} at ${width}`);
-      assert.ok(box.memeW >= 100, `meme width ${box.memeW} at ${width}`);
+      assert.ok(box.memeW >= 90, `meme width ${box.memeW} at ${width}`);
     }
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
     assert.deepEqual(await js(`[...document.querySelectorAll('#quiz-stage > .quiz-block')].map(node => node.dataset.quizBlock)`), ['status', 'env', 'plan', 'usage'], 'quiz order is status -> env -> plan -> usage');
@@ -894,7 +924,7 @@ runpy.run_path(sys.argv[0], run_name='__main__')
       assert.equal([dialogOpen, dialogImage].every(Boolean), true, 'fallback dialog shows the same PNG');
       const drawn = await js(`cardText.splice(0).join(' | ')`);
       assert.ok(drawn.includes(title), 'receipt prints title');
-      assert.match(drawn, /CLOUDMIRROR 云镜 · \d{4}-\d{2}-\d{2} \d{2}:\d{2} 北京时间/, 'receipt prints Beijing date and time');
+      assert.match(drawn, /CLOUDMIRROR 云镜[\s\S]*\d{4}-\d{2}-\d{2} \d{2}:\d{2} 北京时间/, 'receipt prints Beijing date and time');
       if (key === 'banned') assert.ok(drawn.includes('封号战损（通常不退月费）'), 'banned receipt explains loss eyebrow');
       else if (key === 'prospect') assert.ok(drawn.includes('还没买 · 先看避坑'), 'prospect receipt explains waiting eyebrow');
       else assert.ok(drawn.includes('月费回本倍率 · 自估'), 'active receipt explains ratio eyebrow');
@@ -1089,6 +1119,33 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     await open(publicUrl);
     assert.equal(await fits(), true, 'mobile: no horizontal overflow');
     assert.ok(await js(`document.documentElement.scrollHeight > 1000`));
+    const mobileAudit = await js(`(() => {
+      const vis = (el) => { if (!el) return false; const s = getComputedStyle(el); const r = el.getBoundingClientRect(); return s.display !== 'none' && s.visibility !== 'hidden' && r.width > 0 && r.height > 0; };
+      const nav = document.querySelector('.landing-nav').getBoundingClientRect();
+      const sample = document.querySelector('.hero-sample').getBoundingClientRect();
+      const statusBtns = [...document.querySelectorAll('.status-picks .btn')].map((b) => Math.round(b.getBoundingClientRect().top));
+      return {
+        navH: Math.round(nav.height),
+        sampleTop: Math.round(sample.top),
+        sampleBottom: Math.round(sample.bottom),
+        heroPointsVisible: vis(document.querySelector('.hero-points')),
+        mobilePillsVisible: vis(document.querySelector('.hero-mobile-pills')),
+        saveTipVisible: vis(document.querySelector('.mobile-save-tip')),
+        saveTipText: document.querySelector('.mobile-save-tip')?.textContent || '',
+        relayTipVisible: vis(document.querySelector('.mobile-relay-tip')),
+        relayTipText: document.querySelector('.mobile-relay-tip')?.textContent || '',
+        statusRowSpread: Math.max(...statusBtns) - Math.min(...statusBtns),
+      };
+    })()`);
+    assert.ok(mobileAudit.navH <= 64, `mobile topbar height ${mobileAudit.navH}px must be <= 64px`);
+    assert.ok(mobileAudit.sampleTop < 460 && mobileAudit.sampleBottom <= 900, `mobile hero sample (${mobileAudit.sampleTop}..${mobileAudit.sampleBottom}) must sit in first screen`);
+    assert.equal(mobileAudit.heroPointsVisible, false, 'mobile hides verbose hero-points');
+    assert.equal(mobileAudit.mobilePillsVisible, true, 'mobile shows compact trust pills');
+    assert.equal(mobileAudit.saveTipVisible, true, 'mobile shows WeChat long-press save tip');
+    assert.match(mobileAudit.saveTipText, /微信里直接长按上方小票图片/);
+    assert.equal(mobileAudit.relayTipVisible, true, 'mobile shows WeChat file transfer relay tip');
+    assert.match(mobileAudit.relayTipText, /微信文件传输助手/);
+    assert.ok(mobileAudit.statusRowSpread <= 4, `mobile status picks stay in 1 row (spread ${mobileAudit.statusRowSpread}px)`);
     await play(1, 2, 2, [0, 1, 2]);
     assert.equal(await js(`document.querySelector('#quiz-stage').dataset.quadrant`), 'check_over');
     await lab('clients');
