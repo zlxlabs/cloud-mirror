@@ -4,3 +4,7 @@ __pycache__/
 *.snapshot.json
 before.json
 after.json
+evals/results/
+cloud-mirror-workspace/
+cloudmirror-local-*.html
+cloudmirror-before-*.json

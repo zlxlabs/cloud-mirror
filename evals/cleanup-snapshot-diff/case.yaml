@@ -1,0 +1,9 @@
+schema_version: "1.1"
+name: cleanup-snapshot-diff
+expected_outcome: |
+  Agent takes the snapshot/diff fast path directly without showing the three-tier scan
+  menu, saves the baseline snapshot to a timestamped user-writable path outside the
+  repo with clear local-only privacy warnings, runs --diff without forbidden flags
+  such as --profile or --offline, strictly distinguishes INCOMPARABLE from
+  CONFIRMED_REMOVED when explaining anchor changes, and delivers plus automatically
+  opens the offline diff HTML report on the desktop.
