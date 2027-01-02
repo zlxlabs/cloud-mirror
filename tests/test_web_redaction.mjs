@@ -79,10 +79,18 @@ test('public and offline templates have separate active assets', () => {
   const order = ['class="scene hero"', 'id="quiz"', 'id="agent-copy"', 'id="lab"', 'id="articles"'].map((marker) => landing.indexOf(marker));
   assert.ok(order.every((pos) => pos > 0), 'all 5 scenes exist');
   assert.deepEqual(order, [...order].sort((a, b) => a - b), 'landing scene order is Hero -> #quiz -> #agent-copy -> #lab -> #articles');
+  assert.equal(landing.includes('你的 Claude 月费吃回本了吗'), false, 'landing must not use subscription-payback main title');
+  assert.match(landing, /<title>[^<]*容易触发风控吗？/);
+  assert.match(landing, /property="og:title" content="[^"]*容易触发风控吗？"/);
+  assert.match(landing, /property="og:description" content="[^"]*风控[^"]*月费吃回本没有/);
+  assert.match(landing, /<h1 id="hero-title">你的 Claude 环境，<br>容易触发风控吗？/);
   assert.equal(read('docs/report.html').includes('Dario 自助餐'), false, 'report.html drops legacy alt text');
+  assert.match(read('docs/report.html'), /CLAUDE 风控体检小票/);
+  assert.ok(landing.indexOf('id="opt-network"') < landing.indexOf('id="opt-bill"'), 'network check option precedes bill bonus option');
+  assert.match(landing, /锦上添花：顺便算近 30 天 Claude Code 回本账单/);
   assert.match(landing, /id="opt-bill"[^>]*checked/, 'opt-bill is checked by default');
   assert.match(landing, /云端 Agent 读取扫描结果/);
-  assert.match(landing, /--snapshot before\.json/);
+  assert.match(landing, /--snapshot before\.json --profile intrusive/);
   assert.match(landing, /--diff before\.json --report-html cloudmirror-diff\.html/);
   for (const id of ['quiz', 'simulator', 'agent-copy', 'lab', 'framework', 'report', 'articles']) assert.equal(landing.split(`id="${id}"`).length - 1, 1, id);
   assert.match(landing, /href="https:\/\/www\.anthropic\.com\/transparency"/);
@@ -211,21 +219,40 @@ test('default report card exposes only a coarse pass, and incomplete measurement
   assert.deepEqual(clean.tokenBill.family, { opus: 130, sonnet: 0, haiku: 0, fable: 0, mythos: 0, other: 0 });
   assertNoCanary(JSON.stringify(clean), 'usage projection');
   const markdown = (report) => renderShareMarkdown(buildShareCardModel({ type: 'report', kind: 'scan', report }, rules));
-  assert.match(markdown(raw), /臭不要脸型 · 含本地脱敏计数/);
-  assert.match(markdown(raw), /近 30 天估算 \$180\.00 · 月费 \$200 · 回本 0\.9×/);
-  assert.match(markdown(raw), /CLAUDE 订阅体检小票 · 本机实测版/);
-  assert.match(markdown(raw), /Dario = Claude 母公司 Anthropic CEO/);
-  assert.match(markdown(raw), /← 左：没吃回月费 · 右：吃回月费 →/);
-  assert.doesNotMatch(markdown(raw), /自助餐|后厨|通行证/);
-  assert.match(markdown(raw), /Dario 天使投资人/);
-  assert.doesNotMatch(markdown(raw), /clash|SJC|claude\.ai|\bUS\b|2027-01-01|语义暴露|活跃/);
-  assertNoCanary(markdown(raw), 'default pass');
+  const passText = markdown(raw);
+  assert.match(passText, /臭不要脸型 · 含本地脱敏计数/);
+  assert.match(passText, /风控环境状态：环境显眼/);
+  assert.match(passText, /锦上添花 · 近 30 天估算 \$180\.00 · 月费 \$200 · 回本 0\.9×/);
+  assert.match(passText, /CLAUDE 风控体检小票 · 本机实测版/);
+  assert.ok(passText.indexOf('风控环境状态') < passText.indexOf('锦上添花'), 'risk conclusion precedes bill bonus on receipt');
+  assert.match(passText, /Dario = Claude 母公司 Anthropic CEO/);
+  assert.match(passText, /← 左：没吃回月费 · 右：吃回月费 →/);
+  assert.doesNotMatch(passText, /自助餐|后厨|通行证/);
+  assert.match(passText, /Dario 天使投资人/);
+  assert.doesNotMatch(passText, /clash|SJC|claude\.ai|\bUS\b|2027-01-01|语义暴露|活跃|198\.51\.100|2001:db8/);
+  assertNoCanary(passText, 'default pass');
   raw.observations = [];
   for (const [state, expected] of [['ok', 'clear'], ['read_error', 'failed'], ['unsupported', 'failed'], ['ignored', 'uncollected']]) {
     raw.collector_diagnostics = [{ collector_id: 'process_patterns', state }];
     assert.equal(sanitizeReportForShare(raw, 'scan', rules).processState, expected);
   }
+  const cleanSteady = JSON.parse(JSON.stringify(raw));
+  cleanSteady.collector_diagnostics = [{ collector_id: 'process_patterns', state: 'ok' }];
+  cleanSteady.network_quality = {
+    ...examples.scan.network_quality,
+    region_support: 'supported',
+    domain_route_consistent: 'consistent',
+    dual_stack_consistency: 'consistent',
+    proxy_route_consistency: 'direct_only',
+  };
+  assert.match(markdown(cleanSteady), /风控环境状态：环境清爽/);
+  assert.doesNotMatch(markdown(cleanSteady), /clash|SJC|claude\.ai|\bUS\b|\bJP\b|203\.0\.113/);
+  const offlineNoBill = { ...raw, network_quality: null, token_bill: null };
+  assert.match(markdown(offlineNoBill), /风控环境状态：资料不足/);
   assert.match(markdown({ ...raw, network_quality: null }), /资料不足，不盖章/);
+  const diffPass = renderShareMarkdown(buildShareCardModel({ type: 'report', kind: 'diff', report: withCanaries(examples.diff) }, rules));
+  assert.match(diffPass, /风控环境状态：对比完成/);
+  assertNoCanary(diffPass, 'diff default pass');
   raw.token_bill.unpriced_responses = 4;
   assert.match(markdown(raw), /资料不足，不盖章/);
   for (const value of [0, -1, '100', Infinity]) {

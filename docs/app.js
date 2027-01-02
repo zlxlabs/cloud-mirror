@@ -456,16 +456,20 @@
     });
   }
 
-  function billView(clean, plan) {
-    const bill = clean.tokenBill;
-    if (!bill) return null;
-    const ratio = bill.usd / plan;
+  function environmentRow(clean) {
     const network = clean.networkQuality;
     const routeFlag = network && (network.region_support === 'unsupported' ||
       network.domain_route_consistent === 'country_mismatch' || network.dual_stack_consistency === 'country_mismatch' ||
       network.proxy_route_consistency === 'proxied_split_country');
     const checked = network && network.region_support === 'supported' && network.domain_route_consistent === 'consistent';
-    const row = clean.processState === 'seen' || routeFlag ? 'check' : clean.processState === 'clear' && checked ? 'steady' : null;
+    return clean.processState === 'seen' || routeFlag ? 'check' : clean.processState === 'clear' && checked ? 'steady' : null;
+  }
+
+  function billView(clean, plan) {
+    const bill = clean.tokenBill;
+    if (!bill) return null;
+    const ratio = bill.usd / plan;
+    const row = environmentRow(clean);
     const partial = !!(bill.errors || bill.unpriced);
     const hasUsage = bill.responses > bill.unpriced && bill.tokens > 0;
     const column = hasUsage ? (ratio >= 1 ? 'over' : partial ? null : 'under') : null;
@@ -478,24 +482,39 @@
     const bill = billView(clean, plan);
     const usage = bill ? clean.tokenBill : null;
     const done = clean.anchors.filter((item) => clean.kind === 'scan' ? ['present', 'absent'].includes(item.status) : item.status !== 'INCOMPARABLE');
-    const sections = [{ heading: clean.profileLabel || (clean.kind === 'diff' ? '快照比对' : '档位未记录'),
-      lines: [`完成核查 ${done.length} 项 · 不带环境明细`] }];
+    const incompCount = clean.anchors.length - done.length;
+    const envRow = clean.kind === 'scan' ? environmentRow(clean) : null;
+    const envStatus = clean.kind === 'diff'
+      ? (done.length > 0 ? '对比完成' : '资料不足')
+      : envRow === 'check' ? '环境显眼' : envRow === 'steady' ? '环境清爽' : '资料不足';
+    const envHint = clean.kind === 'diff'
+      ? (incompCount > 0 ? `含 ${incompCount} 项不可比；不可比绝不当作已清除或已变化。` : '仅示核查覆盖范围，不带标识名或哈希明细。')
+      : envRow === 'check' ? '检测到样本信号或网络冲突线索，不等于违规或必封。'
+      : envRow === 'steady' ? '已核查项未见样本信号或地区冲突，不等于免封。'
+      : '离线未查出口或本档未查进程，不误判为环境清爽。';
+    const profileLabel = clean.profileLabel || (clean.kind === 'diff' ? '快照前后对比' : '档位未记录');
+    const sections = [{ role: 'risk', heading: `风控环境状态：${envStatus}`,
+      lines: [`完成核查 ${done.length} 项 · 档位：${profileLabel} · 不带环境明细`, envHint] }];
     if (bill) {
-      sections.push({ heading: '近 ' + usage.window + ' 天估算 $' + usage.usd.toFixed(2) + ' · 月费 $' + plan + ' · 回本 ' + bill.ratio,
-        lines: [bill.partial ? '有未计价或未读样本；仅按已计价部分算。' : '按本地可读样本的 API 等值估算。'] });
+      sections.push({ role: 'bill', heading: '锦上添花 · 近 ' + usage.window + ' 天估算 $' + usage.usd.toFixed(2) + ' · 月费 $' + plan + ' · 回本 ' + bill.ratio,
+        lines: [bill.partial ? '有未计价或未读样本；仅按已计价部分算。' : '按本地可读样本的 API 等值估算（不含网页/手机版）。'] });
     }
     if (clean.profile) sections.push({ heading: COURAGE[clean.profile],
       lines: clean.profile === 'shameless' ? ['我查完了。Dario，轮到你了。'] : [] });
     return {
       isReceipt: true,
       verified: !!verified,
+      kind: clean.kind,
       kindLabel: KIND_LABEL[clean.kind],
-      profileLabel: clean.profileLabel || (clean.kind === 'diff' ? '快照前后对比' : '档位未记录'),
+      profileLabel,
       doneCount: done.length,
+      envRow,
+      envStatus,
+      envHint,
       bill: bill ? { window: usage.window, usd: usage.usd, plan: plan, ratio: bill.ratio, partial: bill.partial } : null,
       courageHeading: clean.profile ? COURAGE[clean.profile] : null,
       courageQuote: clean.profile === 'shameless' ? '我查完了。Dario，轮到你了。' : null,
-      title: 'CLAUDE 订阅体检小票 · 本机实测版',
+      title: 'CLAUDE 风控体检小票 · 本机实测版',
       subtitle: verified ? 'LOCAL VERIFIED · 本机实测钢印' : '离线载入 · 来源未经核验',
       sections,
       quadrants: anthro.buffet_quadrants,
@@ -693,9 +712,9 @@
     ctx.strokeRect(48, 48, W - 96, H - 96);
 
     // Header
-    put('CLOUDMIRROR 云镜 · LOCAL RECEIPT', 26, 90, 120, red, 700, 620);
-    put('CLAUDE 订阅体检小票', 54, 90, 198, ink, 700, 610);
-    put(model.kindLabel + ' · ' + model.profileLabel, 24, 90, 244, muted, 500, 610);
+    put('CLOUDMIRROR 云镜 · RISK CHECK', 25, 90, 120, red, 700, 610);
+    put('CLAUDE 风控体检小票', 52, 90, 196, ink, 700, 610);
+    put(model.kindLabel + ' · ' + model.profileLabel, 23, 90, 242, muted, 500, 610);
 
     // Steel seal stamp
     var stampText = model.verified ? 'LOCAL VERIFIED' : 'UNVERIFIED';
@@ -714,53 +733,69 @@
     ctx.textAlign = 'left';
     ctx.restore();
 
-    dashRule(284);
+    dashRule(274);
 
-    // Hero bill / scan summary block
+    // Main visual block: coarse-grained risk check conclusion
+    var accent = model.envRow === 'check' ? red : model.envRow === 'steady' ? '#1f6f43' : '#7b6f5e';
     ctx.fillStyle = '#fff9ed';
     ctx.strokeStyle = '#b5a48b';
     ctx.lineWidth = 2;
-    ctx.fillRect(90, 316, 900, 280);
-    ctx.strokeRect(90, 316, 900, 280);
+    ctx.fillRect(90, 300, 900, 260);
+    ctx.strokeRect(90, 300, 900, 260);
+    ctx.fillStyle = accent;
+    ctx.fillRect(90, 300, 8, 260);
 
+    put(model.kind === 'diff' ? '本机快照前后对比摘要 · 粗粒度脱敏' : '本机风控体检结论 · 粗粒度脱敏摘要', 24, 126, 346, muted, 600, 830);
+    put(model.envStatus, 68, 126, 438, accent, 800, 490);
+    ctx.strokeStyle = '#d5c6ae';
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(640, 366); ctx.lineTo(640, 476); ctx.stroke();
+    put('完成核查', 23, 668, 396, muted, 600, 290);
+    put(model.doneCount + ' 项', 48, 668, 456, ink, 800, 290);
+    put('不带环境明细', 20, 668, 488, muted, 500, 290);
+    put(model.envHint, 21, 126, 514, ink, 500, 830);
+    put('档位：' + model.profileLabel + ' · 不含国家/机房/进程/IP/路径/对话明细', 19, 126, 545, muted, 500, 830);
+
+    // Compact secondary strip: optional 30-day bill bonus
+    var stripH = model.bill ? 92 : 66;
+    ctx.fillStyle = '#f2e8d4';
+    ctx.fillRect(90, 582, 900, stripH);
+    ctx.save();
+    ctx.strokeStyle = '#b5a48b';
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([7, 5]);
+    ctx.strokeRect(90, 582, 900, stripH);
+    ctx.restore();
     if (model.bill) {
       var b = model.bill;
-      put('近 ' + b.window + ' 天估算 · 本机可读 API 等值费用', 26, 126, 368, muted, 600, 828);
-      put('$' + b.usd.toFixed(2), 92, 126, 480, red, 800, 500);
-      ctx.strokeStyle = '#d5c6ae';
-      ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.moveTo(660, 386); ctx.lineTo(660, 520); ctx.stroke();
-      put('月费档位：$' + b.plan + '/月', 26, 690, 422, ink, 600, 276);
-      put(b.ratio, 54, 690, 492, red, 800, 276);
-      put(b.partial ? '回本估算（有未计价或读取失败样本）' : '回本倍数（仅计本机可读样本）', 22, 690, 526, muted, 500, 276);
-      put(b.partial ? '注：不含网页/手机版用量；部分样本未计价，请按实际订阅账单复核。' : '注：不含网页/手机版用量；按官方 API 参考价折算，不是订阅实扣。', 22, 126, 566, muted, 500, 828);
+      put('锦上添花 · 近 ' + b.window + ' 天回本账单', 22, 116, 619, ink, 700, 410);
+      put('本机可读 API 等值估算（不含网页/手机）' + (b.partial ? ' · 含未计价样本' : ''), 18, 116, 652, muted, 500, 430);
+      ctx.textAlign = 'right';
+      put('$' + b.usd.toFixed(2) + ' / 月费 $' + b.plan + ' · ' + b.ratio, 29, 964, 639, red, 800, 410);
+      ctx.textAlign = 'left';
     } else {
-      put('本机核查摘要（未启用账单统计）', 28, 126, 382, muted, 600, 828);
-      put('完成核查 ' + model.doneCount + ' 项', 64, 126, 474, red, 800, 828);
-      put('不带国家、机房、进程、路径或对话明细。', 26, 126, 534, ink, 500, 828);
-      put('加上 --token-bill 参数重新运行，即可在此印出近 30 天美元账单与回本倍数。', 22, 126, 570, muted, 500, 828);
+      put('锦上添花 · 回本账单未开启（加 --token-bill 可顺便印出近 30 天 API 等值账单）', 20, 116, 622, muted, 500, 848);
     }
 
     // Profile & courage strip
-    put(model.bill ? '完成核查：' + model.doneCount + ' 项 · 不带环境明细' : '报告性质：本机只读核查 · 不带环境明细', 26, 90, 646, ink, 600, 900);
     if (model.courageHeading) {
-      put(model.courageHeading, 30, 90, 694, red, 700, 900);
-      if (model.courageQuote) put('「' + model.courageQuote + '」', 26, 90, 738, ink, 600, 900);
+      put(model.courageHeading, 26, 90, 712, red, 700, 900);
+      if (model.courageQuote) put('「' + model.courageQuote + '」', 23, 90, 748, ink, 600, 900);
     }
 
-    dashRule(778);
+    dashRule(776);
 
     // Quadrant stamp matrix
     var qLabel = model.quadrant ? '象限印章 · ' + model.quadrants[model.quadrant] : '象限印章 · 本机/出口或用量资料不足，暂不盖章';
-    put(qLabel, 28, 90, 828, model.quadrant ? red : muted, 700, 900);
-    put('← 左：没吃回月费', 23, 90, 874, muted, 600, 440);
+    put(qLabel, 26, 90, 824, model.quadrant ? red : muted, 700, 900);
+    put('← 左：没吃回月费', 22, 90, 868, muted, 600, 440);
     ctx.textAlign = 'right';
-    put('右：吃回月费 →', 23, 990, 874, muted, 600, 440);
+    put('右：吃回月费 →', 22, 990, 868, muted, 600, 440);
     ctx.textAlign = 'left';
 
     QUADRANT_ORDER.forEach(function (key, i) {
       var x = 90 + (i % 2) * 450;
-      var y = 894 + Math.floor(i / 2) * 112;
+      var y = 888 + Math.floor(i / 2) * 112;
       var hit = key === model.quadrant;
       ctx.fillStyle = hit ? red : '#fff9ed';
       ctx.fillRect(x, y, 450, 112);
@@ -769,15 +804,15 @@
       ctx.strokeRect(x, y, 450, 112);
       put((hit ? '印 · ' : '') + model.quadrants[key], 30, x + 22, y + 66, hit ? paper : ink, 700, 406);
     });
-    put('上两格：环境清爽　·　下两格：环境显眼', 22, 90, 1152, muted, 500, 900);
+    put('上两格：环境清爽　·　下两格：环境显眼', 21, 90, 1148, muted, 500, 900);
 
-    dashRule(1188);
+    dashRule(1184);
 
     // Footer + QR
     put('Dario = Claude 母公司 Anthropic CEO', 24, 90, 1236, ink, 600, 700);
     put(REPO_LABEL, 34, 90, 1284, red, 800, 700);
     putWrapped('只证明这份本地报告做过哪些核查，不代表账号安全、封禁或退款判定。', 20, 90, 1322, muted, 500, 700, 1.38);
-    put('不含国家 / 机房 / 进程 / 路径 / 对话明细，可安全分享。', 20, 90, 1372, muted, 500, 700);
+    put('不含国家 / 机房 / 进程 / IP / 路径 / 对话明细，可安全分享。', 20, 90, 1370, muted, 500, 700);
 
     if (model.qr) {
       var side = 168, qx = 822, qy = 1210, mod = side / (model.qr.size + 4);
@@ -1051,7 +1086,7 @@
       shareCard.replaceChildren(...[
         el(doc, 'div', { className: 'share-card-head' }, [el(doc, 'strong', { text: model.title }), el(doc, 'span', { className: 'stamp-text' + (model.verified ? ' is-verified' : ''), text: model.subtitle })]),
         model.warning ? el(doc, 'p', { className: 'share-warning', text: model.warning }) : null,
-        ...model.sections.map((section) => el(doc, 'div', { className: 'share-section' }, [
+        ...model.sections.map((section) => el(doc, 'div', { className: 'share-section' + (section.role ? ' is-' + section.role : '') }, [
           el(doc, 'strong', { text: section.heading }), ...section.lines.map((line) => el(doc, 'p', { text: line })),
         ])),
         model.quadrants && !model.quadrant ? el(doc, 'p', { className: 'small muted', text: '本机、出口或用量资料不足，暂不盖象限章。' }) : null,
@@ -1101,22 +1136,22 @@
       el(doc, 'p', { className: 'plain-result', text: clean.kind === 'scan' ? PROCESS_SUMMARY[clean.processState] : '这是两次本机快照对比；不可比不等于没有变化。' }),
       el(doc, 'p', { className: 'muted', text: '这份报告只说明看过哪些本机信号，不知道平台会怎么判。' }),
     ]));
-    if (bill) body.appendChild(el(doc, 'section', { className: 'panel bill-panel' }, [
-      el(doc, 'p', { className: 'kicker', text: `近 ${bill.window} 天 · 本地 Claude Code` }),
-      el(doc, 'h3', { text: '等值 API 费用 ' + usd(bill.usd) }), ratioText, planButtons,
-      el(doc, 'p', { className: 'muted small', text: `参考价估算，不是订阅实扣｜${bill.responses} 条去重响应 · ${bill.tokens.toFixed(2)} M token · ${bill.unpriced} 条未计价 · ${bill.errors} 个读取异常或超限文件。` }),
-      bill.responses === 0 ? el(doc, 'p', { className: 'small', text: '没有可用响应，不代表实际用量为零。' }) : null,
-    ]));
     const detailsToggle = exportButton('切到自留明细版', () => {
       detailed = !detailed;
       detailsToggle.textContent = detailed ? '切回发群安全版' : '切到自留明细版';
       updateCard();
     });
     body.appendChild(el(doc, 'div', { className: 'share-grid' }, [shareCard, el(doc, 'div', { className: 'share-side' }, [
-      el(doc, 'h3', { text: 'CLAUDE 订阅体检小票' }),
-      el(doc, 'p', { className: 'muted', text: '默认发群安全版：没有国家、机房、进程、时间或会话明细。自留版不要外发。' }),
+      el(doc, 'h3', { text: 'CLAUDE 风控体检小票' }),
+      el(doc, 'p', { className: 'muted', text: '默认发群安全版：仅示风控粗粒度状态，没有国家、机房、进程、时间或会话明细。自留版不要外发。' }),
       detailsToggle, shareActions, shareStatus, shareText,
     ])]));
+    if (bill) body.appendChild(el(doc, 'section', { className: 'panel bill-panel' }, [
+      el(doc, 'p', { className: 'kicker', text: `锦上添花 · 近 ${bill.window} 天 · 本地 Claude Code` }),
+      el(doc, 'h3', { text: '等值 API 费用 ' + usd(bill.usd) }), ratioText, planButtons,
+      el(doc, 'p', { className: 'muted small', text: `参考价估算，不是订阅实扣｜${bill.responses} 条去重响应 · ${bill.tokens.toFixed(2)} M token · ${bill.unpriced} 条未计价 · ${bill.errors} 个读取异常或超限文件。` }),
+      bill.responses === 0 ? el(doc, 'p', { className: 'small', text: '没有可用响应，不代表实际用量为零。' }) : null,
+    ]));
     updateCard();
     const technical = el(doc, 'details', { className: 'technical' }, [
       el(doc, 'summary', { text: '展开看技术依据与自留明细' }),

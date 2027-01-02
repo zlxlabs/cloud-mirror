@@ -239,7 +239,7 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     assert.equal(await js('location.hash'), '#report');
     assert.equal(await reportHeading(), '本机体检单');
     assert.equal(await js(`document.querySelectorAll('.network-qc').length`), 0);
-    assert.match(await js(`document.querySelector('.share-card').innerText`), /CLAUDE 订阅体检小票 · 本机实测版[\s\S]*LOCAL VERIFIED/);
+    assert.match(await js(`document.querySelector('.share-card').innerText`), /CLAUDE 风控体检小票 · 本机实测版[\s\S]*LOCAL VERIFIED[\s\S]*风控环境状态：资料不足/);
     assert.equal(await js(`document.querySelector('.technical').open`), false);
     assert.deepEqual(await js(`Array.from(document.querySelectorAll('.technical .badge-version'), node => node.textContent)`),
       [`工具 ${scan.tool_version}`, `规则库 ${scan.rules_version}`]);
@@ -259,7 +259,7 @@ runpy.run_path(sys.argv[0], run_name='__main__')
       await image.decode();
       return [image.naturalWidth, image.naturalHeight, image.alt];
     })()`);
-    assert.deepEqual(preview, [1080, 1440, 'CLAUDE 订阅体检小票 · 本机实测版'], 'offline safePass PNG must be 1080x1440 with updated alt');
+    assert.deepEqual(preview, [1080, 1440, 'CLAUDE 风控体检小票 · 本机实测版'], 'offline safePass PNG must be 1080x1440 with updated alt');
     assert.deepEqual(await js('cspViolations'), []);
     noUnexpectedRequests(fileUrl(scanPath));
 
@@ -280,7 +280,8 @@ runpy.run_path(sys.argv[0], run_name='__main__')
       assert.ok(semanticText.includes(text), text);
     }
     assert.equal(await js(`document.querySelector('.rhythm').innerText.includes('有修改的会话文件 2 个')`), true);
-    assert.match(await js(`document.querySelector('.bill-panel').textContent`), /费用 \$180\.00[\s\S]*月费 \$200 · 0\.9×/);
+    assert.match(await js(`document.querySelector('.bill-panel').textContent`), /锦上添花[\s\S]*费用 \$180\.00[\s\S]*月费 \$200 · 0\.9×/);
+    assert.ok(await js(`Boolean(document.querySelector('.share-grid').compareDocumentPosition(document.querySelector('.bill-panel')) & Node.DOCUMENT_POSITION_FOLLOWING)`), 'risk share card appears before bill bonus panel');
     const shamelessShare = await js(`(async () => {
       document.querySelectorAll('.share-actions button')[2].click();
       document.querySelectorAll('.share-actions button')[1].click();
@@ -290,11 +291,13 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     })()`);
     assert.deepEqual([shamelessShare.width, shamelessShare.height], [1080, 1440], 'bill safePass PNG is 1080x1440');
     for (const text of [shamelessShare.markdown, shamelessShare.drawn]) {
-      for (const marker of ['臭不要脸型', 'LOCAL VERIFIED', '订阅体检小票', '0.9×', '我查完了。Dario，轮到你了', 'Dario = Claude 母公司 Anthropic CEO']) assert.ok(text.includes(marker), marker);
+      for (const marker of ['臭不要脸型', 'LOCAL VERIFIED', '风控体检小票', '锦上添花', '0.9×', '我查完了。Dario，轮到你了', 'Dario = Claude 母公司 Anthropic CEO']) assert.ok(text.includes(marker), marker);
+      assert.match(text, /环境显眼|环境清爽|资料不足/);
       assert.doesNotMatch(text, /本地会话时间节奏|脱敏语义暴露面|本土云\/开发生态/);
       noCanaries(text);
     }
     assert.ok(shamelessShare.drawn.includes('$180.00'), 'local receipt PNG prints real dollar amount');
+    assert.ok(shamelessShare.drawn.indexOf('本机风控体检结论') < shamelessShare.drawn.indexOf('锦上添花'), 'risk box draws above bill strip');
     noCanaries(shamelessShare.body);
     assert.deepEqual(await js('cspViolations'), []);
     noUnexpectedRequests(fileUrl(shamelessPath));
@@ -431,7 +434,13 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     assert.equal(await js('document.querySelectorAll("main > section").length'), 5);
     assert.deepEqual(await js(`[...document.querySelectorAll("main > section")].map(s => s.id || 'hero')`), ['hero', 'quiz', 'agent-copy', 'lab', 'articles']);
     assert.deepEqual(await js(`['quiz', 'simulator', 'agent-copy', 'lab', 'framework', 'report', 'articles'].map(id => !!document.getElementById(id))`), [true, true, true, true, true, true, true]);
-    assert.match(await js('document.querySelector(".hero-sample").innerText'), /示例数据[\s\S]*\$180\.00[\s\S]*0\.9×/);
+    assert.match(await js('document.title'), /容易触发风控吗？/);
+    assert.doesNotMatch(await js('document.title'), /月费吃回本了吗/);
+    assert.match(await js('document.querySelector("h1").innerText'), /容易触发风控吗？/);
+    assert.match(await js('document.querySelector(".hero-sample").innerText'), /示例数据[\s\S]*CLAUDE 风控体检小票[\s\S]*完成核查 9 项[\s\S]*环境显眼（示例）[\s\S]*4 层标识换机对比[\s\S]*顺手算账（加餐）[\s\S]*\$180\.00[\s\S]*0\.9×/);
+    assert.deepEqual(await js(`[...document.querySelectorAll('#quiz-stage .quiz-block')].map(node => node.dataset.quizBlock)`), ['entry', 'env', 'plan', 'usage'], 'quiz order is entry -> env -> plan -> usage');
+    assert.deepEqual(await js(`[...document.querySelectorAll('.opt-choices input[type=checkbox]')].map(node => node.id)`), ['opt-network', 'opt-bill'], 'network option precedes bill bonus');
+    assert.match(await js(`document.querySelector('.profile-choices').innerText`), /基础风控体检[\s\S]*深度环境与换机自查[\s\S]*本地对话语义脱敏自查/);
     assert.equal(await js(`document.body.innerText.includes('把上面的指令')`), false);
     assert.equal(await js(`document.body.innerText.includes('专业版：给想较真的你')`), false);
     assert.equal(await js(`document.body.innerText.includes('Umber Finch')`), false, 'default visible page hides Umber Finch inside collapsed lab tab');
@@ -494,21 +503,22 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     })()`), '已复制');
     assert.match(await js(`document.querySelector('#opt-network-note').textContent`), /默认不勾.*--offline/);
     assert.match(await js(`document.querySelector('#opt-bill-note').textContent`), /已取消：不加账单开关/);
-    assert.equal(await js(`document.querySelector('#bill-plan-note').textContent`), '随账单开关一起生效');
+    assert.equal(await js(`document.querySelector('#bill-plan-note').textContent`), '仅在开启回本账单加餐时生效');
     await js(`document.querySelector('[data-run-tab="terminal"]').click()`);
     assert.deepEqual(await js(`[...document.querySelectorAll('.run-panel')].filter(node => !node.hidden).map(node => node.id)`), ['run-terminal']);
-    assert.match(await js(`document.querySelector('#run-terminal').innerText`), /--snapshot before\.json[\s\S]*--diff before\.json --report-html cloudmirror-diff\.html[\s\S]*不可比/);
+    assert.match(await js(`document.querySelector('#run-terminal').innerText`), /--snapshot before\.json --profile intrusive[\s\S]*--diff before\.json --report-html cloudmirror-diff\.html[\s\S]*不可比/);
     await js(`document.querySelector('[data-run-tab="agent"]').click()`);
 
-    // One-screen self-check: 5 plans/statuses, usage, entry and 5 env toggles + unsure render cleanly.
+    // One-screen self-check: entry -> env -> plan -> usage (hidden for prospect/banned).
     const play = (plan, usage, env) => js(`(async () => {
       const stage = document.querySelector('#quiz-stage');
-      const blocks = () => stage.querySelectorAll('.quiz-block .quiz-options');
-      const choose = (block, index) => blocks()[block].children[index].click();
-      choose(0, ${plan});
-      if (${plan} < 3) choose(1, ${usage});
-      for (const pressed of [...blocks()[3].querySelectorAll('[aria-pressed=true]')]) pressed.click();
-      for (const index of ${JSON.stringify(env)}) choose(3, index);
+      const block = (name) => stage.querySelector('[data-quiz-block="' + name + '"] .quiz-options');
+      block('entry').children[0].click();
+      block('plan').children[${plan}].click();
+      const usageHidden = stage.querySelector('[data-quiz-block="usage"]').hidden;
+      if (${plan} < 3) block('usage').children[${usage}].click();
+      for (const pressed of [...block('env').querySelectorAll('[aria-pressed=true]')]) pressed.click();
+      for (const index of ${JSON.stringify(env)}) block('env').children[index].click();
       await new Promise(resolve => setTimeout(resolve, 300));
       const read = () => {
         const image = stage.querySelector('.receipt-preview img');
@@ -518,7 +528,7 @@ runpy.run_path(sys.argv[0], run_name='__main__')
           download.href === image.src, download.download, thumb.currentSrc.split('/').pop(), thumb.naturalWidth,
           [...stage.querySelectorAll('.quadrant-grid > div')].map(node => node.textContent),
           stage.querySelector('.ticket-eyebrow').textContent, stage.querySelector('.env-readout').textContent,
-          [...stage.querySelectorAll('.advice-box li')].map(node => node.textContent)];
+          [...stage.querySelectorAll('.advice-box li')].map(node => node.textContent), usageHidden];
       };
       const first = read();
       const shares = [];
@@ -543,7 +553,8 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     const pngs = new Set();
     for (const [plan, usage, env, key, memeKey, title, ticket, stamped] of QUADRANTS) {
       const { first, shares, dialogOpen, dialogImage } = await play(plan, usage, env);
-      const [actualKey, actualTitle, width, height, samePng, filename, meme, memeWidth, cells, eyebrow, readout, advice] = first;
+      const [actualKey, actualTitle, width, height, samePng, filename, meme, memeWidth, cells, eyebrow, readout, advice, usageHidden] = first;
+      assert.equal(usageHidden, plan >= 3, `usage block hidden=${plan >= 3} for ${key}`);
       assert.deepEqual([actualKey, actualTitle, width, height, samePng, filename, meme, memeWidth], [key, title, 1080, 1440, true, 'cloudmirror-receipt.png', `${memeKey}.webp`, 420]);
       pngs.add(await js(`document.querySelector('.receipt-preview img').src`));
       assert.deepEqual(cells.slice(0, 2), ['← 左：没吃回月费', '右：吃回月费 →']);
@@ -570,7 +581,8 @@ runpy.run_path(sys.argv[0], run_name='__main__')
       }
       const drawn = await js(`cardText.splice(0).join(' | ')`);
       assert.ok(drawn.includes(title) && drawn.includes(ticket), 'receipt prints title and ticket');
-      assert.ok(drawn.includes('CLAUDE 订阅体检小票') && drawn.includes('Dario = Claude 母公司 Anthropic CEO') && drawn.includes('cloudmirror.zlxlabs.com'));
+      assert.ok(drawn.includes('CLAUDE 风控体检小票') && drawn.includes('CLOUDMIRROR 云镜 · RISK CHECK') && drawn.includes('Dario = Claude 母公司 Anthropic CEO') && drawn.includes('cloudmirror.zlxlabs.com'));
+      assert.ok(drawn.indexOf('环境：') < drawn.indexOf('账号/套餐：') && drawn.indexOf('账号/套餐：') < drawn.indexOf('顺手算账：'), 'receipt lists environment before account and bonus bill');
       for (const leak of ['代理、转发或开发调试工具', 'hosts 覆盖或自定义根证书', '容器、虚拟机或托管机器', '语言、地区或设备状态有变化', '独立网关或有自定义 DNS']) {
         assert.equal(drawn.includes(leak), false, `receipt must not print the chosen items: ${leak}`);
       }
