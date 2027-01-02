@@ -24,7 +24,7 @@
     { key: 'TeamPrem', label: 'Team 尊享', base: 125, personal: false, button: 'Team 尊享 $125/月' },
     { key: 'prospect', label: '免费号 / 观望中', base: 0, personal: false, button: '免费号 / 观望中' },
   ];
-  const REGION_PICKS = [['CN', '中国'], ['SG', '新加坡'], ['US', '美国'], ['JP', '日本'], ['HK', '香港']];
+  const REGION_PICKS = [['SG', '新加坡'], ['US', '美国'], ['JP', '日本'], ['EU', '欧洲'], ['CN', '不装了，中国']];
   const APPLE_NOTE = '另含 25% 苹果税，退款找 Apple。';
   const TEAM_TIP = 'Team 明确排除在去年 12 月旧版桌面测试外，仍须遵守账号与地区政策。';
   const AXIS_LINE = '上：环境清爽　下：环境显眼　｜　← 左：纯纯送钱　机房干冒烟 →';
@@ -251,8 +251,15 @@
   function receiptModel(plans, quadrants, planName, usage, selected, entry, holder = '', options = {}) {
     const model = receiptModelBase(plans, quadrants, planName, usage, selected, entry, options || {});
     model.holder = sanitizeHolder(holder);
-    const regionName = options && options.region ? (REGION_PICKS.find((row) => row[0] === options.region) || [])[1] : '';
-    const greet = regionName ? `你好，我的${regionName}朋友` : '';
+    const region = options && options.region;
+    const regionName = region && region !== 'off' && region !== 'CN' ? (REGION_PICKS.find((row) => row[0] === region) || [])[1] : '';
+    const busted = model.key === 'banned' || model.key.startsWith('unknown_') || model.key.startsWith('check_');
+    const greet = !region || region === 'off' ? ''
+      : region === 'CN' ? '你好，我的中国朋友'
+      : regionName ? (busted ? `模拟${regionName}穿帮 · 你好，我的中国朋友` : `你好，我的${regionName}朋友`)
+      : '';
+    model.regionGreeting = greet;
+    model.regionHot = region === 'CN' || (!!regionName && busted);
     model.displayHolder = greet && model.holder ? `${greet} · 持票人：${model.holder}` : greet || (model.holder ? `持票人：${model.holder}` : '');
     if (model.holder) model.shares = model.shares.map((share) => `${model.holder}｜${share}`);
     return model;
@@ -286,7 +293,9 @@
       key = 'banned'; memeKey = 'check_under'; stampedKey = 'check_under'; title = quadrants.check_under;
       tierName = '天使投资人 · 血本无归';
       quote = freeAccount ? pickLine(BANNED_FREE, opt.quoteIndex) : pickLine(BANNED_PAID, opt.quoteIndex)(money(cost.totalUsd));
-      note = '大部分封禁按官方条款不退月费；若属非违规终止且官网直购，可按剩余订阅时间申请比例退款。';
+      note = freeAccount
+        ? '一分钱没掏号先没了，主打一个零成本体验风控——先查清本机线索再开新号。'
+        : '大部分封禁按官方条款不退月费；若属非违规终止且官网直购，可按剩余订阅时间申请比例退款。';
     } else if (freeAccount) {
       key = 'prospect'; memeKey = 'steady_under'; stampedKey = null; tierName = '观望党 · 钱包健在'; title = tierName;
       quote = pickLine(PROSPECT_QUOTES, opt.quoteIndex);
@@ -379,16 +388,11 @@
       ctx.beginPath(); ctx.moveTo(90, y); ctx.lineTo(990, y); ctx.stroke();
       ctx.setLineDash([]);
     };
-    text('CLOUDMIRROR 云镜 · RISK CHECK', 28, 90, 125, red);
     const now = new Date();
     const ym = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-    const greet = (model.displayHolder || '').split(' · ')[0];
-    if (!model.holder) {
-      ctx.textAlign = 'right';
-      text(ym, 22, 990, 125, ink, 180, 500);
-      ctx.textAlign = 'left';
-    } else text(ym, 18, 90, 158, ink, 560, 500);
-    text('CLAUDE 风控体检小票', model.holder ? 48 : (greet ? 52 : 58), 90, model.holder ? 196 : 208);
+    const greet = model.regionGreeting || '';
+    text(`CLOUDMIRROR 云镜 · RISK CHECK · ${ym}`, 25, 90, 118, red, model.holder ? 590 : 900);
+    text('CLAUDE 风控体检小票', model.holder ? 48 : (greet ? 52 : 58), 90, model.holder ? 186 : 196);
     if (model.holder) {
       ctx.fillStyle = 'rgba(165, 46, 28, 0.06)';
       ctx.fillRect(706, 94, 284, 130);
@@ -404,8 +408,8 @@
       ctx.fillText(model.holder, 848, 186);
       ctx.textAlign = 'left';
       ctx.strokeStyle = ink;
-      if (greet && greet !== model.displayHolder) text(greet, 22, 90, 236, red, 580);
-    } else if (greet) text(greet, 28, 90, 252, red, 900);
+      if (greet) text(greet, 21, 90, 236, red, 590);
+    } else if (greet) text(greet, 26, 90, 244, red, 900);
     rule(model.holder || greet ? 272 : 250);
     if (meme?.complete && meme.naturalWidth) ctx.drawImage(meme, 90, 290, 360, 360);
     else { ctx.strokeRect(90, 290, 360, 360); text('梗图加载中', 30, 270, 478, ink, 200, 400); }
@@ -703,7 +707,7 @@
       return [key, image];
     }));
     const stage = doc.getElementById('quiz-stage');
-    const state = { planKey: 'Ultra', usage: 'dust', env: new Set(), entries: new Set(['cli']), holder: '', appleTax: false, extraRaw: '', banned: false, region: 'CN', quoteIndex: 0 };
+    const state = { planKey: 'Ultra', usage: 'dust', env: new Set(), entries: new Set(['cli']), holder: '', appleTax: false, extraRaw: '', banned: false, region: 'SG', quoteIndex: 0 };
     let paintSeq = 0;
     const defaults = Object.entries(plans).find(([, usd]) => usd === anthro.model_pricing.default_plan_usd);
     if (defaults) state.planKey = defaults[0];
@@ -834,14 +838,17 @@
       holderRow.append(holderField, reshuffle);
       const regionLabel = doc.createElement('p');
       regionLabel.className = 'region-label';
-      regionLabel.textContent = '小票顶部地区称呼（印成「你好，我的__朋友」，可选）';
+      regionLabel.textContent = '你在假装自己是哪国“精神居民”？';
+      const regionHint = doc.createElement('p');
+      regionHint.className = 'region-hint';
+      regionHint.textContent = '环境清爽 = 伪装稳住了；环境显眼或已封号 = 穿帮，在 Dario 眼里你就是中国朋友';
       const regionWrap = doc.createElement('div');
       regionWrap.className = 'region-picks';
       regionWrap.setAttribute('role', 'group');
       regionWrap.setAttribute('aria-label', regionLabel.textContent);
       for (const [id, name] of REGION_PICKS) regionWrap.append(choice(name, state.region === id, () => { state.region = id; }));
       regionWrap.append(choice('不显示', state.region === 'off', () => { state.region = 'off'; }));
-      side.append(heading, chips, quote, note, darioNote, adviceBox, regionLabel, regionWrap, holderRow, holderSummary, actions, ctaWrap, disclaimer);
+      side.append(heading, chips, quote, note, darioNote, adviceBox, regionLabel, regionHint, regionWrap, holderRow, holderSummary, actions, ctaWrap, disclaimer);
       const imageWrap = doc.createElement('figure');
       imageWrap.className = 'receipt-preview';
       const image = doc.createElement('img');

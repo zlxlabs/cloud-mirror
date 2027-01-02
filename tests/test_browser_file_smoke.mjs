@@ -430,11 +430,14 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     noUnexpectedRequests(fileUrl(networkPath));
 
     const sgReport = JSON.parse(JSON.stringify(networkReport));
+    sgReport.observations = [];
+    sgReport.collector_diagnostics = [{ collector_id: 'process_patterns', state: 'ok' }];
     sgReport.network_quality.egress_country = 'SG';
     sgReport.network_quality.region_support = 'supported';
     sgReport.network_quality.domain_route_consistent = 'consistent';
     sgReport.network_quality.dual_stack_consistency = 'consistent';
     sgReport.network_quality.proxy_route_consistency = 'direct_only';
+    sgReport.network_quality.timezone_alignment = 'aligned';
     await js(`(async () => {
       document.querySelector('#report-reset').click();
       const rendered = ${waitForCard};
@@ -578,7 +581,7 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     assert.match(await js('document.querySelector("h1").innerText'), /容易触发风控吗？/);
     assert.deepEqual(await js(`[document.querySelector('link[rel="icon"]')?.getAttribute('href'), document.querySelectorAll('.landing-brand svg.brand-icon').length, (() => { const img = document.querySelector('.hero-sample img.sample-meme'); return [img?.getAttribute('src'), img?.complete && img?.naturalWidth > 0]; })()]`), ['favicon.svg', 1, ['memes/check_under.webp', true]], 'public landing loads favicon, brand SVG, and hero sample meme');
     assert.match(await js('document.querySelector(".hero-sample").innerText'), /示例小票[\s\S]*CLAUDE 风控体检小票[\s\S]*你好，我的中国朋友[\s\S]*环境显眼（示例）[\s\S]*完成核查 9 项[\s\S]*4 层标识换机对比[\s\S]*顺手算账（加餐）[\s\S]*\$180\.00[\s\S]*0\.9×[\s\S]*Dario 天使投资人[\s\S]*去 02 拿你的梗图小票/);
-    assert.match(await js('document.querySelector(".hero-copy").innerText'), /只读自查本机与网络出口[\s\S]*10 秒快测[\s\S]*丢给 Agent[\s\S]*只读 0 上传/);
+    assert.match(await js('document.querySelector(".hero-copy").innerText'), /不是玄学猜封号[\s\S]*有据可查[\s\S]*两条用法[\s\S]*只读开源/);
     assert.equal(await js('document.querySelectorAll(".hero .faq, .hero-lead").length'), 0, 'hero drops the dense lead and the three FAQ cards');
     const heroBox = async (width) => {
       await send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
@@ -784,7 +787,8 @@ runpy.run_path(sys.argv[0], run_name='__main__')
       assert.equal([dialogOpen, dialogImage].every(Boolean), true, 'long-press preview shows the same PNG');
       const drawn = await js(`cardText.splice(0).join(' | ')`);
       assert.ok(drawn.includes(title) && drawn.includes(ticket), 'receipt prints title and ticket');
-      assert.ok(drawn.includes('CLAUDE 风控体检小票') && drawn.includes('CLOUDMIRROR 云镜 · RISK CHECK') && drawn.includes('Dario = Claude 母公司 Anthropic CEO') && drawn.includes('cloudmirror.dev'));
+      assert.match(drawn, /CLOUDMIRROR 云镜 · RISK CHECK · \d{4}-\d{2}/, 'receipt merges month into red eyebrow line');
+      assert.ok(drawn.includes('CLAUDE 风控体检小票') && drawn.includes('Dario = Claude 母公司 Anthropic CEO') && drawn.includes('cloudmirror.dev'));
       assert.equal(drawn.includes('环境：环境'), false, 'receipt must not duplicate 环境： prefix');
       assert.equal(drawn.includes('印 · '), false, 'receipt must use ✓ instead of 印 · ');
       assert.ok(drawn.indexOf('环境') < drawn.indexOf('套餐：') && drawn.indexOf('套餐：') < drawn.indexOf('战力段位：'), 'receipt lists environment before account and tier');
@@ -836,8 +840,8 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     assert.equal(uxPolish.envButtons[5], '看不懂 / 懒得猜 → 直接丢给 Agent 替我查');
     assert.ok(uxPolish.planButtons.every(t => !t.includes('年付')), 'Team buttons drop annual-billing tail');
     assert.deepEqual(uxPolish.usageButtons, ['吃灰 <1×', '刚回本 1–3×', '重度 6–12×', '拉满 12–25×', '神仙 50×+']);
-    assert.equal(uxPolish.regionLabel, '小票顶部地区称呼（印成「你好，我的__朋友」，可选）');
-    assert.deepEqual(uxPolish.regionButtons, ['中国', '新加坡', '美国', '日本', '香港', '不显示']);
+    assert.equal(uxPolish.regionLabel, '你在假装自己是哪国“精神居民”？');
+    assert.deepEqual(uxPolish.regionButtons, ['新加坡', '美国', '日本', '欧洲', '不装了，中国', '不显示']);
     assert.equal(uxPolish.ctaText, '想拿带真实出口国家 + 实测账单 + 钢印的真小票？去 03 一键给 Agent ↓');
     assert.equal(uxPolish.hasStrip, true);
     assert.match(uxPolish.copied, /python3 scripts\/client_check\.py/);

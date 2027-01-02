@@ -517,7 +517,7 @@
     KR: '韩国', GB: '英国', DE: '德国', FR: '法国', CA: '加拿大', AU: '澳大利亚', NL: '荷兰',
   };
   var regionNames;
-  function regionGreeting(code) {
+  function regionShortName(code) {
     if (typeof code !== 'string' || !/^[A-Z]{2}$/.test(code)) return '';
     var name = REGION_SHORT[code];
     if (!name) {
@@ -525,6 +525,10 @@
       var resolved = regionNames.of(code);
       if (resolved && resolved !== code && resolved !== '未知地区') name = resolved;
     }
+    return name || '';
+  }
+  function regionGreeting(code) {
+    var name = regionShortName(code);
     return name ? '你好，我的' + name + '朋友' : '';
   }
   function regionConflict(network) {
@@ -532,14 +536,22 @@
       network.dual_stack_consistency === 'country_mismatch' || network.proxy_route_consistency === 'proxied_split_country'));
   }
   function holderView(clean, holder, showRegion) {
-    var greeting = showRegion !== false && clean.networkQuality && clean.networkQuality.egress_country
-      ? regionGreeting(clean.networkQuality.egress_country) : '';
+    var network = clean.networkQuality;
+    var code = showRegion !== false && network && network.egress_country;
+    var shortName = code ? regionShortName(code) : '';
+    var unsupported = !!(code && (['CN', 'HK', 'MO'].indexOf(code) !== -1 || network.region_support === 'unsupported'));
+    var tzConflict = !!(network && (network.timezone_alignment === 'offset_diff' || network.timezone_alignment === 'cross_region_diff'));
+    var busted = !!(shortName && !unsupported && (environmentRow(clean) === 'check' || regionConflict(network) || tzConflict));
+    var greeting = !shortName ? ''
+      : unsupported ? '你好，我的中国朋友'
+      : busted ? '模拟' + shortName + '穿帮 · 你好，我的中国朋友'
+      : '你好，我的' + shortName + '朋友';
     var name = sanitizeHolder(holder);
     return {
       holder: name,
       regionGreeting: greeting,
       displayHolder: greeting && name ? greeting + ' · ' + name : greeting || (name ? '持票人：' + name : ''),
-      regionHot: !!(greeting && regionConflict(clean.networkQuality)),
+      regionHot: !!(greeting && (unsupported || busted)),
       shareLine: greeting
         ? '不含 IP / 城市 / 机房 / 进程 / 路径 / 对话明细，可安全分享。'
         : '不含国家 / IP / 机房 / 进程 / 路径 / 对话明细，可安全分享。',
@@ -597,6 +609,7 @@
       courageQuote: clean.profile === 'shameless' ? '我查完了。Dario，轮到你了。' : null,
       title: 'CLAUDE 风控体检小票 · 本机实测版',
       subtitle: verified ? 'LOCAL VERIFIED · 本机实测钢印' : '离线载入 · 来源未经核验',
+      monthTag: clean.date && /^\d{4}-\d{2}/.test(clean.date) ? clean.date.slice(0, 7) : '',
       sections,
       quadrants: anthro.buffet_quadrants,
       quadrant: bill?.quadrant,
@@ -825,19 +838,19 @@
     ctx.strokeRect(48, 48, W - 96, H - 96);
 
     // Header
-    put('CLOUDMIRROR 云镜 · RISK CHECK', 25, 90, 120, red, 700, 610);
-    put('CLAUDE 风控体检小票', 52, 90, 196, ink, 700, 610);
-    put(model.kindLabel + ' · ' + model.profileLabel, 23, 90, 242, muted, 500, model.displayHolder ? 290 : 610);
+    put('CLOUDMIRROR 云镜 · RISK CHECK' + (model.monthTag ? ' · ' + model.monthTag : ''), 24, 90, 118, red, 700, 610);
+    put('CLAUDE 风控体检小票', 52, 90, 186, ink, 700, 610);
+    put(model.kindLabel + ' · ' + model.profileLabel, 20, 90, 224, muted, 500, 610);
     if (model.displayHolder) {
       var holderText = model.displayHolder;
-      var holderSize = 20;
+      var holderSize = 21;
       setFont(holderSize, 700);
-      while (holderSize > 16 && ctx.measureText(holderText).width > 310) setFont(--holderSize, 700);
-      if (ctx.measureText(holderText).width > 310) {
-        while (holderText && ctx.measureText(holderText + '…').width > 310) holderText = Array.from(holderText).slice(0, -1).join('');
+      while (holderSize > 16 && ctx.measureText(holderText).width > 610) setFont(--holderSize, 700);
+      if (ctx.measureText(holderText).width > 610) {
+        while (holderText && ctx.measureText(holderText + '…').width > 610) holderText = Array.from(holderText).slice(0, -1).join('');
         holderText += '…';
       }
-      put(holderText, holderSize, 395, 242, model.regionHot || !model.regionGreeting ? red : ink, 700, 310);
+      put(holderText, holderSize, 90, 256, model.regionHot || !model.regionGreeting ? red : ink, 700, 610);
     }
 
     // Steel seal stamp

@@ -109,7 +109,8 @@
 .advice-box ul { margin: 0; padding-left: 1.2em; font-size: .9rem; }
 .quiz-cta { margin-top: 12px; }
 .quiz-cta .btn { width: 100%; }
-.region-label { margin: 12px 0 6px; font-size: .86rem; font-weight: 700; color: #524637; }
+.region-label { margin: 12px 0 2px; font-size: .88rem; font-weight: 700; color: var(--ink); }
+.region-hint { margin: 0 0 6px; font-size: .8rem; color: #524637; }
 .holder-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; margin: 10px 0; }
 .holder-field { display: grid; gap: 4px; flex: 1 1 220px; margin: 0; font-size: .88rem; font-weight: 700; }
 .holder-field input { width: 100%; padding: 8px; font: inherit; font-weight: 400; }
