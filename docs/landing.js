@@ -10,38 +10,39 @@
   const DISCLAIMER = '自测梗图，未查账号或设备；分组仅作娱乐，非官方阈值。';
 
   const ENV_LABELS = {
-    local_tools: '这台机器在跑代理、中转或调试工具（如 Clash、v2ray、mitmproxy、Charles、One-API）',
-    local_overrides: '改过 hosts（如屏蔽遥测 sentry/statsig 或重定向 Claude）或装过抓包根证书',
-    virtual_host: '在云主机、虚拟机或容器里跑 Claude（如 VPS/阿里云/Docker/WSL，或本机装有 VMware/Parallels）',
-    device_context: '国行 / 港行 / 澳门版 Mac，或系统语言/时区与代理出口国家不一致',
-    separate_gateway: '走了软路由 / 透明代理 / Tailscale，或改过自定义 DNS（不等于坏事，只是和普通家用直连不一样）',
+    local_tools: '开着翻墙或代理软件（Clash / Surge / Shadowrocket / One-API 等）',
+    local_overrides: '照教程改过系统 hosts 或装过抓包证书（如屏蔽遥测、Charles / mitmproxy）',
+    virtual_host: '在租来的云服务器、VPS 或本地虚拟机里用（阿里云 / Docker / WSL / VMware）',
+    device_context: '电脑语言、时区和上网地区对不上（或国行 / 港行 Mac 硬件区域差异）',
+    separate_gateway: '家里软路由、Tailscale 或自定义 DNS 设置',
   };
+  const STATUS_PICKS = [
+    { key: 'prospect', label: '👀 观望中（还没买）' },
+    { key: 'active', label: '⚡ 正常在用' },
+    { key: 'banned', label: '🚫 刚被封号（血本无归）' },
+  ];
   const PLAN_MENU = [
     { key: 'Pro', label: 'Pro', base: 20, personal: true, button: 'Pro $20/月' },
     { key: 'Max', label: 'Max', base: 100, personal: true, button: 'Max $100/月' },
     { key: 'Ultra', label: 'Ultra', base: 200, personal: true, button: 'Ultra $200/月' },
     { key: 'TeamStd', label: 'Team 标准', base: 25, personal: false, button: 'Team 标准 $25/月' },
     { key: 'TeamPrem', label: 'Team 尊享', base: 125, personal: false, button: 'Team 尊享 $125/月' },
-    { key: 'prospect', label: '免费号 / 观望中', base: 0, personal: false, button: '免费号 / 观望中' },
+    { key: 'prospect', label: '免费号 $0', base: 0, personal: false, button: '免费号 $0' },
   ];
-  const REGION_PICKS = [['SG', '新加坡'], ['US', '美国'], ['JP', '日本'], ['EU', '欧洲'], ['CN', '不装了，中国']];
-  const APPLE_NOTE = '另含 25% 苹果税，退款找 Apple。';
+  const REGION_PICKS = [['SG', '新加坡'], ['US', '美国'], ['JP', '日本'], ['GB', '英国'], ['TW', '台湾'], ['HK', '香港']];
+  const APPLE_NOTE = '另含 25% 苹果税，退款直接找 Apple（reportaproblem.apple.com）。';
   const TEAM_TIP = 'Team 明确排除在去年 12 月旧版桌面测试外，仍须遵守账号与地区政策。';
-  const AXIS_LINE = '上：环境清爽　下：环境显眼　｜　← 左：纯纯送钱　机房干冒烟 →';
-  const PROSPECT_QUOTES = ['钱还在自己兜里，先看别人踩完坑。', '先做功课再掏钱。'];
-  const BANNED_FREE = ['免费号都被秒封。', '一分钱没掏，号先没了。'];
-  const BANNED_PAID = [
-    (t) => `刚打完 $${t} 号就没了，别问，问就是又给资本主义做贡献了。`,
-    (t) => `$${t} 打水漂，给 Dario 投了天使轮。`,
-    (t) => `刚交完 $${t} 就被踢出教室。`,
-  ];
+  const AXIS_LINE = '上：环境清爽  下：环境显眼  ｜  ← 纯纯送钱   机房干冒烟 →';
+  const ENV_CLEAN_CLAIM = /干净|一尘不染|拖过地|刚拆封|像圣人/;
+  const MINIMAL_FALLBACK_QUOTE = '钱还在自己兜里，先看清楚再决定。';
   const UNSURE_ID = 'unsure';
   const UNSURE_LABEL = '看不懂 / 懒得猜 → 直接丢给 Agent 替我查';
+  const NONE_ENV_LABEL = '都没有（纯家用常规环境）';
 
   const profileLines = {
-    friendly: ['基础风控体检：只看语言、时区、会话修改时间；勾加餐则顺便算近 30 天用量。', '不碰对话正文，也不翻进程、端口、hosts 或硬件标识。', '取消「出口网络」即 --offline；把输出交给云端 Agent 仍会进入模型商上下文。'],
-    intrusive: ['深度环境与出口全链路：加查进程、端口、hosts 覆盖和本机 4 层标识。', '不打开对话，不改系统，不输出原始标识。', '默认联网体检；自留明细别发群，敏感情境请取消联网勾选。'],
-    shameless: ['本地对话语义脱敏自查：统计近 30 天对话类别与占比，不出原句。', '不让 Agent 读原句；不输出对话、文件名或项目路径。', '回本账单加餐随本档自动开启并锁定。'],
+    friendly: ['基础体检（隐私友好型）：只看语言、时区、会话修改时间；勾加餐则顺便算近 30 天用量。', '不碰对话正文，也不翻进程、端口、hosts 或硬件标识。', '取消「出口网络」即 --offline；用云端 Agent 解读时它会读到这份脱敏汇总。'],
+    intrusive: ['深度体检（隐私侵入型）：加查进程、端口、hosts 覆盖和本机 4 层标识。', '不打开对话，不改系统，不输出原始标识。', '默认联网体检；自留明细别发群，敏感情境请取消联网勾选。'],
+    shameless: ['深度+会话统计（臭不要脸型）：本地脚本统计近 30 天对话类别与占比，不出原句。', 'Agent 不自行读聊天记录原句，只解读脱敏汇总计数；不输出文件名或项目路径。', '回本账单加餐随本档自动开启并锁定。'],
   };
 
   // Which reversed-sample software and ports illustrate each self-check toggle.
@@ -53,23 +54,39 @@
     separate_gateway: { resolvers: true, processes: ['tunnel'] },
   };
 
+  function beijingTime(ms) {
+    const d = new Date((Number.isFinite(ms) ? ms : Date.now()) + 288e5), p = (n) => String(n).padStart(2, '0');
+    const ymd = `${d.getUTCFullYear()}-${p(d.getUTCMonth() + 1)}-${p(d.getUTCDate())}`, hm = `${p(d.getUTCHours())}:${p(d.getUTCMinutes())}`;
+    return { label: `${ymd} ${hm} 北京时间`, file: `${ymd.replace(/-/g, '')}-${hm.replace(':', '')}` };
+  }
+
+  function reportTimestamp() {
+    const d = new Date();
+    const p = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
+  }
+
   function agentPrompt(id, options) {
     const opts = options || {};
     const network = opts.network !== false, bill = !!opts.bill, planUsd = opts.planUsd;
+    const stamp = opts.timestamp || 'YYYYMMDD-HHMMSS';
+    const reportName = `cloudmirror-local-${stamp}.html`;
     const flags = ['--scan', network ? null : '--offline', '--no-star-prompt', `--profile ${id}`,
-      bill ? `--token-bill --plan-usd ${planUsd}` : null, '--report-html cloudmirror-local.html'].filter(Boolean).join(' ');
+      bill ? `--token-bill --plan-usd ${planUsd}` : null, `--report-html ${reportName}`].filter(Boolean).join(' ');
     return [
-      `请从 ${repo} 取得 CloudMirror，先读 SKILL.md 和安全边界，然后用 ${id} 档替我做只读本机自查。`,
-      `在仓库运行 python3 scripts/client_check.py ${flags}。`,
+      `请使用 CloudMirror（${repo}）的 ${id} 档直接执行只读本机自查（我已选定档位，跳过三档选档反问；也不要让 --check-update 阻塞主流程）。`,
+      `仓库落点：请克隆或拉取到独立目录（如 ~/cloud-mirror，Windows 为 %USERPROFILE%\\cloud-mirror），严禁克隆进我当前工作项目目录。`,
+      `执行命令：在 CloudMirror 目录运行 python3 scripts/client_check.py ${flags}（Windows 若无 python3 请用 py -3）。`,
       `网络：${network ? '允许访问 4 个 Claude 核心域名、cloudflare.com 与 ipinfo.io 等公开端点做匿名出口体检；不带 Cookie、Token 或设备标识，远端会看到本机出口 IP。' : '全程离线，0 联网。'}`,
       `账单：${bill ? `只读本机 .jsonl 里的用量数字，按 $${planUsd} 月费估算近 30 天回本；不含网页版和手机版用量。` : '不加账单开关。'}`,
       id === 'shameless'
-        ? '我确认允许本地脱敏语义计数；不要自行打开聊天记录原句，也不要把本机报告交给云端模型。'
-        : '不要打开对话记录原句。',
-      '不要上传、改系统或覆盖文件；只告诉我报告在本机怎么打开，并区分看到了、没看到、没查成和本档未查。不要推断封号概率。',
+        ? '本档只允许脚本在本地产出白名单脱敏计数，你可以解读这份脱敏汇总；但绝不要自行打开聊天记录原句，也不要把原始快照或 --include-digests 明细发给云端模型。'
+        : '不要打开对话记录原句；不要把原始快照或 --include-digests 明细发给云端模型。',
+      '不要上传、改系统或覆盖旧报告。执行后从 stderr 读取 REPORT-HTML-PATH 拿到报告完整绝对路径。',
+      '请按 4 段大白话汇报（别堆原始 JSON 或英文枚举；我追问证据等级时再展开 A/B/C/D）：① 最明显的 1–3 个踩雷线索（若测到直连/非支持区，顺带提醒这是终端出口，可能与浏览器代理不同）；② 清缓存只清应用软标 vs 换机前后 --snapshot / --diff 的边界；③ 没查到什么 / 未知项；④ 报告完整绝对路径 + 当前系统直接打开命令（macOS open / Windows PowerShell Start-Process / Linux xdg-open）。不要推断封号概率。',
       network
-        ? '提醒：本次已开启联网体检，远端会看到出口 IP；把扫描输出交给云端 Agent 会进入模型商上下文。敏感情境请取消联网，只在本机打开报告。'
-        : '提醒：本次指令带 --offline，全程 0 联网；若把扫描输出交给云端 Agent 仍会进入模型商上下文。',
+        ? '隐私说明：本次联网体检会让远端看到出口 IP；用云端 Agent 解读时它会读到这份脱敏汇总。'
+        : '隐私说明：本次指令带 --offline，全程 0 联网；用云端 Agent 解读时它会读到这份脱敏汇总。',
     ].join('\n');
   }
 
@@ -84,13 +101,16 @@
     return raw.filter((id, index) => ENTRIES[id] && raw.indexOf(id) === index);
   }
   const USAGES = [
-    { key: 'dust', label: '吃灰 <1×', ratio: 0.2 },
-    { key: 'breakeven', label: '刚回本 1–3×', ratio: 2 },
-    { key: 'emperor', label: '重度 6–12×', ratio: 8 },
-    { key: 'sect', label: '拉满 12–25×', ratio: 18 },
-    { key: 'god', label: '神仙 50×+', ratio: 60 },
+    { key: 'lv0', label: 'Lv.0 吃灰慈善家 <0.3×', ratio: 0.1 },
+    { key: 'lv1', label: 'Lv.1 续费股东 0.3–1×', ratio: 0.6 },
+    { key: 'lv2', label: 'Lv.2 回本新手 1–3×', ratio: 2 },
+    { key: 'lv3', label: 'Lv.3 羊毛老手 3–6×', ratio: 4 },
+    { key: 'lv4', label: 'Lv.4 烧卡大户 6–12×', ratio: 8 },
+    { key: 'lv5', label: 'Lv.5 显卡杀手 12–25×', ratio: 18 },
+    { key: 'lv6', label: 'Lv.6 羊毛王者 25–50×', ratio: 35 },
+    { key: 'lv7', label: 'Lv.7 机房终结者 50×+', ratio: 60 },
   ];
-  const USAGE_ALIAS = { under: 'dust', over: 'breakeven' };
+  const USAGE_ALIAS = { under: 'lv0', over: 'lv2', dust: 'lv0', breakeven: 'lv2', emperor: 'lv4', sect: 'lv5', god: 'lv7' };
 
   function cleanExtraUsd(extraUsd) {
     const n = typeof extraUsd === 'number' ? extraUsd : Number(String(extraUsd ?? '').trim());
@@ -108,20 +128,49 @@
     return { planKey, baseUsd: safeBase, appleTax: taxed, extraUsd: extra, subscriptionUsd, totalUsd: subscriptionUsd + extra };
   }
 
-  function computePowerTier(ratio) {
+  const TIER_DEFS = [
+    [0.3, 0, 'Lv.0 慈善家'],
+    [1, 1, 'Lv.1 续费股东'],
+    [3, 2, 'Lv.2 回本新手'],
+    [6, 3, 'Lv.3 羊毛老手'],
+    [12, 4, 'Lv.4 烧卡大户'],
+    [25, 5, 'Lv.5 显卡杀手'],
+    [50, 6, 'Lv.6 羊毛王者'],
+    [Infinity, 7, 'Lv.7 机房终结者'],
+  ];
+
+  function getReceiptQuotes(explicit) {
+    if (explicit && typeof explicit === 'object') return explicit;
+    return globalThis.CLOUDMIRROR_RULES?.vendors?.anthropic?.receipt_quotes || null;
+  }
+
+  function filterNeutralQuotes(pool) {
+    const neutral = pool.filter((line) => !ENV_CLEAN_CLAIM.test(line));
+    return neutral.length ? neutral : pool;
+  }
+
+  function tierPools(quotes, level) {
+    if (!quotes) return { calm: [MINIMAL_FALLBACK_QUOTE], loud: [MINIMAL_FALLBACK_QUOTE] };
+    if (level <= 1) {
+      const pool = quotes[`lv${level}`] || [MINIMAL_FALLBACK_QUOTE];
+      return { calm: pool, loud: pool };
+    }
+    return {
+      calm: quotes[`lv${level}_steady`] || [MINIMAL_FALLBACK_QUOTE],
+      loud: quotes[`lv${level}_check`] || [MINIMAL_FALLBACK_QUOTE],
+    };
+  }
+
+  function formatQuote(template, usdValue) {
+    if (usdValue == null) return String(template || MINIMAL_FALLBACK_QUOTE);
+    return String(template || MINIMAL_FALLBACK_QUOTE).replace(/\{usd\}/g, `$${money(usdValue)}`);
+  }
+
+  function computePowerTier(ratio, explicitQuotes) {
     const n = Number(ratio), r = Number.isFinite(n) && n > 0 ? n : 0;
-    const raw = [
-      '0.3|Lv.0 慈善家|钱按月扣，风扇没转。~这月吃灰。~花钱买安慰。|别问，问就是又给资本主义做贡献了。~活没干。~显眼没用。',
-      '1|Lv.1 续费股东|每月准时打款还没用够本，Dario 做梦都能笑醒。~还差一口气。~算力没用完。|钱交了活没干。~没回本。~纯凑融资。',
-      '3|Lv.2 回本新手|刚把月费吃回来。~勉强没亏。~环境干净。|能活一天算一天。~先回个本。~好歹回本。',
-      '6|Lv.3 羊毛老手|干出 3 倍起。~花小钱办大事。~环境干净。|显眼环境好几倍。~红线狠薅。~几倍装兜。',
-      '12|Lv.4 烧卡大户|花两百干出上两千刀。~六倍起步。~风扇直升机。|脚踩红线干出六倍。~上千刀。~照样冒烟。',
-      '25|Lv.5 显卡杀手|斗宗强者恐怖如斯。~十几倍起步。~几千刀。|红线上蹦迪，勤备份。~十几倍别浪。~干穿机柜。',
-      '50|Lv.6 羊毛王者|二十多倍，电表倒转。~算力拉满。~Dario 失眠。|几十倍。~干穿电表。~往死里造。',
-      'inf|Lv.7 机房终结者|五十倍起步，Dario 提着网线钳赶来。~调度拉闸。~吃穿机房。|红线极限蹦迪。~拔网线。~烧穿机房。',
-    ];
-    const hit = raw.map((line) => line.split('|')).find((row) => row[0] === 'inf' || r < Number(row[0]));
-    return { name: hit[1], ratio: r, calm: hit[2].split('~'), loud: hit[3].split('~') };
+    const [, level, name] = TIER_DEFS.find((row) => r < row[0]);
+    const pools = tierPools(getReceiptQuotes(explicitQuotes), level);
+    return { level, name, ratio: r, calm: pools.calm, loud: pools.loud };
   }
 
   function money(n) {
@@ -206,7 +255,8 @@
     return { title, lines };
   }
 
-  function buildAdvice(planName, usage, known, hasUnsure, entry) {
+  function buildAdvice(planName, usage, known, hasUnsure, entry, options) {
+    const opt = options || {};
     const tips = [];
     const team = planName === 'TeamStd' || planName === 'TeamPrem';
     if (planName === 'prospect') {
@@ -214,20 +264,26 @@
       tips.push(known.includes('local_tools') || known.includes('virtual_host')
         ? '开发机装了代理或 Docker 不必硬拆，先去 03 了解本机线索与违规的区别。'
         : '准备开通前记住：代码和重要对话勤备份，官方违规封禁通常不退。');
-      if (hasUnsure) tips.push('看不懂术语很正常，先去 03 用基础档离线看一遍报告，再决定要不要上高档月费。');
-      else tips.push('若打算主力用终端 Claude Code，它不在去年桌面 185 项检查范围内。');
+      if (hasUnsure) tips.push('看不懂术语很正常，点上面「一键复制」跑轻量基础体检，再决定要不要订阅。');
+      else tips.push('若打算主力用终端 Claude Code，它不在去年桌面那轮重探针范围内。');
       return tips.slice(0, 3);
     }
     if (planName === 'banned') {
+      if (opt.free) {
+        tips.push('免费号没花钱不用走退款；先去 03 查清本机与出口线索，再决定是否重新注册。');
+      } else if (opt.appleTax) {
+        tips.push('Apple Store 内购别白找 Anthropic 客服，直接去 reportaproblem.apple.com 申请退款（选无法使用，越早提机会越大）并取消自动续费。');
+      } else {
+        tips.push('查看封号邮件里的官方申诉通道与官方条款：违规封禁通常不退月费；非违规终止且官网直购可按剩余时间比例申请退款，警惕付费代申诉。');
+      }
       if (team) tips.push(TEAM_TIP);
-      tips.push('先核对官方申诉与退款条款：违规封禁按条款不退；非违规终止且官网直购可按剩余订阅时间申请比例退款。');
-      tips.push('别只清浏览器缓存就用同一台电脑、同一个出口 IP 重开新号。');
-      tips.push('去 03 让 Agent 跑全链路环境体检，并在换机或清理前后各拍一次快照做对比。');
+      else tips.push('别只清浏览器缓存就用同一台电脑、同一个出口 IP 重开新号。');
+      tips.push('去 03 让 Agent 跑环境体检，并在换机或清理前后各拍一次快照做对比。');
       return tips.slice(0, 3);
     }
     if (hasUnsure && known.length < 2) {
       tips.push('看不懂选项完全正常，本页已标为「环境未知」，不会误判你环境清爽。');
-      tips.push('去 03 用推荐的基础档离线跑一遍，脚本会按「看到了 / 没看到 / 没查成」给你白话清单。');
+      tips.push('点上面「一键复制」跑轻量基础体检，脚本会按「看到了 / 没看到 / 没查成」给你白话清单。');
     } else if (known.length >= 2) {
       tips.push('命中多项多半是开发常用工具（代理、Docker、抓包、公司网关），不等于违规或必封。');
     }
@@ -253,7 +309,7 @@
     model.holder = sanitizeHolder(holder);
     const region = options && options.region;
     const regionName = region && region !== 'off' && region !== 'CN' ? (REGION_PICKS.find((row) => row[0] === region) || [])[1] : '';
-    const busted = model.key === 'banned' || model.key.startsWith('unknown_') || model.key.startsWith('check_');
+    const busted = model.key === 'banned' || model.key.startsWith('check_');
     const greet = !region || region === 'off' ? ''
       : region === 'CN' ? '你好，我的中国朋友'
       : regionName ? (busted ? `模拟${regionName}穿帮 · 你好，我的中国朋友` : `你好，我的${regionName}朋友`)
@@ -267,6 +323,7 @@
 
   function receiptModelBase(plans, quadrants, planName, usage, selected, entry, options) {
     const opt = options && typeof options === 'object' ? options : {};
+    const quotes = getReceiptQuotes(opt.receiptQuotes);
     const list = Array.isArray(selected) ? selected : [];
     const hasUnsure = list.includes(UNSURE_ID);
     const known = list.filter((id) => id !== UNSURE_ID);
@@ -278,55 +335,72 @@
     const cost = computeMonthlyCost(plan ? plan.key : 'prospect', plan ? plan.base : 0, opt.appleTax, legacyBanned ? 0 : opt.extraUsd);
     const felt = usageRatio(usage);
     const column = felt >= 1 ? 'over' : 'under';
+    const freeAccount = !plan || plan.key === 'prospect';
     const adviceName = banned ? 'banned' : (plan ? plan.key : 'prospect');
-    let advice = buildAdvice(adviceName, column === 'over' ? 'over' : 'under', known, hasUnsure, entry);
+    let advice = buildAdvice(adviceName, column === 'over' ? 'over' : 'under', known, hasUnsure, entry, { appleTax: cost.appleTax, free: freeAccount && !legacyBanned });
     if (plan && (plan.key === 'TeamStd' || plan.key === 'TeamPrem')) advice = [TEAM_TIP, ...advice].slice(0, 3);
     const loud = row === 'check';
-    const freeAccount = !plan || plan.key === 'prospect';
     let key, memeKey, stampedKey, title, quote, note, tierName;
     if (banned && legacyBanned) {
+      const pool = quotes?.banned_paid || [MINIMAL_FALLBACK_QUOTE];
       key = 'banned'; memeKey = 'check_under'; stampedKey = 'check_under'; title = quadrants.check_under;
       tierName = '天使投资人 · 血本无归';
-      quote = '别问，问就是又给资本主义做贡献了。';
-      note = '大部分封禁按官方条款不退月费；若属非违规终止且官网直购，可按剩余订阅时间申请比例退款。';
+      quote = formatQuote(pickLine(pool, opt.quoteIndex), cost.totalUsd || 0).replace(/\$0/g, '月费');
+      note = '大部分封禁按官方条款不退月费；非违规终止且官网直购可按剩余时间比例申请退款。';
     } else if (banned) {
+      const pool = freeAccount ? (quotes?.banned_free || [MINIMAL_FALLBACK_QUOTE]) : (quotes?.banned_paid || [MINIMAL_FALLBACK_QUOTE]);
       key = 'banned'; memeKey = 'check_under'; stampedKey = 'check_under'; title = quadrants.check_under;
-      tierName = '天使投资人 · 血本无归';
-      quote = freeAccount ? pickLine(BANNED_FREE, opt.quoteIndex) : pickLine(BANNED_PAID, opt.quoteIndex)(money(cost.totalUsd));
+      tierName = freeAccount ? '免费号 · 零成本体验风控' : '天使投资人 · 血本无归';
+      quote = freeAccount ? pickLine(pool, opt.quoteIndex) : formatQuote(pickLine(pool, opt.quoteIndex), cost.totalUsd);
       note = freeAccount
-        ? '一分钱没掏号先没了，主打一个零成本体验风控——先查清本机线索再开新号。'
-        : '大部分封禁按官方条款不退月费；若属非违规终止且官网直购，可按剩余订阅时间申请比例退款。';
+        ? '一分钱没掏号先没了，无需退款——先去 03 查清本机与出口线索再开新号。'
+        : cost.appleTax
+          ? 'Apple 内购封禁请直接去 reportaproblem.apple.com 申请退款并取消自动续费。'
+          : '大部分封禁按官方条款不退月费；非违规终止且官网直购可按剩余时间比例申请退款。';
     } else if (freeAccount) {
+      const pool = quotes?.prospect || [MINIMAL_FALLBACK_QUOTE];
       key = 'prospect'; memeKey = 'steady_under'; stampedKey = null; tierName = '观望党 · 钱包健在'; title = tierName;
-      quote = pickLine(PROSPECT_QUOTES, opt.quoteIndex);
+      quote = pickLine(pool, opt.quoteIndex);
       note = '观望期不需要纠结回本，先把环境边界和付费方式看明白。';
     } else if (row === 'unknown') {
-      const tier = computePowerTier(felt);
+      const tier = computePowerTier(felt, quotes);
+      const pool = filterNeutralQuotes(tier.calm);
       key = 'unknown_' + column; memeKey = column === 'over' ? 'steady_over' : 'steady_under'; stampedKey = null;
-      tierName = tier.name; title = '环境未知 · 建议本机实测'; quote = pickLine(tier.calm, opt.quoteIndex);
+      tierName = tier.name; title = '环境未知 · 建议本机实测'; quote = formatQuote(pickLine(pool, opt.quoteIndex), cost.totalUsd);
       note = `你勾选了「看不懂 / 不确定」，在未确认前不会把你判成「环境清爽」。每月实付 $${money(cost.totalUsd)}。`;
     } else {
-      const tier = computePowerTier(felt);
+      const tier = computePowerTier(felt, quotes);
+      const pool = loud ? tier.loud : tier.calm;
       key = row + '_' + column; memeKey = key; stampedKey = key; tierName = tier.name; title = quadrants[key];
-      quote = pickLine(loud ? tier.loud : tier.calm, opt.quoteIndex);
+      quote = formatQuote(pickLine(pool, opt.quoteIndex), cost.totalUsd);
       note = `每月实付 $${money(cost.totalUsd)}。`;
     }
-    if (cost.appleTax) note += APPLE_NOTE;
+    if (cost.appleTax && !banned) note += APPLE_NOTE;
     const ticket = legacyBanned ? '刚被封号（血本无归）' : ticketText(plan, cost, banned);
-    const environment = envTextOf(row, known, hasUnsure);
+    const environment = freeAccount && !banned && !opt.touched && known.length === 0 && !hasUnsure
+      ? '示例预览 · 尚未点选环境线索'
+      : envTextOf(row, known, hasUnsure);
     const usd = !plan || plan.key === 'prospect' ? (cost.extraUsd ? cost.totalUsd : null) : cost.totalUsd;
     const paid = `战力段位：${tierName}`;
     const shares = banned || (plan && plan.key === 'prospect') ? [
-      `${ticket}｜${title}\n「${quote}」\n自查与避坑：${host} #自测梗图`,
+      `${ticket}｜${title}\n「${quote}」\n自查与避坑：${host} #Claude`,
       `今天状态：${ticket}，拿到「${title}」。${quote}\n来测测：${host}（自测，不是账号体检）`,
       `${ticket} · ${title}\n${quote}\nSelf-check, not an account audit. ${host} #ClaudeCode`,
     ] : [
-      `${ticket}｜${title}\n「${quote}」\n扫码测你是哪个象限：${host} #自测梗图`,
+      `${ticket}｜${title}\n「${quote}」\n测你是哪个象限：${host} #Claude`,
       `今天结账：${ticket}，拿到「${title}」。${quote}\n你是哪一象限？${host}（自测，不是账号体检）`,
       `${ticket} · ${title}\n${quote}\nSelf-check, not an account audit. ${host} #ClaudeCode`,
     ];
-    const envChip = row === 'unknown' ? '环境未知' : `环境${row === 'steady' ? '清爽' : '显眼'}`;
-    return { key, memeKey, stampedKey, title, quote, note, ticket, usd, tierName, envChip, environment, paid, advice, shares };
+    const envChip = banned ? '刚被封号'
+      : freeAccount && !opt.touched && known.length === 0 && !hasUnsure ? '示例预览'
+      : row === 'unknown' ? '环境未知' : `环境${row === 'steady' ? '清爽' : '显眼'}`;
+    const heroMap = { lv0: '< 0.3×', lv1: '0.3–1×', lv2: '1–3×', lv3: '3–6×', lv4: '6–12×', lv5: '12–25×', lv6: '25–50×', lv7: '≥ 50×' };
+    const uKey = USAGE_ALIAS[usage] || usage;
+    const costChip = freeAccount ? '$0 观望' : cost.totalUsd > 0 ? `月付 $${money(cost.totalUsd)}` : '免费号 $0';
+    const heroValue = banned ? (freeAccount ? '$0 秒封' : (cost.totalUsd > 0 ? `血亏 $${money(cost.totalUsd)}` : '已封号'))
+      : freeAccount ? '$0 观望' : (heroMap[uKey] || '1–3×');
+    return { key, memeKey, stampedKey, title, quote, note, ticket, usd, tierName, envChip, environment, paid, advice, shares,
+      isExample: !!(opt.isExample), appleTax: cost.appleTax, costChip, heroValue, banned, freeAccount };
   }
 
   function drawQr(ctx, spec, x, y, size) {
@@ -370,76 +444,103 @@
     canvas.width = 1080;
     canvas.height = 1440;
     const ctx = canvas.getContext('2d');
-    const ink = '#25221c', red = '#a52e1c', paper = '#f9f0dc';
+    const ink = '#25221c', red = '#a52e1c', green = '#1f6f43', muted = '#5c5244', paper = '#f9f0dc', cardBg = '#fff9ed';
     const font = `"Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", sans-serif`;
-    const text = (value, size, x, y, color = ink, max = 900, weight = 700) => {
-      ctx.fillStyle = color;
-      ctx.font = `${weight} ${size}px ${font}`;
-      for (const line of wrapTokens(ctx, value, max)) { ctx.fillText(line, x, y); y += size * 1.4; }
-      return y;
+    const setF = (size, weight = 700) => { ctx.font = `${weight} ${size}px ${font}`; };
+    const fit = (val, size, max, weight = 700, min = 16) => {
+      let s = size; setF(s, weight);
+      while (s > min && ctx.measureText(val).width > max) setF(s -= 2, weight);
+      return s;
     };
-    ctx.fillStyle = paper;
-    ctx.fillRect(0, 0, 1080, 1440);
-    ctx.strokeStyle = ink;
-    ctx.lineWidth = 3;
-    ctx.strokeRect(48, 48, 984, 1344);
+    const put = (val, size, x, y, color = ink, max = 900, weight = 700) => {
+      fit(val, size, max, weight); ctx.fillStyle = color; ctx.textBaseline = 'alphabetic'; ctx.fillText(val, x, y);
+    };
+    const box = (x, y, w, h, fill, stroke, lw = 1.5) => {
+      if (fill) { ctx.fillStyle = fill; ctx.fillRect(x, y, w, h); }
+      if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lw; ctx.strokeRect(x, y, w, h); }
+    };
+    const pill = (label, x, y, bg, bd, fg, size = 21) => {
+      setF(size, 700);
+      const w = Math.ceil(ctx.measureText(label).width) + 26;
+      box(x, y, w, 40, bg, bd, 2);
+      ctx.fillStyle = fg; ctx.textBaseline = 'middle'; ctx.fillText(label, x + 13, y + 21);
+      ctx.textBaseline = 'alphabetic';
+      return x + w + 10;
+    };
     const rule = (y) => {
-      ctx.setLineDash([10, 7]);
-      ctx.beginPath(); ctx.moveTo(90, y); ctx.lineTo(990, y); ctx.stroke();
-      ctx.setLineDash([]);
+      ctx.strokeStyle = '#9b8d78'; ctx.lineWidth = 2; ctx.setLineDash([10, 7]);
+      ctx.beginPath(); ctx.moveTo(90, y); ctx.lineTo(990, y); ctx.stroke(); ctx.setLineDash([]);
     };
-    const now = new Date();
-    const ym = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+
+    box(0, 0, 1080, 1440, paper);
+    box(48, 48, 984, 1344, null, ink, 3);
+
+    // 1. Header (y=88..258)
+    put(`CLOUDMIRROR 云镜 · ${beijingTime().label}`, 24, 90, 114, red, 596, 800);
+    put(model.isExample ? 'CLAUDE 风控体检小票 · 示例' : 'CLAUDE 风控体检小票', 48, 90, 176, ink, 596, 800);
     const greet = model.regionGreeting || '';
-    text(`CLOUDMIRROR 云镜 · RISK CHECK · ${ym}`, 25, 90, 118, red, model.holder ? 590 : 900);
-    text('CLAUDE 风控体检小票', model.holder ? 48 : (greet ? 52 : 58), 90, model.holder ? 186 : 196);
-    if (model.holder) {
-      ctx.fillStyle = 'rgba(165, 46, 28, 0.06)';
-      ctx.fillRect(706, 94, 284, 130);
-      ctx.strokeStyle = red;
-      ctx.strokeRect(706, 94, 284, 130);
-      ctx.fillStyle = red;
-      ctx.textAlign = 'center';
-      ctx.font = `700 22px ${font}`;
-      ctx.fillText('持票人 · HOLDER', 848, 132);
-      let size = 34;
-      ctx.font = `700 ${size}px ${font}`;
-      while (size > 18 && ctx.measureText(model.holder).width > 256) ctx.font = `700 ${--size}px ${font}`;
-      ctx.fillText(model.holder, 848, 186);
-      ctx.textAlign = 'left';
-      ctx.strokeStyle = ink;
-      if (greet) text(greet, 21, 90, 236, red, 590);
-    } else if (greet) text(greet, 26, 90, 244, red, 900);
-    rule(model.holder || greet ? 272 : 250);
-    if (meme?.complete && meme.naturalWidth) ctx.drawImage(meme, 90, 290, 360, 360);
-    else { ctx.strokeRect(90, 290, 360, 360); text('梗图加载中', 30, 270, 478, ink, 200, 400); }
-    let ry = 338;
-    const putLine = (value, size, color = ink, weight = 700, gap = 14) => {
-      ctx.fillStyle = color;
-      ctx.font = `${weight} ${size}px ${font}`;
-      for (const line of wrapTokens(ctx, value, 500)) { ctx.fillText(line, 490, ry); ry += size * 1.32; }
-      ry += gap;
-    };
-    putLine(model.environment, 28, ink, 700, 8);
-    putLine(`套餐：${model.ticket}`, 24, ink, 600, 8);
-    putLine(model.paid, 26, red, 700, 10);
-    putLine(model.title, model.title.length > 8 ? 36 : 46, red, 800, 0);
-    rule(700);
-    const quoteEndY = text(`「${model.quote}」`, 34, 90, 748, red, 900, 700);
-    text(model.note, 24, 90, Math.max(812, quoteEndY + 8), ink, 900, 500);
-    text(AXIS_LINE, 22, 90, 932, ink, 900, 500);
+    if (greet) {
+      const gs = fit(greet, 21, 566, 700, 15);
+      pill(greet, 90, 202, model.regionHot ? red : 'rgba(165,46,28,.08)', red, model.regionHot ? cardBg : red, gs);
+    }
+    box(712, 94, 278, 130, model.holder ? 'rgba(165,46,28,.06)' : 'rgba(92,82,68,.05)', model.holder ? red : '#9b8d78', 2.5);
+    ctx.textAlign = 'center';
+    put(model.holder ? '持票人 · HOLDER' : 'SELF CHECK', 22, 851, 138, model.holder ? red : muted, 246, 800);
+    put(model.holder || '公网自测小票', model.holder ? 32 : 22, 851, 188, model.holder ? red : muted, 246, 700);
+    ctx.textAlign = 'left';
+
+    // 2. Upper section (y=276..636): meme + equal-height main data card
+    if (meme?.complete && meme.naturalWidth) ctx.drawImage(meme, 90, 276, 360, 360);
+    else put('梗图加载中', 28, 196, 466, muted, 200, 500);
+    box(90, 276, 360, 360, null, ink, 2.5);
+
+    const accent = model.banned || model.key.startsWith('check_') ? red : model.key.startsWith('steady_') ? green : '#7b6f5e';
+    box(476, 276, 514, 360, cardBg, '#b5a48b');
+    box(476, 276, 10, 360, accent);
+    let px = pill(model.envChip, 508, 298, accent === red ? 'rgba(165,46,28,.10)' : accent === green ? 'rgba(31,111,67,.10)' : 'rgba(123,111,94,.12)', accent, accent, 20);
+    px = pill(model.costChip, px, 298, paper, '#b5a48b', ink, 20);
+    if (model.appleTax && px < 870) pill('含苹果税', px, 298, paper, red, red, 18);
+    const heroEyebrow = model.banned ? (model.freeAccount ? '零成本撞风控' : '封号战损（通常不退月费）')
+      : model.freeAccount ? '还没买 · 先看避坑' : '月费回本倍率 · 自估';
+    const rankLabel = model.banned && model.freeAccount ? '零元体验风控' : model.tierName;
+    const subLine = model.banned
+      ? (model.freeAccount ? '先查清环境再重开' : `${model.costChip} · 血本无归`)
+      : model.freeAccount ? '钱还在兜里 · 先看清楚' : `${model.costChip} · ${model.title}`;
+    put(heroEyebrow, 21, 508, 368, muted, 456, 700);
+    put(model.heroValue, 78, 508, 456, accent, 456, 900);
+    put(rankLabel, 36, 508, 516, red, 456, 800);
+    put(subLine, 24, 508, 568, ink, 456, 700);
+    put(model.environment, 19, 508, 608, muted, 456, 500);
+
+    // 3. Center quote box (y=660..892) — zero refund/terms clutter
+    box(90, 660, 900, 232, cardBg, '#d5c6ae');
+    box(90, 660, 10, 232, red);
+    const quoteText = `“${model.quote}”`;
+    let qs = 40, qLines = [];
+    for (const trySize of [40, 38, 36, 34]) {
+      qs = trySize; setF(qs, 800);
+      qLines = wrapTokens(ctx, quoteText, 836);
+      if (qLines.length <= 2 || trySize === 34) break;
+    }
+    qLines = qLines.slice(0, 3);
+    const lh = qs * 1.38;
+    let qy = 776 - (qLines.length - 1) * lh / 2 + qs * 0.32;
+    ctx.fillStyle = red;
+    for (const line of qLines) { ctx.fillText(line, 126, qy); qy += lh; }
+
+    // 4. Bottom 2x2 grid + QR (y=916..1382)
+    put(AXIS_LINE, 20, 90, 942, muted, 900, 600);
     QUADRANT_ORDER.forEach((key, i) => {
-      const x = 90 + i % 2 * 450, y = 955 + Math.floor(i / 2) * 112, hit = key === model.stampedKey;
-      if (hit) { ctx.fillStyle = red; ctx.fillRect(x, y, 450, 112); }
-      ctx.strokeRect(x, y, 450, 112);
-      text((hit ? '✓ ' : '') + quadrants[key], 24, x + 18, y + 68, hit ? paper : ink, 410);
+      const x = 90 + (i % 2) * 450, y = 960 + Math.floor(i / 2) * 92, hit = key === model.stampedKey;
+      box(x, y, 450, 92, hit ? red : cardBg, '#9b8d78');
+      put((hit ? '✓ ' : '') + quadrants[key], 27, x + 22, y + 56, hit ? paper : ink, 406, 700);
     });
-    rule(1196);
-    text('Dario = Claude 母公司 Anthropic CEO', 24, 90, 1246, ink, 700, 500);
-    text(host, 34, 90, 1292, red, 700);
-    text(DISCLAIMER, 21, 90, 1332, ink, 700, 500);
-    text('不代表账号安全、封禁或退款判定。', 21, 90, 1362, ink, 700, 500);
-    drawQr(ctx, qr, 822, 1212, 168);
+    rule(1174);
+    put('扫码测测你在哪一格 →', 25, 90, 1230, ink, 700, 800);
+    put(host, 38, 90, 1284, red, 700, 900);
+    put('Dario = Claude 母公司 Anthropic CEO', 20, 90, 1326, muted, 700, 600);
+    put('自测娱乐，非官方安全或封禁判定', 18, 90, 1362, muted, 700, 500);
+    drawQr(ctx, qr, 822, 1200, 168);
     return canvas.toDataURL('image/png');
   }
 
@@ -459,22 +560,6 @@
     if (hideOnSuccess && copied) area.hidden = true;
     // CLIPBOARD-COPY-FALLBACK: preserve the selected, manual-copy text on denial.
     status.textContent = copied ? '已复制' : '复制受限，请长按/Ctrl+C 手动复制';
-  }
-
-  // Rule-pack subset: **bold** and `code` become real nodes; no HTML strings are parsed.
-  function rich(doc, value) {
-    const fragment = doc.createDocumentFragment();
-    const pattern = /\*\*(.+?)\*\*|`([^`]+)`/g;
-    let last = 0, match;
-    while ((match = pattern.exec(value)) !== null) {
-      if (match.index > last) fragment.appendChild(doc.createTextNode(value.slice(last, match.index)));
-      const node = doc.createElement(match[1] !== undefined ? 'strong' : 'code');
-      node.textContent = match[1] !== undefined ? match[1] : match[2];
-      fragment.appendChild(node);
-      last = pattern.lastIndex;
-    }
-    fragment.appendChild(doc.createTextNode(value.slice(last)));
-    return fragment;
   }
 
   // Plain-language cards. Rule ids stay; titles in rules/anthropic.json are not shown.
@@ -670,14 +755,13 @@
     search.addEventListener('input', renderDict);
     renderDict();
 
-    // Tab 3: what each client can reach, from the audited surfaces.
-    const surface = (id) => anthro.surfaces.find((item) => item.id === id);
-    const reach = {
-      desktop: '套着浏览器外壳的桌面程序：能读本机进程、hosts、设备与硬件标识。',
-      web: '浏览器沙盒：拿不到进程表、hosts、硬件序列号；站点能看到出口 IP 与浏览器特征。',
-      mobile: '按系统权限：曾授权的位置等；Keychain / Keystore 里的应用标识。',
-      cli: '以你的系统用户权限跑本地命令；公开样本未见重探针，默认不传硬件 ID。',
-    };
+    // Tab 3: plain-language 3-column client table.
+    const CLIENT_ROWS = [
+      ['Claude 桌面版（端侧线索最多）', '能读本机进程、hosts、硬件与网卡标识', '去年 12 月那轮本地重探针就出在它身上；官方称已停采并在新版移除，但第三方反欺诈 Sift 仍在整改中。'],
+      ['网页版（端侧最干净）', '关在浏览器沙盒里，拿不到本机进程、hosts 和硬件序列号', '风控主要看你的出口 IP、浏览器特征和支付信息；历史上存在聊天标题误传，官方整改中。'],
+      ['手机 App（看权限与残留）', '在手机沙盒内运行，但给过定位权限的旧版曾误传位置，卸载重装后系统钥匙串里也可能保留应用标识', '官方称相关测试已停采，建议升至最新版并关闭多余定位权限。'],
+      ['Claude Code 终端（目前最稳妥）', '不在去年 12 月桌面重探针范围内，默认也不上传主板硬件 ID（仅存本地随机 ID）', '风控重点落在你的网络出口、账号历史与支付行为，日常开发优先推荐。'],
+    ];
     const row = (cells, tag) => {
       const tr = doc.createElement('tr');
       for (const cell of cells) {
@@ -687,19 +771,21 @@
       }
       return tr;
     };
-    const cell = (text) => { const p = doc.createElement('p'); p.append(rich(doc, text)); return p; };
-    doc.getElementById('client-table').append(
-      doc.createElement('thead'),
-      doc.createElement('tbody'));
-      doc.querySelector('#client-table thead').append(row(['客户端', '能碰到的本机信息', '公开证实的内容〔证据〕', '现状与待核'], 'th'));
-    for (const [id, label, ids] of [['desktop', 'Claude 桌面版', ['desktop']], ['web', '网页版', ['web']], ['mobile', '手机 App', ['ios', 'android']], ['cli', 'Claude Code 终端', ['cli']]]) {
-      doc.querySelector('#client-table tbody').append(row([label, reach[id], cell(ids.map((i) => surface(i).evidence).join('\n')), cell(ids.map((i) => surface(i).scope_note).join('\n'))], 'td'));
-    }
-    doc.getElementById('client-notes').textContent = '「能碰到」是技术边界，不等于实际采集；实际发什么取决于版本、远程开关与权限设置。';
+    const table = doc.getElementById('client-table');
+    table.replaceChildren(doc.createElement('thead'), doc.createElement('tbody'));
+    table.querySelector('thead').append(row(['客户端', '能碰到什么', '现在怎么看（白话建议）'], 'th'));
+    for (const cells of CLIENT_ROWS) table.querySelector('tbody').append(row(cells, 'td'));
+    const notesEl = doc.getElementById('client-notes');
+    notesEl.className = 'client-source-note';
+    const refLink = doc.createElement('a');
+    refLink.href = `${repo}/blob/main/references/01-claude-probes.md`;
+    refLink.textContent = 'GitHub 考据文档 (references/01-claude-probes.md)';
+    notesEl.replaceChildren(doc.createTextNode('极客想查原始版本号、逆向文件名与抓包考据明细 → '), refLink);
   }
 
   function initQuiz(doc, anthro, quadrants, qr) {
     const plans = anthro.model_pricing.plans;
+    const receiptQuotes = anthro.receipt_quotes;
     const memes = Object.fromEntries(QUADRANT_ORDER.map((key) => {
       const image = new Image();
       image.alt = `${quadrants[key]} 漫画`;
@@ -707,13 +793,15 @@
       return [key, image];
     }));
     const stage = doc.getElementById('quiz-stage');
-    const state = { planKey: 'Ultra', usage: 'dust', env: new Set(), entries: new Set(['cli']), holder: '', appleTax: false, extraRaw: '', banned: false, region: 'SG', quoteIndex: 0 };
+    const state = { status: 'prospect', touched: false, planKey: 'Ultra', usage: 'lv2', env: new Set(), envNone: false, entries: new Set(['cli']), holder: '', appleTax: false, extraRaw: '', region: 'SG', quoteIndex: 0 };
     let paintSeq = 0;
     const defaults = Object.entries(plans).find(([, usd]) => usd === anthro.model_pricing.default_plan_usd);
     if (defaults) state.planKey = defaults[0];
     const dialog = doc.getElementById('receipt-dialog');
     const preview = doc.getElementById('receipt-image');
     let png = '';
+    const receiptFilename = () => `cloudmirror-receipt-${beijingTime().file}.png`;
+    const mk = (tag, cls, txt) => Object.assign(doc.createElement(tag), cls ? { className: cls } : {}, txt != null ? { textContent: txt } : {});
     const group = (title, options) => {
       const wrap = doc.createElement('div');
       wrap.className = 'quiz-block';
@@ -729,8 +817,19 @@
       return wrap;
     };
     const selectedEnv = () => [...ENV_TOGGLES, UNSURE_ID].filter((id) => state.env.has(id));
-    const costOptions = () => ({ appleTax: state.appleTax, extraUsd: state.extraRaw, banned: state.banned, region: state.region, quoteIndex: state.quoteIndex });
-    const currentModel = (withHolder) => receiptModel(plans, quadrants, state.planKey, state.usage, selectedEnv(), [...state.entries], withHolder ? state.holder : '', costOptions());
+    const effectivePlanKey = () => state.status === 'prospect' ? 'prospect' : state.planKey;
+    const costOptions = () => ({
+      appleTax: state.appleTax,
+      extraUsd: state.extraRaw,
+      banned: state.status === 'banned',
+      planKey: effectivePlanKey(),
+      region: state.region,
+      quoteIndex: state.quoteIndex,
+      receiptQuotes,
+      touched: state.touched,
+      isExample: !state.touched && state.status === 'prospect',
+    });
+    const currentModel = (withHolder) => receiptModel(plans, quadrants, effectivePlanKey(), state.usage, selectedEnv(), [...state.entries], withHolder ? state.holder : '', costOptions());
     const choice = (text, isOn, pick, options) => {
       const node = doc.createElement('button');
       node.type = 'button';
@@ -741,117 +840,96 @@
       node.addEventListener('click', () => { pick(); render(); });
       return node;
     };
+    const dataUrlToBlob = (url) => {
+      const bin = atob(url.split(',')[1]);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+      return new Blob([bytes], { type: 'image/png' });
+    };
     const result = () => {
       const model = currentModel(false);
       const wrap = doc.createElement('div');
       wrap.className = 'quiz-result';
       wrap.dataset.quadrant = model.key;
       const side = doc.createElement('div');
-      const heading = doc.createElement('h3');
+      const headRow = doc.createElement('div');
+      headRow.className = 'quiz-result-head';
+      const heading = mk('h3', '', model.title);
       heading.tabIndex = -1;
-      heading.textContent = model.title;
-      const chips = doc.createElement('div');
-      chips.className = 'status-chips';
-      const mkChip = (txt, accent) => Object.assign(doc.createElement('span'), { className: 'status-chip' + (accent ? ' is-accent' : ''), textContent: txt });
+      headRow.append(heading);
+      if (model.isExample) headRow.append(mk('span', 'quiz-example-badge', '示例小票 · 点左侧选完生成你的小票'));
+      const chips = mk('div', 'status-chips');
+      const mkChip = (txt, accent) => mk('span', 'status-chip' + (accent ? ' is-accent' : ''), txt);
       chips.append(mkChip(model.envChip), mkChip(model.ticket, true), mkChip(model.tierName));
-      const quote = doc.createElement('blockquote');
-      quote.className = 'receipt-quote';
-      quote.textContent = model.quote;
-      const note = doc.createElement('p');
-      note.className = 'receipt-note';
-      note.textContent = model.note;
-      const darioNote = doc.createElement('p');
-      darioNote.className = 'dario-note';
-      darioNote.textContent = 'Dario = Claude 母公司 Anthropic CEO。';
-      const adviceBox = doc.createElement('div');
-      adviceBox.className = 'advice-box';
-      const adviceTitle = doc.createElement('h4');
-      adviceTitle.textContent = '给你的避坑建议';
-      const adviceList = doc.createElement('ul');
-      for (const tip of model.advice) {
-        const li = doc.createElement('li');
-        li.textContent = tip;
-        adviceList.append(li);
-      }
+      const quote = mk('blockquote', 'receipt-quote', model.quote);
+      const note = mk('p', 'receipt-note', model.note);
+      const darioNote = mk('p', 'dario-note', 'Dario = Claude 母公司 Anthropic CEO。');
+      const adviceBox = mk('div', 'advice-box');
+      const adviceTitle = mk('h4', '', state.status === 'banned' ? '封号避坑与退款指引' : '给你的避坑建议');
+      const adviceList = mk('ul');
+      for (const tip of model.advice) adviceList.append(mk('li', '', tip));
       adviceBox.append(adviceTitle, adviceList);
-      const ctaWrap = doc.createElement('div');
-      ctaWrap.className = 'quiz-cta';
-      const cta = doc.createElement('a');
-      cta.className = 'btn ticket-button';
+      const ctaWrap = mk('div', 'quiz-cta');
+      const cta = mk('a', 'btn ticket-button', '想拿带真实出口国家 + 实测账单 + 钢印的真小票？去 03 一键给 Agent ↓');
       cta.href = '#agent-copy';
-      cta.textContent = '想拿带真实出口国家 + 实测账单 + 钢印的真小票？去 03 一键给 Agent ↓';
       cta.addEventListener('click', () => {
-        const select = doc.getElementById('bill-plan');
-        const apple = doc.getElementById('bill-apple');
-        const extra = doc.getElementById('bill-extra');
-        if (!select || state.planKey === 'prospect') return;
+        const select = doc.getElementById('bill-plan'), apple = doc.getElementById('bill-apple'), extra = doc.getElementById('bill-extra');
+        if (!select || effectivePlanKey() === 'prospect') return;
         select.value = state.planKey;
         if (apple) apple.checked = !!state.appleTax;
         if (extra) extra.value = String(cleanExtraUsd(state.extraRaw));
         select.dispatchEvent(new Event('change', { bubbles: true }));
       });
       ctaWrap.append(cta);
-      const actions = doc.createElement('div');
-      actions.className = 'quiz-actions';
-      const download = doc.createElement('a');
-      download.className = 'btn';
+      const actions = mk('div', 'quiz-actions');
+      const actionStatus = mk('p', 'small copy-feedback');
+      actionStatus.setAttribute('role', 'status');
+      const captionFallback = mk('textarea', 'copy-text');
+      captionFallback.readOnly = captionFallback.hidden = true;
+      captionFallback.setAttribute('aria-label', '社交配文');
+      const copyImgBtn = mk('button', 'btn ticket-button', '📋 复制小票图片');
+      copyImgBtn.type = 'button';
+      copyImgBtn.addEventListener('click', async () => {
+        if (!png) return;
+        let ok = false;
+        if (navigator.clipboard?.write && typeof ClipboardItem === 'function') {
+          try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': dataUrlToBlob(png) })]); ok = true; } catch (error) { /* Open preview dialog. */ }
+        }
+        if (ok) actionStatus.textContent = '已复制小票图片，可直接粘贴到微信 / 飞书 / X';
+        else { preview.src = png; dialog.showModal(); actionStatus.textContent = '当前环境受限，已弹出大图：电脑右键复制 / 手机长按保存'; }
+      });
+      const download = mk('a', 'btn', '⬇ 下载 PNG');
       download.href = png;
-      download.download = 'cloudmirror-receipt.png';
-      download.textContent = '下载小票图片';
-      const show = doc.createElement('button');
-      show.type = 'button';
-      show.className = 'btn';
-      show.textContent = '微信长按保存图片';
-      show.addEventListener('click', () => { preview.src = png; dialog.showModal(); });
-      actions.append(download, show);
-      const reshuffle = doc.createElement('button');
+      download.download = receiptFilename();
+      const copyCaptionBtn = mk('button', 'btn', '💬 复制配文');
+      copyCaptionBtn.type = 'button';
+      copyCaptionBtn.addEventListener('click', () => copy(currentModel(true).shares[0], captionFallback, actionStatus, true));
+      actions.append(copyImgBtn, download, copyCaptionBtn);
+      const reshuffle = mk('button', 'btn', '🎲 换一句吐槽');
       reshuffle.type = 'button';
-      reshuffle.className = 'btn';
-      reshuffle.textContent = '🎲 换一句吐槽';
       reshuffle.addEventListener('click', () => { state.quoteIndex += 1; render(); });
-      const disclaimer = doc.createElement('p');
-      disclaimer.className = 'small muted';
-      disclaimer.textContent = DISCLAIMER;
-      const holderRow = doc.createElement('div');
-      holderRow.className = 'holder-row';
-      const holderField = doc.createElement('label');
-      holderField.className = 'holder-field';
-      holderField.textContent = '小票署名（可选）';
-      const holderInput = doc.createElement('input');
-      holderInput.id = 'receipt-holder';
-      holderInput.type = 'text';
-      holderInput.maxLength = 24;
-      holderInput.autocomplete = 'off';
-      holderInput.placeholder = '填昵称或 @ID，仅本地出图，不上传';
-      holderInput.value = state.holder;
-      const holderSummary = doc.createElement('p');
-      holderSummary.className = 'small';
-      const updateHolder = () => {
-        state.holder = sanitizeHolder(holderInput.value);
-        holderSummary.textContent = currentModel(true).displayHolder;
-        repaint();
-      };
+      const disclaimer = mk('p', 'small muted', DISCLAIMER);
+      const holderRow = mk('div', 'holder-row');
+      const holderField = mk('label', 'holder-field', '小票署名（可选）');
+      const holderInput = mk('input');
+      Object.assign(holderInput, { id: 'receipt-holder', type: 'text', maxLength: 24, autocomplete: 'off', placeholder: '填昵称或 @ID，仅本地出图，不上传', value: state.holder });
+      const holderSummary = mk('p', 'small', currentModel(true).displayHolder);
+      const updateHolder = () => { state.holder = sanitizeHolder(holderInput.value); holderSummary.textContent = currentModel(true).displayHolder; repaint(); };
       holderInput.addEventListener('input', updateHolder);
       holderInput.addEventListener('compositionend', updateHolder);
-      holderSummary.textContent = currentModel(true).displayHolder;
       holderField.append(holderInput);
       holderRow.append(holderField, reshuffle);
-      const regionLabel = doc.createElement('p');
-      regionLabel.className = 'region-label';
-      regionLabel.textContent = '你在假装自己是哪国“精神居民”？';
-      const regionHint = doc.createElement('p');
-      regionHint.className = 'region-hint';
-      regionHint.textContent = '环境清爽 = 伪装稳住了；环境显眼或已封号 = 穿帮，在 Dario 眼里你就是中国朋友';
-      const regionWrap = doc.createElement('div');
-      regionWrap.className = 'region-picks';
+      const regionLabel = mk('p', 'region-label', '你在假装自己是哪国朋友？（小票顶部玩梗）');
+      const regionHint = mk('p', 'region-hint', '公开发 X 或介意地区玩梗可切到「不显示」；只有勾选 2 项以上冲突线索或被封号才会判穿帮。');
+      const regionWrap = mk('div', 'region-picks');
       regionWrap.setAttribute('role', 'group');
       regionWrap.setAttribute('aria-label', regionLabel.textContent);
       for (const [id, name] of REGION_PICKS) regionWrap.append(choice(name, state.region === id, () => { state.region = id; }));
       regionWrap.append(choice('不显示', state.region === 'off', () => { state.region = 'off'; }));
-      side.append(heading, chips, quote, note, darioNote, adviceBox, regionLabel, regionHint, regionWrap, holderRow, holderSummary, actions, ctaWrap, disclaimer);
-      const imageWrap = doc.createElement('figure');
-      imageWrap.className = 'receipt-preview';
-      const image = doc.createElement('img');
+      side.append(headRow, chips, quote, note, darioNote, adviceBox, regionLabel, regionHint, regionWrap, holderRow, holderSummary, actions, actionStatus, captionFallback, ctaWrap, disclaimer);
+      const imageWrap = mk('figure', 'receipt-preview');
+      if (model.isExample) imageWrap.append(mk('p', 'sample-hint', '示例小票 · 点左侧选完生成你的小票'));
+      const image = mk('img');
       image.alt = 'CLAUDE 风控体检小票';
       image.src = png;
       imageWrap.append(image);
@@ -874,29 +952,62 @@
         list.append(li);
       }
       readoutBox.append(title, list);
-      const hideUsage = state.banned || state.planKey === 'prospect';
-      const entryGroup = group('① 你平时从哪些端用 Claude？（可多选）', Object.entries(ENTRIES).map(([id, item]) => choice(item.label, state.entries.has(id), () => {
-        if (state.entries.has(id)) { if (state.entries.size > 1) state.entries.delete(id); }
-        else state.entries.add(id);
+      const statusGroup = group('① 你现在的账号状态', STATUS_PICKS.map((item) => choice(item.label, state.status === item.key && (state.touched || item.key === 'prospect'), () => {
+        state.touched = true;
+        state.status = item.key;
+        if (item.key === 'active' && state.planKey === 'prospect') state.planKey = 'Ultra';
       })));
-      entryGroup.dataset.quizBlock = 'entry';
-      const env = group('② 环境风控线索：以下哪些你电脑上有？（可多选，看不懂直接勾最后一项）', [
-        ...ENV_TOGGLES.map((id) => choice(ENV_LABELS[id], state.env.has(id), () => { state.env.has(id) ? state.env.delete(id) : state.env.add(id); })),
-        choice(UNSURE_LABEL, state.env.has(UNSURE_ID), () => { state.env.has(UNSURE_ID) ? state.env.delete(UNSURE_ID) : state.env.add(UNSURE_ID); }, { className: 'btn-unsure' }),
+      statusGroup.dataset.quizBlock = 'status';
+      statusGroup.lastChild.classList.add('status-picks');
+
+      const env = group('② 使用场景 & 环境线索（可多选，看不懂点最后一项）', [
+        ...ENV_TOGGLES.map((id) => choice(ENV_LABELS[id], state.env.has(id), () => {
+          state.touched = true;
+          state.envNone = false;
+          state.env.has(id) ? state.env.delete(id) : state.env.add(id);
+        })),
+        choice(NONE_ENV_LABEL, state.envNone && state.env.size === 0, () => {
+          state.touched = true;
+          state.env.clear();
+          state.envNone = true;
+        }),
+        choice(UNSURE_LABEL, state.env.has(UNSURE_ID), () => {
+          state.touched = true;
+          state.envNone = false;
+          state.env.has(UNSURE_ID) ? state.env.delete(UNSURE_ID) : state.env.add(UNSURE_ID);
+        }, { className: 'btn-unsure' }),
       ]);
       env.dataset.quizBlock = 'env';
       env.lastChild.classList.add('env');
+      const entrySub = doc.createElement('div');
+      entrySub.className = 'entry-sub';
+      entrySub.dataset.quizBlock = 'entry';
+      const entryLabel = doc.createElement('p');
+      entryLabel.className = 'kicker';
+      entryLabel.textContent = '平时主要从哪些端用？（可多选）';
+      const entryBtns = doc.createElement('div');
+      entryBtns.className = 'quiz-options';
+      entryBtns.setAttribute('role', 'group');
+      entryBtns.setAttribute('aria-label', entryLabel.textContent);
+      entryBtns.append(...Object.entries(ENTRIES).map(([id, item]) => choice(item.label, state.entries.has(id), () => {
+        state.touched = true;
+        if (state.entries.has(id)) { if (state.entries.size > 1) state.entries.delete(id); }
+        else state.entries.add(id);
+      })));
+      entrySub.append(entryLabel, entryBtns);
+      env.append(entrySub);
+
       if (state.env.has(UNSURE_ID)) {
         const bar = doc.createElement('div');
         bar.className = 'unsure-cta';
         const desc = doc.createElement('p');
-        desc.textContent = '不用懂术语：把指令贴给任意 Agent，就能自动跑只读体检，出带真实出口地区和账单的红钢印小票。';
+        desc.textContent = '不用懂术语：点右侧直接复制轻量「基础体检（隐私友好型）」指令给 Agent，不预设 $200 账单，先拿白话结果。';
         const barActions = doc.createElement('div');
         barActions.className = 'unsure-cta-actions';
         const copyBtn = doc.createElement('button');
         copyBtn.type = 'button';
         copyBtn.className = 'btn ticket-button';
-        copyBtn.textContent = '一键复制给 Agent 替我查';
+        copyBtn.textContent = '一键复制基础体检指令';
         const copyStatus = doc.createElement('span');
         copyStatus.className = 'copy-feedback';
         copyStatus.setAttribute('role', 'status');
@@ -905,9 +1016,7 @@
         copyFallback.readOnly = copyFallback.hidden = true;
         copyFallback.setAttribute('aria-label', 'Agent 指令');
         copyBtn.addEventListener('click', () => {
-          const promptEl = doc.getElementById('agent-prompt');
-          const text = promptEl?.value || agentPrompt('intrusive', { network: true, bill: true, planUsd: 200 });
-          copy(text, copyFallback, copyStatus, true);
+          copy(agentPrompt('friendly', { network: true, bill: false, timestamp: reportTimestamp() }), copyFallback, copyStatus, true);
         });
         const jump = doc.createElement('a');
         jump.className = 'btn';
@@ -921,29 +1030,33 @@
       note.className = 'env-note';
       note.textContent = '勾 0–1 类已知项＝环境清爽，2 类及以上＝环境显眼；勾选「看不懂」且已知项 ≤1 时判为「环境未知」，绝不误判清爽。';
       env.append(note);
-      const personal = !!(PLAN_MENU.find((item) => item.key === state.planKey) || {}).personal;
-      const planButtons = PLAN_MENU.map((item) => choice(item.button, item.key === state.planKey, () => { state.planKey = item.key; }));
-      const planGroup = group('③ 当前账号状态或订阅档位', planButtons);
+
+      const isProspect = state.status === 'prospect';
+      const isBanned = state.status === 'banned';
+      const planOptions = PLAN_MENU.filter((item) => isBanned || item.key !== 'prospect');
+      const personal = !!(PLAN_MENU.find((item) => item.key === effectivePlanKey()) || {}).personal;
+      const planButtons = planOptions.map((item) => choice(item.button, item.key === effectivePlanKey(), () => {
+        state.touched = true;
+        state.planKey = item.key;
+      }));
+      const planGroup = group(isBanned ? '③ 被封前的套餐与实付成本（用来算亏了多少 & 退款路径）' : '③ 套餐与真实月成本', planButtons);
       planGroup.dataset.quizBlock = 'plan';
+      planGroup.hidden = isProspect;
       const flags = doc.createElement('div');
       flags.className = 'plan-flags';
-      const bannedInput = doc.createElement('input');
-      bannedInput.type = 'checkbox'; bannedInput.id = 'quiz-banned'; bannedInput.checked = state.banned;
-      bannedInput.addEventListener('change', () => { state.banned = bannedInput.checked; render(); });
-      const bannedLabel = doc.createElement('label');
-      bannedLabel.append(bannedInput, doc.createTextNode('刚被封号（血本无归）'));
       const appleInput = doc.createElement('input');
       appleInput.type = 'checkbox'; appleInput.id = 'quiz-apple'; appleInput.checked = state.appleTax; appleInput.disabled = !personal;
-      appleInput.addEventListener('change', () => { state.appleTax = appleInput.checked; render(); });
+      appleInput.addEventListener('change', () => { state.touched = true; state.appleTax = appleInput.checked; render(); });
       const appleLabel = doc.createElement('label');
       appleLabel.append(appleInput, doc.createTextNode('Apple App Store 苹果税（×1.25）'));
-      flags.append(bannedLabel, appleLabel);
+      flags.append(appleLabel);
       const extraLabel = doc.createElement('label');
       extraLabel.className = 'extra-cost';
       const extraInput = doc.createElement('input');
       extraInput.id = 'quiz-extra'; extraInput.type = 'number'; extraInput.min = '0'; extraInput.max = '5000'; extraInput.step = '1';
       extraInput.setAttribute('inputmode', 'numeric'); extraInput.setAttribute('aria-label', '额外配套月成本'); extraInput.value = state.extraRaw;
       extraInput.addEventListener('input', () => {
+        state.touched = true;
         state.extraRaw = extraInput.value;
         const live = currentModel(!!state.holder);
         const chips = stage.querySelectorAll('.status-chips .status-chip');
@@ -956,10 +1069,16 @@
       });
       extraLabel.append(doc.createTextNode('每月额外配套成本（可选，+$'), extraInput, doc.createTextNode('/月）'));
       planGroup.append(flags, extraLabel);
-      const usageGroup = group('④ 体感战力（决定段位与左右象限）', USAGES.map((item) => choice(item.label, !hideUsage && item.key === state.usage, () => { state.usage = item.key; }, { disabled: hideUsage })));
+
+      const hideUsage = isProspect || isBanned;
+      const usageGroup = group('④ 这个月体感用量（8 档，决定段位与左右象限）', USAGES.map((item) => choice(item.label, !hideUsage && item.key === state.usage, () => {
+        state.touched = true;
+        state.usage = item.key;
+      }, { disabled: hideUsage })));
       usageGroup.dataset.quizBlock = 'usage';
+      usageGroup.lastChild.classList.add('usage-picks');
       usageGroup.hidden = hideUsage;
-      stage.replaceChildren(entryGroup, env, planGroup, usageGroup, readoutBox);
+      stage.replaceChildren(statusGroup, env, planGroup, usageGroup, readoutBox);
       stage.append(result());
       stage.dataset.quadrant = model.key;
       repaint();
@@ -978,7 +1097,16 @@
       const link = stage.querySelector('.quiz-actions a');
       if (link) link.href = png;
     }
-    render(false);
+    const heroBannedJump = doc.getElementById('hero-banned-jump');
+    if (heroBannedJump) {
+      heroBannedJump.addEventListener('click', () => {
+        state.touched = true;
+        state.status = 'banned';
+        if (state.planKey === 'prospect') state.planKey = 'Ultra';
+        render();
+      });
+    }
+    render();
     return state;
   }
 
@@ -1010,7 +1138,7 @@
       const picked = PLAN_MENU.find((item) => item.key === planSelect.value) || PLAN_MENU[2];
       apple.disabled = !picked.personal;
       const cost = computeMonthlyCost(picked.key, picked.base, apple.checked, extra.value);
-      const flags = { network: network.checked, bill: bill.checked, planUsd: cost.totalUsd };
+      const flags = { network: network.checked, bill: bill.checked, planUsd: cost.totalUsd, timestamp: reportTimestamp() };
       prompt.value = agentPrompt(id, flags);
       byId('agent-boundaries').replaceChildren(...profileLines[id].map((line) => el('li', line)));
       byId('opt-network-note').textContent = flags.network ? '默认已勾：去掉 --offline，访问 4 个 Claude 核心域名与 ipinfo.io；远端会看到你的出口 IP' : '已取消：指令带 --offline，全程 0 联网';

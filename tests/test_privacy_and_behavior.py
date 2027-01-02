@@ -402,9 +402,10 @@ runpy.run_path(sys.argv[0], run_name='__main__')
         child = cli('--diff', 'v2.json', '--report-html', 'report.html')
         self.assertIn('INVALID-SNAPSHOT-ANCHOR', child.stderr)
         self.assertIn('HTML-PERMISSIONS:', child.stderr)
+        report_path = cwd / 'report.html'
+        self.assertIn(f'REPORT-HTML-PATH: {report_path.resolve()}', child.stderr)
         report = json.loads(child.stdout)
         self.assert_contract(report, 'diff')
-        report_path = cwd / 'report.html'
         document = report_path.read_text(encoding='utf-8')
         self.no_canaries(document)
         self.assertEqual(json.loads(re.search(r'id="cloudmirror-report-data" type="application/json">(.*?)</script>',
@@ -422,6 +423,27 @@ runpy.run_path(sys.argv[0], run_name='__main__')
         child = cli('--report-html', 'missing.html', code=2)
         self.assertIn('HTML-ASSET-UNREADABLE: app.js', child.stderr)
         self.assertFalse((cwd / 'missing.html').exists())
+
+    def test_sync_validator_rejects_invalid_receipt_quotes(self):
+        import sync_docs_data
+        from copy import deepcopy
+        base = json.loads((ROOT / 'rules/anthropic.json').read_text(encoding='utf-8'))
+        for mutate in (
+            lambda d: d.pop('receipt_quotes'),
+            lambda d: d['receipt_quotes'].pop('prospect'),
+            lambda d: d['receipt_quotes']['lv2_steady'].pop(),
+            lambda d: d['receipt_quotes']['lv0'].__setitem__(0, '  '),
+        ):
+            copy_dir = self.root / 'bad-rules'
+            if copy_dir.exists():
+                shutil.rmtree(copy_dir)
+            shutil.copytree(ROOT / 'rules', copy_dir)
+            bad = deepcopy(base)
+            mutate(bad)
+            (copy_dir / 'anthropic.json').write_text(json.dumps(bad, ensure_ascii=False), encoding='utf-8')
+            with self.assertRaises(SystemExit) as ctx:
+                sync_docs_data.load_rules(copy_dir)
+            self.assertIn('RULES-SYNC-DRIFT', str(ctx.exception))
 
     def test_real_cli_network_payloads_redact_injected_fields(self):
         canaries = ('198.51.100.42', '2001:db8::42', 'http://canaryuser:canarypass@proxy.example:8080',

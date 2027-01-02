@@ -353,13 +353,33 @@ def _validate_share_qr(qr):
              and len(qr['rows']) == size, 'share_qr.rows: expected a square 0/1 matrix', 'RULES-INVALID')
 
 
+def _validate_receipt_quotes(quotes):
+    expected = {
+        'prospect': 10,
+        'banned_paid': 10,
+        'banned_free': 10,
+        'lv0': 10,
+        'lv1': 10,
+        **{f'lv{i}_{kind}': 5 for i in range(2, 8) for kind in ('steady', 'check')},
+    }
+    _closed(quotes, 'receipt_quotes', **{key: list for key in expected})
+    total = 0
+    for key, count in expected.items():
+        items = quotes[key]
+        _strings(items, f'receipt_quotes.{key}')
+        _require(len(items) == count, f'receipt_quotes.{key}: expected {count} quotes, got {len(items)}')
+        total += len(items)
+    _require(total == 110, f'receipt_quotes: expected 110 total quotes, got {total}')
+
+
 def _validate_anthropic(vendor):
     _validate_pricing(vendor.get('model_pricing'))
     _closed(vendor.get('buffet_quadrants'), 'buffet_quadrants', check_under=str, check_over=str, steady_under=str, steady_over=str)
     _validate_share_qr(vendor.get('share_qr'))
+    _validate_receipt_quotes(vendor.get('receipt_quotes'))
     _shape(vendor, 'anthropic', probes=dict, rules=list, anchors=list, out_of_band_blindspots=list, simulator=dict,
            timeline=list, surfaces=list, signal_framework=list, network_qc=dict, profiles=dict, behavior_rhythm=dict,
-           semantic_audit=dict)
+           semantic_audit=dict, receipt_quotes=dict)
     _validate_network(vendor['network_qc'])
     _validate_profiles(vendor)
     rules = _by_id(vendor['rules'], 'anthropic.rules', title=str, sensitivity=str, evidence_level=str,

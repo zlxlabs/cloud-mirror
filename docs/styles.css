@@ -178,6 +178,13 @@ li { margin: 0 0 6px; }
 .share-footer { border-top: 1px dashed var(--gray-bd); padding-top: 8px; margin-top: 8px; }
 .share-footer p { margin: 0 0 4px; color: var(--muted); font-size: 13px; }
 .share-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.safe-bar { margin: 8px 0 10px; padding: 6px 8px; border: 1.5px solid var(--green-bd); background: var(--green-bg); color: var(--green); font-size: 12px; font-weight: 700; border-radius: 4px; line-height: 1.4; }
+.local-flags { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin: 8px 0; font-size: 13px; }
+.local-flags label { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
+.local-quote-hero { margin: 10px 0; padding: 10px 12px; border-left: 4px solid var(--rust); background: #fffdf7; color: var(--rust); font-size: 20px; font-weight: 800; line-height: 1.4; }
+.tech-details-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 10px 0 14px; padding: 10px 12px; border: 1px dashed var(--amber-bd); background: var(--amber-bg); border-radius: 4px; }
+.offline .share-section.is-bill strong { font-size: 1.05rem; }
+.region-hint-inline { display: block; color: var(--muted); font-size: 12px; }
 
 /* banner and overlay */
 .banner { max-width: 1120px; margin: 16px auto 0; padding: 12px 16px; border: 2px solid var(--red); background: var(--red-bg); color: var(--red); font-weight: 700; }
@@ -220,7 +227,7 @@ li { margin: 0 0 6px; }
 .share-visual .share-section { margin:0; }
 .share-meme-wrap { position:relative; aspect-ratio:1; border:2px solid #25221c; border-radius:3px; overflow:hidden; }
 .share-meme { display:block; width:100%; height:100%; object-fit:cover; }
-.share-meme-note { position:absolute; inset:auto 0 0; padding:2px; font-size:11px; font-weight:700; text-align:center; color:#f9f0dc; background:rgba(37,34,28,.84); }
+.share-meme-note { position:absolute; inset:auto 0 0; padding:2px; font-size:9.5px; font-weight:700; text-align:center; white-space:nowrap; color:#f9f0dc; background:rgba(37,34,28,.84); }
 .offline .share-section.is-risk { border-left: 4px solid var(--rust); padding: 8px 12px; background: #fffdf7; border-top: 1px solid #d5c6ae; border-right: 1px solid #d5c6ae; border-bottom: 1px solid #d5c6ae; }
 .offline .share-section.is-bill { padding: 7px 10px; background: #f2e8d4; border: 1px dashed #b5a48b; font-size: .9rem; }
 .stamp-text { font-weight: 800; }
