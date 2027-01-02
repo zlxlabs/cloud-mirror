@@ -420,7 +420,8 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     assert.match(shamelessLines[4], /cloudmirror\.dev$/);
     assert.doesNotMatch(shamelessShare.caption, /[#*]/, 'social caption has no Markdown markers');
     noCanaries(shamelessShare.caption);
-    for (const marker of ['臭不要脸型', 'LOCAL VERIFIED', '风控体检小票', '近 30 天月费回本倍率', '0.9×', '北京时间', '扫码测测你在哪一格', 'Dario = Claude 母公司 Anthropic CEO']) assert.ok(shamelessShare.drawn.includes(marker), marker);
+    for (const marker of ['臭不要脸型', 'LOCAL VERIFIED', '风控体检小票', '近 30 天月费回本倍率', '部分统计', '暂不判回本', '0.9×', '北京时间', '扫码测测你在哪一格', 'Dario = Claude 母公司 Anthropic CEO']) assert.ok(shamelessShare.drawn.includes(marker), marker);
+    assert.doesNotMatch(shamelessShare.drawn, /Lv\.0|Lv\.1|慈善家|续费股东/, 'partial bill below plan must not award Lv.0/Lv.1 tiers');
     assert.match(shamelessShare.drawn, /环境显眼|环境清爽|资料不足/);
     assert.doesNotMatch(shamelessShare.drawn, /本地会话时间节奏|脱敏语义暴露面|本土云\/开发生态|退款找 Apple|reportaproblem/);
     noCanaries(shamelessShare.drawn);
@@ -429,6 +430,30 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     noCanaries(shamelessShare.body);
     assert.deepEqual(await js('cspViolations'), []);
     noUnexpectedRequests(fileUrl(shamelessPath));
+
+    // Verify zero-usage bill in real Chrome never displays 吃回 $0 or awards Lv.0.
+    const shamelessObj = JSON.parse(shamelessStdout);
+    const zeroReport = { ...shamelessObj, token_bill: { ...shamelessObj.token_bill, estimated_api_usd: 0, total_tokens_m: 0, deduped_responses: 0, unpriced_responses: 0, read_errors: 0, truncated_files: 0, synthetic_ignored: 3, roi_band: 'no_usage', roi_multiple: 0 } };
+    const zeroShare = await js(`(async () => {
+      document.querySelector('#report-reset').click();
+      const rendered = ${waitForCard};
+      const transfer = new DataTransfer();
+      transfer.items.add(new File([${JSON.stringify(JSON.stringify(zeroReport))}], 'zero.json'));
+      document.querySelector('.dropzone').dispatchEvent(new DragEvent('drop', { dataTransfer: transfer, cancelable: true }));
+      await rendered;
+      cardText.length = 0;
+      document.querySelectorAll('.share-actions button')[2].click();
+      await new Promise(resolve => setTimeout(resolve, 30));
+      navigator.clipboard.write = () => Promise.reject(new Error('denied'));
+      document.querySelectorAll('.share-actions button')[0].click();
+      await (${waitPreview})();
+      const drawn = cardText.join(' ');
+      document.querySelector('#wechat-close').click();
+      return { caption: window.copiedMarkdown, drawn };
+    })()`);
+    assert.match(zeroShare.caption, /尚无可计价样本/);
+    assert.match(zeroShare.drawn, /尚无可计价样本/);
+    assert.doesNotMatch(zeroShare.caption + ' ' + zeroShare.drawn, /吃回 \$0|Lv\.0|慈善家/);
 
     await open(fileUrl(networkPath));
     assert.equal(await activeView(), 'report');

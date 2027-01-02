@@ -1038,6 +1038,7 @@
     "default_plan_usd": 200,
     "plans": {"Pro": 20, "Max": 100, "Ultra": 200},
     "rate_order": ["input", "output", "cache_read", "cache_write_5m", "cache_write_1h"],
+    "ignored_models": ["<synthetic>"],
     "models": {
       "claude-opus-5-6": [4, 20, 0.20, 5, 8],
       "claude-opus-5-5": [4, 20, 0.20, 5, 8],

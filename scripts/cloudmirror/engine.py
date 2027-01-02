@@ -1074,7 +1074,7 @@ def _mask_bill_text(match):
     return match[0]
 
 
-def _bill_row(line, cutoff, now):
+def _bill_row(line, cutoff, now, ignored_models=()):
     row = json.loads(_BILL_STRINGS.sub(_mask_bill_text, line))
     if not isinstance(row, dict) or row.get('type') != 'assistant':
         return None
@@ -1082,13 +1082,6 @@ def _bill_row(line, cutoff, now):
     if not isinstance(msg, dict) or not isinstance(usage := msg.get('usage'), dict):
         return None
     stamp, mid, request, model = row.get('timestamp'), msg.get('id'), row.get('requestId'), msg.get('model')
-    if not all(isinstance(value, str) and value for value in (stamp, mid, request, model)):
-        raise ValueError('incomplete assistant metadata')
-    when = dt.datetime.fromisoformat(stamp.removesuffix('Z') + '+00:00' if stamp.endswith('Z') else stamp)
-    if when.tzinfo is None:
-        raise ValueError('timestamp has no timezone')
-    if not cutoff <= when <= now:
-        return None
     cache = usage.get('cache_creation')
     cache = cache if isinstance(cache, dict) else {}
     count = lambda value: value if type(value) is int and 0 <= value <= 2**53 - 1 else 0
@@ -1097,7 +1090,20 @@ def _bill_row(line, cutoff, now):
     short = count(cache.get('ephemeral_5m_input_tokens', usage.get('ephemeral_5m_input_tokens')))
     counts = (count(usage.get('input_tokens')), count(usage.get('output_tokens')),
               count(usage.get('cache_read_input_tokens')), max(short, create - hour), hour)
-    return (mid, request), (sum(counts), when, model, counts)
+    total = sum(counts)
+    if isinstance(model, str) and model.lower() in ignored_models and total == 0:
+        return 'synthetic'
+    valid = lambda value: isinstance(value, str) and bool(value)
+    if total == 0 and not (valid(mid) and valid(request)):
+        return None
+    if not (valid(stamp) and valid(mid) and valid(model)) or (request is not None and not valid(request)):
+        raise ValueError('incomplete assistant metadata')
+    when = dt.datetime.fromisoformat(stamp.removesuffix('Z') + '+00:00' if stamp.endswith('Z') else stamp)
+    if when.tzinfo is None:
+        raise ValueError('timestamp has no timezone')
+    if not cutoff <= when <= now:
+        return None
+    return ((mid, request) if valid(request) else ('msg', mid)), (total, when, model, counts)
 
 
 def _bill_model(model, models):
@@ -1110,52 +1116,98 @@ def _bill_model(model, models):
     return family, models.get(f'claude-{family}-{version.removesuffix("-0")}')
 
 
+_BILL_MAX_FILES = 2000
+_BILL_MAX_TOTAL_BYTES = 1024 * 1024 * 1024
+_BILL_MAX_FILE_BYTES = 128 * 1024 * 1024
+_BILL_MAX_LINE_BYTES = 8 * 1024 * 1024
+_BILL_MAX_RESPONSES = 250000
+
+
 def estimate_token_bill(projects, spec, plan, diagnostics):
-    """Parse local JSONL envelopes; only assistant timing, identity and numeric usage are consulted."""
+    """Stream local JSONL envelopes; only assistant timing, identity and numeric usage are consulted."""
     now = dt.datetime.now(dt.timezone.utc)
     cutoff = now - dt.timedelta(days=spec['window_days'])
     errors, responses = 0, {}
-    max_files, max_bytes = 120, 8 * 1024 * 1024
+    max_files, max_total_bytes, max_file_bytes = _BILL_MAX_FILES, _BILL_MAX_TOTAL_BYTES, _BILL_MAX_FILE_BYTES
+    max_line_bytes, max_responses = _BILL_MAX_LINE_BYTES, _BILL_MAX_RESPONSES
+    ignored_models = {m.lower() for m in spec['ignored_models']}
     try:
         recent, errors = _recent_transcripts(projects, cutoff.timestamp()) if not projects.is_symlink() else ([], 0)
     except FileNotFoundError:
         recent = []
     except OSError:
         recent, errors = [], 1
-    errors += max(0, len(recent) - max_files)
+    truncated_files = max(0, len(recent) - max_files)
+    truncated_lines = synthetic_ignored = total_bytes = 0
     for _, filename in recent[:max_files]:
         path = Path(filename)
         if path.is_symlink() or path.parent.is_symlink():
+            continue
+        remaining_total = max_total_bytes - total_bytes
+        if remaining_total <= 0 or len(responses) >= max_responses:
+            truncated_files += 1
             continue
         try:
             flags = os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_BINARY', 0) | getattr(os, 'O_NONBLOCK', 0)
             with os.fdopen(os.open(path, flags), 'rb') as stream:
                 info = os.fstat(stream.fileno())
-                if not stat.S_ISREG(info.st_mode) or info.st_size > max_bytes:
+                if not stat.S_ISREG(info.st_mode):
                     errors += 1
                     continue
-                data = stream.read(max_bytes + 1)
-            if len(data) > max_bytes:
-                errors += 1
-                continue
+                initial_size = info.st_size
+                file_limit = min(max_file_bytes, remaining_total)
+                file_bytes = 0
+                broken = file_truncated = False
+                while file_bytes < file_limit and file_bytes < initial_size:
+                    if len(responses) >= max_responses:
+                        file_truncated = True
+                        break
+                    line = stream.readline(max_line_bytes + 1)
+                    if not line:
+                        break
+                    file_bytes += len(line)
+                    total_bytes += len(line)
+                    if len(line) > max_line_bytes:
+                        if not line.endswith(b'\n'):
+                            while file_bytes < file_limit:
+                                skip = stream.readline(max_line_bytes)
+                                if not skip:
+                                    break
+                                file_bytes += len(skip)
+                                total_bytes += len(skip)
+                                if skip.endswith(b'\n'):
+                                    break
+                            else:
+                                file_truncated = True
+                        truncated_lines += 1
+                        continue
+                    if b'"assistant"' not in line or b'"usage"' not in line:
+                        stripped = line.lstrip()
+                        if stripped and stripped[:1] != b'{':
+                            broken = True
+                        continue
+                    is_tail = not line.endswith(b'\n')
+                    try:
+                        candidate = _bill_row(line, cutoff, now, ignored_models)
+                    except (ValueError, RecursionError, OverflowError):
+                        if is_tail:
+                            break
+                        broken = True
+                        continue
+                    if candidate == 'synthetic':
+                        synthetic_ignored += 1
+                    elif candidate:
+                        key, row = candidate
+                        previous = responses.get(key)
+                        if previous is None or row[:2] >= previous[:2]:
+                            responses[key] = row
+                if initial_size > file_limit and file_bytes >= file_limit:
+                    file_truncated = True
         except OSError:
             errors += 1
             continue
-        broken = False
-        for line in data.split(b'\n'):
-            if not line.strip():
-                continue
-            try:
-                candidate = _bill_row(line, cutoff, now)
-            except (ValueError, RecursionError, OverflowError):
-                broken = True
-                continue
-            if candidate:
-                key, row = candidate
-                previous = responses.get(key)
-                if previous is None or row[:2] >= previous[:2]:
-                    responses[key] = row
         errors += broken
+        truncated_files += file_truncated
     by_family = dict.fromkeys(MODEL_FAMILIES, 0.0)
     tokens = unpriced = 0
     for total, _, model, counts in responses.values():
@@ -1169,7 +1221,8 @@ def estimate_token_bill(projects, spec, plan, diagnostics):
         diagnostics.append(_diag(TOKEN_BILL_DIAGNOSTIC, 'read_error', 'io_error'))
     return dict(checked=True, plan_usd=plan, estimated_api_usd=sum(by_family.values()), by_family=by_family,
                 total_tokens_m=tokens / 1_000_000, deduped_responses=len(responses),
-                unpriced_responses=unpriced, read_errors=errors)
+                unpriced_responses=unpriced, read_errors=errors,
+                truncated_files=truncated_files, synthetic_ignored=synthetic_ignored)
 
 
 def run_scan(rules, *, profile='friendly', offline=False, claude_dir=None, token_bill=False, plan_usd=None):

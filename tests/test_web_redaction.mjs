@@ -605,6 +605,33 @@ test('default report card exposes only a coarse pass, and incomplete measurement
   assertNoCanary(diffPass, 'diff default pass');
   raw.token_bill.unpriced_responses = 4;
   assert.match(markdown(raw), /资料不足，不盖章/);
+  // Partial bill below plan never awards Lv.0 / Lv.1 tiers or under_plan quadrant.
+  const truncatedRaw = { ...examples.scan, token_bill: { ...examples.scan.token_bill, estimated_api_usd: 20, truncated_files: 5, synthetic_ignored: 2, roi_band: 'partial' } };
+  const truncClean = sanitizeReportForShare(truncatedRaw, 'scan', rules);
+  assert.equal(truncClean.tokenBill.truncated, 5);
+  assert.equal(truncClean.tokenBill.syntheticIgnored, 2);
+  const truncModel = buildShareCardModel({ type: 'report', kind: 'scan', report: truncatedRaw }, rules);
+  assert.equal(truncModel.bill.tierName, null);
+  assert.equal(truncModel.quadrant, null);
+  assert.match(renderShareMarkdown(truncModel), /部分统计 · 暂不判回本/);
+  assert.doesNotMatch(renderShareMarkdown(truncModel) + receiptCaption(truncModel), /Lv\.0|Lv\.1|慈善家|续费股东/);
+  // Legacy report without truncated_files / synthetic_ignored defaults both to 0.
+  const legacyBill = sanitizeReportForShare({ ...examples.scan, token_bill: { ...examples.scan.token_bill, truncated_files: undefined, synthetic_ignored: undefined } }, 'scan', rules).tokenBill;
+  assert.deepEqual([legacyBill.truncated, legacyBill.syntheticIgnored], [0, 0]);
+  // Partial bill >= plan honestly states 至少已吃回.
+  const highPartialRaw = { ...examples.scan, token_bill: { ...examples.scan.token_bill, estimated_api_usd: 300, truncated_files: 2 } };
+  const highPartialModel = buildShareCardModel({ type: 'report', kind: 'scan', report: highPartialRaw }, rules);
+  assert.match(renderShareMarkdown(highPartialModel), /至少已吃回/);
+  assert.match(receiptCaption(highPartialModel), /至少已吃回 \$300（仅已计价部分）/);
+  // Zero-usage bill never claims 吃回 $0 or awards a tier.
+  const zeroUsageRaw = { ...examples.scan, token_bill: { ...examples.scan.token_bill, estimated_api_usd: 0, total_tokens_m: 0, deduped_responses: 0, synthetic_ignored: 3, roi_band: 'no_usage' } };
+  const zeroModel = buildShareCardModel({ type: 'report', kind: 'scan', report: zeroUsageRaw }, rules);
+  assert.equal(zeroModel.bill.tierName, null);
+  assert.equal(zeroModel.quadrant, null);
+  const zeroText = renderShareMarkdown(zeroModel) + '\n' + receiptCaption(zeroModel);
+  assert.match(renderShareMarkdown(zeroModel), /尚无可计价样本/);
+  assert.match(receiptCaption(zeroModel), /尚无可计价样本/);
+  assert.doesNotMatch(zeroText, /吃回 \$0|Lv\.0|慈善家/);
   for (const value of [0, -1, '100', Infinity]) {
     assert.equal(sanitizeReportForShare({ ...raw, token_bill: { ...raw.token_bill, plan_usd: value } }, 'scan', rules).tokenBill, null);
   }

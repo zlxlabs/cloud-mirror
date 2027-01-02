@@ -74,16 +74,179 @@ class TokenBillLimitsTests(unittest.TestCase):
             oversized = project / 'oversized.jsonl'
             write(oversized, 'oversized')
             with oversized.open('ab') as stream:
-                stream.truncate(8 * 1024 * 1024 + 1)
+                stream.write(b'\n' * (8 * 1024 * 1024))
             for i in range(120):
                 path = project / f'{i}.jsonl'
                 write(path, str(i))
                 os.utime(path, (path.stat().st_atime, oversized.stat().st_mtime - 60))
             diagnostics = []
             result = engine.estimate_token_bill(projects, spec, 100, diagnostics)
-            self.assertEqual(result['deduped_responses'], 119)
-            self.assertEqual(result['read_errors'], 2, 'oversized input and the capped file both affect coverage')
-            self.assertAlmostEqual(result['estimated_api_usd'], 0.000119)
+            self.assertEqual(result['deduped_responses'], 121)
+            self.assertEqual((result['read_errors'], result['truncated_files']), (0, 0))
+            self.assertAlmostEqual(result['estimated_api_usd'], 0.000121)
+            self.assertEqual(diagnostics, [])
+
+    def _assistant_line(self, stamp, mid, request_id='r', model='claude-opus-5-6', usage=None, extra=None):
+        row = dict(type='assistant', timestamp=stamp, message=dict(
+            id=mid, model=model, usage=usage if usage is not None else dict(input_tokens=1_000_000)))
+        if request_id is not None:
+            row['requestId'] = request_id
+        if extra:
+            row.update(extra)
+        return json.dumps(row)
+
+    def test_token_bill_counts_246_files_without_errors(self):
+        spec = engine.load_rules(ROOT / 'rules')['vendors']['anthropic']['model_pricing']
+        stamp = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(seconds=1)).isoformat()
+        with tempfile.TemporaryDirectory() as root:
+            projects = Path(root) / 'projects'
+            project = projects / 'bulk'
+            project.mkdir(parents=True)
+            for i in range(246):
+                line = self._assistant_line(stamp, f'm{i}', f'r{i}', 'claude-haiku-4-5', dict(input_tokens=1_000))
+                (project / f'{i:03d}.jsonl').write_text(line + '\n', encoding='utf-8')
+            diagnostics = []
+            result = engine.estimate_token_bill(projects, spec, 200, diagnostics)
+            self.assertEqual(result['deduped_responses'], 246)
+            self.assertEqual((result['read_errors'], result['truncated_files'], result['synthetic_ignored']), (0, 0, 0))
+            self.assertAlmostEqual(result['estimated_api_usd'], 0.246)
+            self.assertEqual(diagnostics, [])
+
+    def test_token_bill_streams_large_file_start_middle_end(self):
+        spec = engine.load_rules(ROOT / 'rules')['vendors']['anthropic']['model_pricing']
+        stamp = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(seconds=1)).isoformat()
+        pad_line = json.dumps(dict(type='user', message=dict(content='x' * 65_000))) + '\n'
+        with tempfile.TemporaryDirectory() as root:
+            projects = Path(root) / 'projects'
+            project = projects / 'large'
+            project.mkdir(parents=True)
+            target = project / 'big.jsonl'
+            with target.open('w', encoding='utf-8') as stream:
+                stream.write(self._assistant_line(stamp, 'start', 'r1', 'claude-haiku-4-5', dict(input_tokens=1_000_000)) + '\n')
+                for _ in range(75):
+                    stream.write(pad_line)
+                stream.write(self._assistant_line(stamp, 'mid', 'r2', 'claude-haiku-4-5', dict(input_tokens=1_000_000)) + '\n')
+                for _ in range(75):
+                    stream.write(pad_line)
+                stream.write(self._assistant_line(stamp, 'end', 'r3', 'claude-haiku-4-5', dict(input_tokens=1_000_000)) + '\n')
+            self.assertGreater(target.stat().st_size, 9 * 1024 * 1024)
+            diagnostics = []
+            result = engine.estimate_token_bill(projects, spec, 200, diagnostics)
+            self.assertEqual(result['deduped_responses'], 3)
+            self.assertEqual((result['read_errors'], result['truncated_files']), (0, 0))
+            self.assertAlmostEqual(result['estimated_api_usd'], 3.0)
+            self.assertEqual(diagnostics, [])
+
+    def test_token_bill_ignores_synthetic_zero_usage_and_keeps_nonzero(self):
+        spec = engine.load_rules(ROOT / 'rules')['vendors']['anthropic']['model_pricing']
+        stamp = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(seconds=1)).isoformat()
+        with tempfile.TemporaryDirectory() as root:
+            projects = Path(root) / 'projects'
+            project = projects / 'syn'
+            project.mkdir(parents=True)
+            lines = [
+                json.dumps(dict(type='assistant', message=dict(model='<synthetic>', usage=dict(input_tokens=0, output_tokens=0)))),
+                self._assistant_line(stamp, 'syn1', 'rs1', '<synthetic>', dict(input_tokens=0, output_tokens=0)),
+                self._assistant_line(stamp, 'syn2', 'rs2', '<synthetic>', dict(input_tokens=100, output_tokens=0)),
+            ]
+            (project / 'mix.jsonl').write_text('\n'.join(lines) + '\n', encoding='utf-8')
+            diagnostics = []
+            result = engine.estimate_token_bill(projects, spec, 200, diagnostics)
+            self.assertEqual(result['synthetic_ignored'], 2)
+            self.assertEqual(result['deduped_responses'], 1)
+            self.assertEqual(result['unpriced_responses'], 1)
+            self.assertEqual(result['read_errors'], 0)
+            self.assertEqual(diagnostics, [])
+
+    def test_token_bill_dedupes_missing_request_id_and_skips_zero_fragments(self):
+        spec = engine.load_rules(ROOT / 'rules')['vendors']['anthropic']['model_pricing']
+        stamp = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(seconds=1)).isoformat()
+        later = dt.datetime.now(dt.timezone.utc).isoformat()
+        with tempfile.TemporaryDirectory() as root:
+            projects = Path(root) / 'projects'
+            project = projects / 'noreq'
+            project.mkdir(parents=True)
+            lines = [
+                self._assistant_line(stamp, 'm-only', None, 'claude-haiku-4-5', dict(input_tokens=1_000_000)),
+                self._assistant_line(later, 'm-only', None, 'claude-haiku-4-5', dict(input_tokens=2_000_000)),
+                json.dumps(dict(type='assistant', timestamp=stamp, message=dict(model='claude-haiku-4-5', usage=dict(input_tokens=0)))),
+                self._assistant_line(stamp, 'm-ok', 'r-ok', 'claude-haiku-4-5', dict(input_tokens=1_000_000)),
+            ]
+            (project / 'noreq.jsonl').write_text('\n'.join(lines) + '\n', encoding='utf-8')
+            diagnostics = []
+            result = engine.estimate_token_bill(projects, spec, 200, diagnostics)
+            self.assertEqual(result['deduped_responses'], 2)
+            self.assertEqual(result['read_errors'], 0)
+            self.assertAlmostEqual(result['estimated_api_usd'], 3.0)
+            self.assertEqual(diagnostics, [])
+
+    def test_token_bill_ignores_active_incomplete_tail_line(self):
+        spec = engine.load_rules(ROOT / 'rules')['vendors']['anthropic']['model_pricing']
+        stamp = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(seconds=1)).isoformat()
+        with tempfile.TemporaryDirectory() as root:
+            projects = Path(root) / 'projects'
+            project = projects / 'active'
+            project.mkdir(parents=True)
+            good = self._assistant_line(stamp, 'ok', 'r1', 'claude-haiku-4-5', dict(input_tokens=1_000_000))
+            tail = '{"type":"assistant","timestamp":"2027-01-01T00:00:00Z","message":{"id":"wip","usage":{"in'
+            (project / 'live.jsonl').write_text(good + '\n' + tail, encoding='utf-8')
+            diagnostics = []
+            result = engine.estimate_token_bill(projects, spec, 200, diagnostics)
+            self.assertEqual(result['deduped_responses'], 1)
+            self.assertEqual((result['read_errors'], result['truncated_files']), (0, 0))
+            self.assertEqual(diagnostics, [])
+
+    def test_token_bill_budget_truncation_and_overlong_line_do_not_trigger_degraded(self):
+        spec = engine.load_rules(ROOT / 'rules')['vendors']['anthropic']['model_pricing']
+        stamp = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(seconds=1)).isoformat()
+        with tempfile.TemporaryDirectory() as root:
+            projects = Path(root) / 'projects'
+            project = projects / 'cap'
+            project.mkdir(parents=True)
+            line1 = self._assistant_line(stamp, 'm1', 'r1', 'claude-haiku-4-5', dict(input_tokens=1_000_000)) + '\n'
+            line2 = self._assistant_line(stamp, 'm2', 'r2', 'claude-haiku-4-5', dict(input_tokens=1_000_000)) + '\n'
+            (project / 'a.jsonl').write_text(line1 + line2, encoding='utf-8')
+            (project / 'b.jsonl').write_text(line1, encoding='utf-8')
+            now_ts = (dt.datetime.now(dt.timezone.utc)).timestamp()
+            os.utime(project / 'b.jsonl', (now_ts - 60, now_ts - 60))
+            os.utime(project / 'a.jsonl', (now_ts - 1, now_ts - 1))
+            for attr, limit, expected_trunc in (
+                ('_BILL_MAX_FILES', 1, 1),
+                ('_BILL_MAX_FILE_BYTES', 20, 2),
+                ('_BILL_MAX_TOTAL_BYTES', 20, 2),
+                ('_BILL_MAX_RESPONSES', 1, 2),
+            ):
+                with self.subTest(attr=attr), patch.object(engine, attr, limit):
+                    diagnostics = []
+                    result = engine.estimate_token_bill(projects, spec, 200, diagnostics)
+                    self.assertEqual(result['truncated_files'], expected_trunc)
+                    self.assertEqual(result['read_errors'], 0)
+                    self.assertEqual(diagnostics, [])
+            # Overlong line is discarded in chunks without marking read_errors or TOKEN-BILL-DEGRADED.
+            huge = json.dumps(dict(type='user', message=dict(content='y' * 2000))) + '\n'
+            (project / 'b.jsonl').unlink()
+            (project / 'a.jsonl').write_text(huge + line1, encoding='utf-8')
+            with patch.object(engine, '_BILL_MAX_LINE_BYTES', 256):
+                diagnostics = []
+                result = engine.estimate_token_bill(projects, spec, 200, diagnostics)
+                self.assertEqual(result['deduped_responses'], 1)
+                self.assertEqual(result['read_errors'], 0)
+                self.assertEqual(diagnostics, [])
+
+    def test_token_bill_corrupt_json_triggers_degraded(self):
+        spec = engine.load_rules(ROOT / 'rules')['vendors']['anthropic']['model_pricing']
+        stamp = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(seconds=1)).isoformat()
+        with tempfile.TemporaryDirectory() as root:
+            projects = Path(root) / 'projects'
+            project = projects / 'bad'
+            project.mkdir(parents=True)
+            good = self._assistant_line(stamp, 'ok', 'r1', 'claude-haiku-4-5', dict(input_tokens=1_000_000))
+            corrupt = '{"type":"assistant","message":{"usage":{"output_tokens":10}}, broken'
+            (project / 'corrupt.jsonl').write_text(corrupt + '\n' + good + '\n', encoding='utf-8')
+            diagnostics = []
+            result = engine.estimate_token_bill(projects, spec, 200, diagnostics)
+            self.assertEqual(result['deduped_responses'], 1)
+            self.assertEqual(result['read_errors'], 1)
             self.assertEqual(diagnostics, [engine._diag(engine.TOKEN_BILL_DIAGNOSTIC, 'read_error', 'io_error')])
 
 

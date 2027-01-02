@@ -250,9 +250,11 @@
       line3 = attach(s.region || (isPub ? '刚跑完 10 秒风控快测' : '已跑完本机环境排雷'));
       line4 = '刚被封或准备买？10 秒查雷点：' + host;
     } else if (s.kind === 'bill') {
-      var meta = [s.tierName, s.ratio ? (isPub ? '自估 ' : '') + s.ratio : ''].filter(Boolean).join(' · ');
+      var noUse = s.hasUsage === false;
+      var meta = [s.tierName, !noUse && s.ratio ? (isPub ? '自估 ' : '') + s.ratio : ''].filter(Boolean).join(' · ');
       line2 = (isPub ? '自测结果：' : '实测战绩：') + (s.title || s.envStatus || '') + (meta ? '（' + meta + '）' : '');
-      var cost = '月付 $' + moneyCommas(s.plan) + (isPub ? '' : ' 吃回 $' + moneyCommas(s.usd) + (s.partial ? '（仅已计价部分）' : ''));
+      var cost = '月付 $' + moneyCommas(s.plan) + (isPub ? '' : noUse ? ' · 尚无可计价样本'
+        : (s.partial && Number(s.usd) >= Number(s.plan) ? ' 至少已吃回 $' : ' 吃回 $') + moneyCommas(s.usd) + (s.partial ? '（仅已计价部分）' : ''));
       var tail = attach(s.region || s.envStatus || '');
       line3 = tail ? cost + '｜' + tail : cost;
       line4 = '你在哪一格？10 秒自测：' + host;

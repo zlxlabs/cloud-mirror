@@ -306,7 +306,8 @@
     return {
       window: pricing.window_days, plan: raw.plan_usd, usd: raw.estimated_api_usd,
       responses: safeCount(raw.deduped_responses), unpriced: safeCount(raw.unpriced_responses),
-      errors: safeCount(raw.read_errors), tokens: nonnegative(raw.total_tokens_m),
+      errors: safeCount(raw.read_errors), truncated: safeCount(raw.truncated_files),
+      syntheticIgnored: safeCount(raw.synthetic_ignored), tokens: nonnegative(raw.total_tokens_m),
       family: Object.fromEntries(BILL_FAMILIES.map((key) => [key, nonnegative(family[key])])),
     };
   }
@@ -473,7 +474,7 @@
     if (!bill) return null;
     const ratio = bill.usd / plan;
     const row = environmentRow(clean);
-    const partial = !!(bill.errors || bill.unpriced);
+    const partial = !!(bill.errors || bill.unpriced || bill.truncated);
     const hasUsage = bill.responses > bill.unpriced && bill.tokens > 0;
     const column = hasUsage ? (ratio >= 1 ? 'over' : partial ? null : 'under') : null;
     const displayRatio = !hasUsage ? '尚无可计价样本' : formatRatio(ratio);
@@ -529,8 +530,8 @@
     return receipt.buildCaption({
       source: 'local', kind: model.banned ? 'banned' : b ? 'bill' : 'scan', quote: model.heroQuote,
       title: qName || model.envStatus, envStatus: model.envStatus, profile: model.profileLabel,
-      plan: model.banned ? model.bannedUsd : b && b.plan, usd: b && b.usd, ratio: b && b.ratio,
-      tierName: b && b.tierName, partial: !!(b && b.partial), free: !!model.isFree,
+      plan: model.banned ? model.bannedUsd : b && b.plan, usd: b && b.usd, ratio: b && b.hasUsage ? b.ratio : '',
+      tierName: b && b.tierName, partial: !!(b && b.partial), hasUsage: b ? b.hasUsage : undefined, free: !!model.isFree,
       region: model.regionGreeting, holder: model.holder, host: REPO_LABEL,
     });
   }
@@ -563,7 +564,9 @@
     const sections = [{ role: 'risk', heading: `风控环境状态：${envStatus}`,
       lines: [`完成核查 ${done.length} 项 · 档位：${profileLabel} · 不带环境明细`, envHint] }];
     var quoteIndex = info.quoteIndex || 0;
-    var tier = bill && bill.numeric != null ? computePowerTier(bill.numeric, quotes) : null;
+    var lowP = !!(bill && bill.partial && bill.numeric != null && bill.numeric < 1);
+    var highP = !!(bill && bill.partial && bill.numeric != null && bill.numeric >= 1);
+    var tier = bill && bill.numeric != null && !lowP ? computePowerTier(bill.numeric, quotes) : null;
     var detail = info.detail || (plan ? ('月费 $' + formatMoney(plan)) : '免费号 $0');
     var month = clean.date && /^\d{4}-\d{2}/.test(clean.date) ? clean.date.slice(0, 7) + ' 实测账单' : '';
     var heroQuote = '';
@@ -579,11 +582,14 @@
       heroQuote = pickQuote(sPool, quoteIndex);
     }
     var quadrant = banned ? 'check_under' : (bill && bill.quadrant ? bill.quadrant : null);
+    var bh = !bill ? '' : !bill.hasUsage ? '尚无可计价样本 · ' + detail
+      : lowP ? '部分统计 · 暂不判回本 · ' + detail + ' · ' + bill.ratio
+      : '实测估算 $' + usage.usd.toFixed(2) + ' · ' + detail + (highP ? ' · 至少已吃回 ' : ' · 回本 ') + bill.ratio;
     if (banned) {
       sections.push({ role: 'bill', heading: isFree ? '刚被封号 · 免费号 $0（血本未亏）' : '刚被封号 · ' + detail + '（血本无归）',
         lines: ['「' + heroQuote + '」', isFree ? '先查清本机与出口线索，别急着重复注册。' : '苹果内购请去 reportaproblem.apple.com 退款；官网直购看封号邮件。'] });
     } else if (bill) {
-      sections.push({ role: 'bill', heading: '实测估算 $' + usage.usd.toFixed(2) + ' · ' + detail + ' · 回本 ' + bill.ratio,
+      sections.push({ role: 'bill', heading: bh,
         lines: [month, tier ? '战力段位：' + tier.name : '', heroQuote ? '「' + heroQuote + '」' : '', BILL_HONESTY,
           bill.partial ? '有未计价或未读样本；仅按已计价部分算。' : '按本地可读样本的 API 等值估算。'].filter(Boolean) });
     }
@@ -610,7 +616,7 @@
       envStatus,
       envHint,
       bill: bill ? { window: usage.window, usd: usage.usd, plan: plan, ratio: bill.ratio, partial: bill.partial,
-        detail: detail, tierName: tier && tier.name, tierQuote: heroQuote, month: month, honesty: BILL_HONESTY } : null,
+        hasUsage: bill.hasUsage, lowP, highP, head: bh, detail: detail, tierName: tier && tier.name, tierQuote: heroQuote, month: month, honesty: BILL_HONESTY } : null,
       courageHeading: clean.profile ? COURAGE[clean.profile] : null,
       courageQuote: clean.profile === 'shameless' ? '我查完了。Dario，轮到你了。' : null,
       title: 'CLAUDE 风控体检小票 · 本机实测版',
@@ -770,6 +776,7 @@
   }
 
   function drawLocalReceipt(model, meme) {
+    var b = model.bill, ban = model.banned, free = model.isFree, plan = b && formatMoney(b.plan);
     return receipt.drawReceipt({
       timestampLabel: model.bjtLabel || receipt.beijingTime(model.generatedAtMs).label,
       generatedAtMs: model.generatedAtMs,
@@ -783,21 +790,23 @@
       memeNote: !model.quadrant ? '示例配图 · 非账号判定' : '',
       tone: model.envRow === 'check' ? 'check' : model.envRow === 'steady' ? 'steady' : 'unknown',
       envChip: model.envStatus,
-      costChip: model.banned ? (model.isFree ? '免费号 $0' : '实付 $' + formatMoney(model.bannedUsd || 0))
-        : model.bill ? model.bill.detail : (model.profileLabel || '本机实测'),
-      extraChip: !model.isFree && model.appleTax ? '含苹果税' : '',
-      heroEyebrow: model.banned ? (model.isFree ? '零成本撞风控' : '封号战损（通常不退月费）')
-        : model.bill ? '近 30 天月费回本倍率' : '本机风控体检',
-      heroValue: model.banned ? (model.isFree ? '$0 秒封' : model.bannedUsd > 0 ? '血亏 $' + formatMoney(model.bannedUsd) : '已封号')
-        : model.bill ? (model.bill.ratio === '尚无可计价样本' ? '待计价' : model.bill.ratio)
+      costChip: ban ? (free ? '免费号 $0' : '实付 $' + formatMoney(model.bannedUsd || 0))
+        : b ? b.detail : (model.profileLabel || '本机实测'),
+      extraChip: !free && model.appleTax ? '含苹果税' : '',
+      heroEyebrow: ban ? (free ? '零成本撞风控' : '封号战损（通常不退月费）')
+        : b ? '近 30 天月费回本倍率' : '本机风控体检',
+      heroValue: ban ? (free ? '$0 秒封' : model.bannedUsd > 0 ? '血亏 $' + formatMoney(model.bannedUsd) : '已封号')
+        : b ? (!b.hasUsage ? '尚无可计价样本' : b.lowP ? '部分统计' : (b.highP ? '至少 ' : '') + b.ratio)
         : (model.envStatus === '资料不足' ? '待补核查' : model.envStatus),
-      rankLabel: model.banned ? (model.isFree ? '零元体验风控' : 'Dario 天使投资人')
-        : model.bill && model.bill.tierName ? model.bill.tierName : '核查 ' + model.doneCount + ' 项',
-      subLine: model.banned ? (model.isFree ? '先查清环境再重开' : (model.bannedUsd > 0 ? '月付 $' + formatMoney(model.bannedUsd) + ' · ' : '') + '血本无归')
-        : model.bill ? '实付 $' + formatMoney(model.bill.plan) + ' · 估用 $' + model.bill.usd.toFixed(2) + (model.bill.partial ? '（仅已计价部分）' : '')
+      rankLabel: ban ? (free ? '零元体验风控' : 'Dario 天使投资人')
+        : b && b.lowP ? '暂不判回本'
+        : b && b.tierName ? b.tierName : '核查 ' + model.doneCount + ' 项',
+      subLine: ban ? (free ? '先查清环境再重开' : (model.bannedUsd > 0 ? '月付 $' + formatMoney(model.bannedUsd) + ' · ' : '') + '血本无归')
+        : b ? '实付 $' + plan + (!b.hasUsage ? ' · 尚无可计价样本'
+          : (b.highP ? ' · 至少估用 $' : ' · 估用 $') + b.usd.toFixed(2) + (b.lowP ? ' · ' + b.ratio + '（仅已计价）' : b.partial ? '（仅已计价部分）' : ''))
         : (model.verified ? '本机实测 · 未开账单' : '离线导入 · 未开账单'),
-      cardFoot: (model.profileLabel ? model.profileLabel + ' · ' : '') + (model.bill && model.quadrant ? model.quadrants[model.quadrant]
-        : (model.bill && model.bill.partial ? '仅按已计价部分估算' : model.envHint)),
+      cardFoot: (model.profileLabel ? model.profileLabel + ' · ' : '') + (b && model.quadrant ? model.quadrants[model.quadrant]
+        : (b && b.partial ? '仅按已计价部分估算' : model.envHint)),
       quote: model.heroQuote || MINIMAL_FALLBACK_QUOTE,
       quadrants: model.quadrants,
       stampedKey: model.quadrant,
@@ -1118,7 +1127,7 @@
               text: safeModel.displayHolder || ('持票人：' + safeModel.holder),
             }) : null,
             h('strong', 0, '风控环境状态：' + safeModel.envStatus + (safeModel.banned && safeModel.isFree ? ' · 免费号 $0' : '')),
-            safeModel.bill ? h('span', 0, '实测估算 $' + safeModel.bill.usd.toFixed(2) + ' · ' + safeModel.bill.detail + ' · 回本 ' + safeModel.bill.ratio + (safeModel.bill.tierName ? ' · ' + safeModel.bill.tierName : '')) : null,
+            safeModel.bill ? h('span', 0, safeModel.bill.head + (safeModel.bill.tierName ? ' · ' + safeModel.bill.tierName : '')) : null,
             safeModel.heroQuote ? h('p', 'local-quote-hero', '「' + safeModel.heroQuote + '」') : null,
             safeModel.quadrant && safeModel.quadrants ? h('span', 'stamped', '✓ ' + safeModel.quadrants[safeModel.quadrant]) : null,
             h('p', 0, safeModel.shareLine),
@@ -1217,7 +1226,7 @@
         h('label', 0, 0, [appleInput, 'Apple 税 ×1.25']),
         h('label', 0, 0, ['额外配套 +$', extraInput, '/月']),
       ]),
-      bill ? el(doc, 'p', { className: 'muted small', text: `参考价估算，不是订阅实扣｜${bill.responses} 条去重响应 · ${bill.tokens.toFixed(2)} M token · ${bill.unpriced} 条未计价 · ${bill.errors} 个读取异常或超限文件。` }) : null,
+      bill ? el(doc, 'p', { className: 'muted small', text: `参考价估算｜${bill.responses} 条响应 · ${bill.tokens.toFixed(2)} M · ${bill.unpriced} 未计价 · ${bill.errors} 异常${bill.truncated ? ` · ${bill.truncated} 裁剪` : ''}。` }) : null,
       bill && bill.responses === 0 ? h('p', 'small', '没有可用响应，不代表实际用量为零。') : null,
     );
     body.appendChild(costPanel);
