@@ -9,9 +9,23 @@
   const ENV_TOGGLES = ['local_tools', 'local_overrides', 'virtual_host', 'device_context', 'separate_gateway'];
   const DISCLAIMER = '自测梗图，未查账号或设备；分组仅作娱乐，非官方阈值。';
 
+  const ENV_EXAMPLES = {
+    local_tools: '（如 Clash、v2ray、mitmproxy、Charles、本地中转）',
+    local_overrides: '（如改过 hosts、装过抓包根证书）',
+    virtual_host: '（如 Docker、VMware、云主机、WSL）',
+    device_context: '（如语言/时区与常用地不同、二手电脑）',
+    separate_gateway: '（如公司内网网关、自建 DNS、软路由分流）',
+  };
+  const SPECIAL_PLANS = {
+    prospect: { label: '还没买，正在观望', meme: 'steady_under', title: '先别急，先避坑', quote: '钱还没掏，坑先看清。', note: '观望期不需要纠结回本，先把环境边界和付费方式看明白。', paid: '尚未付费' },
+    banned: { label: '刚被封号（血本无归）', meme: 'check_under', title: '血本无归 · 止损复盘', quote: '号没了，先把线索和备份查清。', note: '先按条款核对退款资格，再用离线对比理清本机哪些标识变了。', paid: '订阅已中断' },
+  };
+  const UNSURE_ID = 'unsure';
+  const UNSURE_LABEL = '我看不懂上面这些 / 不确定';
+
   const profileLines = {
-    friendly: ['看语言、时区和会话文件的修改时间。', '不碰对话，也不翻进程、端口、hosts 或硬件标识。', '默认离线；出口体检可另行勾选，远端会看到请求 IP。'],
-    intrusive: ['加查进程、端口、hosts 覆盖和本机标识。', '不打开对话，不改系统，不输出原始标识。', '默认离线；自留明细别发群。'],
+    friendly: ['只看语言、时区、会话修改时间；勾账单则加近 30 天用量数字。', '不碰对话正文，也不翻进程、端口、hosts 或硬件标识。', '脚本默认离线；若交给云端 Agent 读取输出，仍会进入模型商上下文。'],
+    intrusive: ['加查进程、端口、hosts 覆盖和本机标识。', '不打开对话，不改系统，不输出原始标识。', '脚本默认离线；自留明细别发群，敏感请改走终端离线跑。'],
     shameless: ['让本地脚本对最近 30 天的对话做脱敏计数（类别与占比，不出原句）。', '不让 Agent 读原句；不输出对话、文件名或项目路径。', '账单开关随本档自动开启并锁定。'],
   };
 
@@ -38,11 +52,14 @@
         ? '我确认允许本地脱敏语义计数；不要自行打开聊天记录原句，也不要把本机报告交给云端模型。'
         : '不要打开对话记录原句。',
       '不要上传、改系统或覆盖文件；只告诉我报告在本机怎么打开，并区分看到了、没看到、没查成和本档未查。不要推断封号概率。',
+      network
+        ? '提醒：本次指令已显式开启联网体检；且把扫描输出交给云端 Agent 会进入模型商上下文，敏感情境请改用自己终端离线跑。'
+        : '提醒：本次指令带 --offline 0 联网，但若把扫描输出交给云端 Agent 会进入模型商上下文；敏感情境请改用自己终端离线跑。',
     ].join('\n');
   }
 
   const ENTRIES = {
-    cli: { label: '终端 Claude Code', line: '终端版 Claude Code 不在 12 月桌面测试范围内；公开样本里也没见到 Umber Finch 与 Sift。' },
+    cli: { label: '终端 Claude Code', line: '终端版 Claude Code 不在 12 月桌面测试范围内；公开样本里也没见到同类重探针与第三方反欺诈标题上报。' },
     desktop: { label: '电脑桌面版', line: '185 项检查就发生在旧版桌面应用里；该测试已于 2026-12-27 停采，并在对应新版移除。' },
     web: { label: '网页版', line: '网页在浏览器沙盒里，拿不到进程表、hosts 或硬件序列号；官方承认的标题误传发生在网页与桌面端，整改中。' },
     mobile: { label: '手机 App', line: '手机另有类似测试且已停采；历史版本在曾授予位置权限时可能误传位置，官方建议升级到最新版。' },
@@ -53,18 +70,26 @@
   ];
 
   function classifyEnvironment(selected) {
-    return selected.length <= 1 ? 'steady' : 'check';
+    const list = Array.isArray(selected) ? selected : [];
+    const hasUnsure = list.includes(UNSURE_ID);
+    const knownCount = list.filter((id) => id !== UNSURE_ID).length;
+    if (knownCount >= 2) return 'check';
+    if (hasUnsure) return 'unknown';
+    return 'steady';
   }
 
   function environmentReadout(anthro, selected, entry) {
+    const list = Array.isArray(selected) ? selected : [];
+    const hasUnsure = list.includes(UNSURE_ID);
+    const known = list.filter((id) => id !== UNSURE_ID);
     const probes = anthro.probes;
     const sample = probes.process_patterns.reversed_sample;
     const ports = probes.ports.reversed_sample;
     const rules = new Map(anthro.rules.map((rule) => [rule.id, rule]));
     const toggles = new Map(anthro.simulator.toggles.map((toggle) => [toggle.id, toggle]));
-    const list = (values) => values.slice(0, 6).join('、') + (values.length > 6 ? ' 等' : '');
+    const joinList = (values) => values.slice(0, 6).join('、') + (values.length > 6 ? ' 等' : '');
     const lines = [];
-    for (const id of selected) {
+    for (const id of known) {
       const toggle = toggles.get(id);
       const rule = rules.get(toggle.rule_ids[0]);
       const spec = SAMPLES[id];
@@ -77,17 +102,98 @@
       if (spec.region) samples.push(probes.macos_region_info.property, ...probes.battery.fields.slice(0, 3));
       if (spec.resolvers) samples.push(...Object.keys(probes.dns_resolvers.known_addresses).map((name) => `${name} DNS`));
       if (spec.processes && spec.ports) samples = [...samples.slice(0, 3), ...samples.slice(spec.processes.length)];
-      lines.push(`${rule.title}〔证据 ${rule.evidence_level}〕：${rule.plain_explanation} 样本示例：${list(samples)}。`);
+      lines.push(`${rule.title}〔证据 ${rule.evidence_level}〕：${rule.plain_explanation} 样本示例：${joinList(samples)}。`);
     }
-    return {
-      title: selected.length ? `点亮了 ${selected.length} 类：旧版桌面样本看过这些` : '没有勾选任何环境项',
-      lines: [...lines, ENTRIES[entry].line, '以上只说明逆向样本里有什么，不代表今天仍在采集，也不等于违规。'],
-    };
+    if (hasUnsure) {
+      lines.push('你勾选了「看不懂 / 不确定」，这里不会把你的电脑判成「环境清爽」；建议直接去 03 跑只读脚本让事实说话。');
+    }
+    if (known.some((id) => id === 'local_tools' || id === 'virtual_host')) {
+      lines.push('提示：开发者本机跑代理、Docker 或虚拟机很常见，命中旧样本名字不等于高危或违规。');
+    }
+    lines.push(ENTRIES[entry].line, '以上只说明逆向样本里有什么，不代表今天仍在采集，也不等于违规。');
+    const title = known.length
+      ? `点亮了 ${known.length} 类${hasUnsure ? '（另有未确认项）' : ''}：旧版桌面样本看过这些`
+      : hasUnsure ? '环境未知（有未确认项）' : '没有勾选任何环境项';
+    return { title, lines };
+  }
+
+  function buildAdvice(planName, usage, known, hasUnsure, entry) {
+    const tips = [];
+    if (planName === 'prospect') {
+      tips.push('先在官方支持地区按月付试水，别急着买年付或来路不明的共享号。');
+      tips.push(known.includes('local_tools') || known.includes('virtual_host')
+        ? '开发机装了代理或 Docker 不必硬拆，先去 03 了解本机线索与违规的区别。'
+        : '准备开通前记住：代码和重要对话勤备份，官方违规封禁通常不退。');
+      if (hasUnsure) tips.push('看不懂术语很正常，先去 03 用基础档离线看一遍报告，再决定要不要上高档月费。');
+      else tips.push('若打算主力用终端 Claude Code，它不在去年桌面 185 项检查范围内。');
+      return tips.slice(0, 3);
+    }
+    if (planName === 'banned') {
+      tips.push('先查消费条款：非违规终止且官网直购的可按剩余时间比例申请退款或申诉，违规封禁不退。');
+      tips.push('别把刚被封的本机报告交给云端 Agent，直接切到 03 的「自己终端离线跑」。');
+      tips.push('若要换机或重开，先跑 --snapshot / --diff，分清清缓存变的软标和系统/硬件硬标。');
+      return tips.slice(0, 3);
+    }
+    if (hasUnsure) {
+      tips.push('看不懂选项完全正常，本页已标为「环境未知」，不会误判你环境清爽。');
+      tips.push('去 03 用推荐的基础档离线跑一遍，脚本会按「看到了 / 没看到 / 没查成」给你白话清单。');
+    } else if (known.length >= 2) {
+      tips.push('命中多项多半是开发常用工具（代理、Docker、抓包、公司网关），不等于违规或必封。');
+    }
+    if (entry === 'cli' && (known.includes('local_tools') || known.includes('virtual_host'))) {
+      tips.push('终端 Claude Code 配代理或容器很常见，不等于高危；重点是网络出口尽量稳定别频繁乱跳。');
+    }
+    if (usage === 'under') {
+      tips.push('感觉没吃回月费时，先去 03 勾选 --token-bill 算近 30 天真实美元用量，再决定下月续不续。');
+    } else {
+      tips.push('高频重度用户记得定期备份本地代码与配置；别听信玄学教程乱删文件或折腾遥测开关。');
+    }
+    if (tips.length < 2) tips.push('去 03 跑出你的 1080×1440 本机实测小票，结果只留在自己电脑里。');
+    return tips.slice(0, 3);
   }
 
   function receiptModel(plans, quadrants, planName, usage, selected, entry) {
+    const list = Array.isArray(selected) ? selected : [];
+    const hasUnsure = list.includes(UNSURE_ID);
+    const known = list.filter((id) => id !== UNSURE_ID);
+    const row = classifyEnvironment(list);
+    const advice = buildAdvice(planName, usage, known, hasUnsure, entry);
+
+    if (SPECIAL_PLANS[planName]) {
+      const spec = SPECIAL_PLANS[planName];
+      const envText = row === 'unknown'
+        ? `环境未知（${known.length ? `已知 ${known.length} 类 + ` : ''}未确认项）`
+        : `环境${row === 'steady' ? '清爽' : '显眼'} · 命中 ${known.length} 类${hasUnsure ? ' · 含未确认' : ''}`;
+      return {
+        key: planName, memeKey: spec.meme, stampedKey: null, title: spec.title, quote: spec.quote,
+        note: spec.note, ticket: spec.label, usd: null, environment: envText, paid: spec.paid, advice,
+        shares: [
+          `${spec.label}｜${spec.title}\n「${spec.quote}」\n自查与避坑：${host} #自测梗图`,
+          `今天状态：${spec.label}，拿到「${spec.title}」。${spec.quote}\n来测测：${host}（自测，不是账号体检）`,
+          `${spec.label} · ${spec.title}\n${spec.quote}\nSelf-check, not an account audit. ${host} #ClaudeCode`,
+        ],
+      };
+    }
+
     const usd = plans[planName];
-    const row = classifyEnvironment(selected);
+    const ticket = `${planName} $${usd}/月`;
+    const paid = usage === 'over' ? '月费已用回' : '月费没用回';
+    if (row === 'unknown') {
+      const envText = known.length ? `环境未知（已知 ${known.length} 类 + 未确认项）` : '环境未知（有未确认项）';
+      const title = '环境未知 · 建议本机实测';
+      const quote = '看不懂没关系，跑一遍只读脚本更稳。';
+      const note = `你勾选了「看不懂 / 不确定」，在未确认前不会把你判成「环境清爽」。每月 $${usd} 建议去 03 实测确认。`;
+      return {
+        key: 'unknown_' + usage, memeKey: usage === 'over' ? 'steady_over' : 'steady_under', stampedKey: null,
+        title, quote, note, ticket, usd, environment: envText, paid, advice,
+        shares: [
+          `${ticket}｜${title}\n「${quote}」\n自测避坑：${host} #自测梗图`,
+          `今天结账：${ticket}，拿到「${title}」。${quote}\n你也来测：${host}（自测，不是账号体检）`,
+          `${ticket} · ${title}\n${quote}\nSelf-check, not an account audit. ${host} #ClaudeCode`,
+        ],
+      };
+    }
+
     const key = row + '_' + usage;
     const stories = {
       steady_under: [`每月 $${usd} 准时到账，Claude 基本没加班。`, '用得少、环境也清爽，Anthropic 老板最喜欢这种续费客户。'],
@@ -97,11 +203,9 @@
     };
     const [quote, note] = stories[key];
     const title = quadrants[key];
-    const ticket = `${planName} $${usd}/月`;
     // The receipt prints only how many categories were lit, never which ones.
-    const environment = `环境${row === 'steady' ? '清爽' : '显眼'} · 命中 ${selected.length} 类`;
-    const paid = usage === 'over' ? '月费已用回' : '月费没用回';
-    return { key, title, quote, note, ticket, usd, environment, paid, shares: [
+    const environment = `环境${row === 'steady' ? '清爽' : '显眼'} · 命中 ${known.length} 类${hasUnsure ? ' · 含未确认' : ''}`;
+    return { key, memeKey: key, stampedKey: key, title, quote, note, ticket, usd, environment, paid, advice, shares: [
       `${ticket}｜${title}\n「${quote}」\n扫码测你是哪个象限：${host} #自测梗图`,
       `今天结账：${ticket}，拿到「${title}」。${quote}\n你是哪一象限？${host}（自测，不是账号体检）`,
       `${ticket} · ${title}\n${quote}\nSelf-check, not an account audit. ${host} #ClaudeCode`,
@@ -152,16 +256,32 @@
     rule(250);
     if (meme?.complete && meme.naturalWidth) ctx.drawImage(meme, 90, 290, 360, 360);
     else { ctx.strokeRect(90, 290, 360, 360); text('梗图加载中', 30, 270, 478, ink, 200, 400); }
-    text(`套餐：${model.ticket}`, 34, 490, 350, ink, 500);
-    text(`回本：${model.paid}`, 34, 490, 406, ink, 500);
-    text(model.environment, 34, 490, 462, ink, 500);
-    text(model.title, model.title.length > 8 ? 48 : 56, 490, 580, red, 500);
+    let ry = 342;
+    const putLine = (value, size, color = ink, weight = 700, gap = 16) => {
+      ctx.fillStyle = color;
+      ctx.font = `${weight} ${size}px ${font}`;
+      let line = '';
+      for (const char of value) {
+        if (line && ctx.measureText(line + char).width > 500) {
+          ctx.fillText(line, 490, ry);
+          ry += size * 1.32;
+          line = '';
+        }
+        line += char;
+      }
+      ctx.fillText(line, 490, ry);
+      ry += size * 1.32 + gap;
+    };
+    putLine(`状态：${model.ticket}`, 32, ink, 700, 12);
+    putLine(`回本：${model.paid}`, 32, ink, 700, 12);
+    putLine(model.environment, 30, ink, 600, 26);
+    putLine(model.title, model.title.length > 8 ? 42 : 52, red, 800, 0);
     rule(700);
     text(`「${model.quote}」`, 44, 90, 775, red);
     text(model.note, 28, 90, 845, ink, 900, 500);
-    text('上：环境清爽　下：环境显眼　｜　左：没吃回月费　右：吃回月费', 26, 90, 920, ink, 900, 500);
+    text('上：环境清爽　下：环境显眼　｜　← 左：没吃回月费　右：吃回月费 →', 24, 90, 932, ink, 900, 500);
     QUADRANT_ORDER.forEach((key, i) => {
-      const x = 90 + i % 2 * 450, y = 955 + Math.floor(i / 2) * 112, hit = key === model.key;
+      const x = 90 + i % 2 * 450, y = 955 + Math.floor(i / 2) * 112, hit = key === model.stampedKey;
       if (hit) { ctx.fillStyle = red; ctx.fillRect(x, y, 450, 112); }
       ctx.strokeRect(x, y, 450, 112);
       text((hit ? '印 · ' : '') + quadrants[key], 32, x + 18, y + 70, hit ? paper : ink, 414);
@@ -445,17 +565,19 @@
       wrap.append(label, buttons);
       return wrap;
     };
-    const choice = (text, isOn, pick) => {
+    const selectedEnv = () => [...ENV_TOGGLES, UNSURE_ID].filter((id) => state.env.has(id));
+    const choice = (text, isOn, pick, options) => {
       const node = doc.createElement('button');
       node.type = 'button';
-      node.className = 'btn';
+      node.className = 'btn' + (options?.className ? ' ' + options.className : '');
       node.textContent = text;
+      if (options?.disabled) node.disabled = true;
       node.setAttribute('aria-pressed', String(isOn));
       node.addEventListener('click', () => { pick(); render(); });
       return node;
     };
     const result = () => {
-      const selected = ENV_TOGGLES.filter((id) => state.env.has(id));
+      const selected = selectedEnv();
       const model = receiptModel(plans, quadrants, state.plan, state.usage, selected, state.entry);
       const wrap = doc.createElement('div');
       wrap.className = 'quiz-result';
@@ -470,11 +592,14 @@
       const side = doc.createElement('div');
       const meme = doc.createElement('img');
       meme.className = 'meme-thumb';
-      meme.src = memes[model.key].src;
+      meme.src = memes[model.memeKey].src;
       meme.alt = `${model.title}：原创 Dario 漫画`;
       const heading = doc.createElement('h3');
       heading.tabIndex = -1;
       heading.textContent = model.title;
+      const darioNote = doc.createElement('p');
+      darioNote.className = 'dario-note';
+      darioNote.textContent = '注：Dario = Claude 母公司 Anthropic CEO（以下梗图纯属娱乐）。';
       const ticket = doc.createElement('p');
       ticket.className = 'ticket-eyebrow';
       ticket.textContent = `${model.ticket} · ${model.paid} · ${model.environment}`;
@@ -482,21 +607,42 @@
       quote.textContent = model.quote;
       const note = doc.createElement('p');
       note.textContent = model.note;
+      const adviceBox = doc.createElement('div');
+      adviceBox.className = 'advice-box';
+      const adviceTitle = doc.createElement('h4');
+      adviceTitle.textContent = '给你的避坑建议';
+      const adviceList = doc.createElement('ul');
+      for (const tip of model.advice) {
+        const li = doc.createElement('li');
+        li.textContent = tip;
+        adviceList.append(li);
+      }
+      adviceBox.append(adviceTitle, adviceList);
       const matrix = doc.createElement('div');
       matrix.className = 'quadrant-grid';
-      const axis = (text) => Object.assign(doc.createElement('div'), { className: 'axis', textContent: text });
-      const axisLeft = axis('左：没吃回月费 →');
-      const axisRight = axis('← 右：吃回月费');
-      matrix.append(axisLeft, axisRight);
+      const axis = (text, cls = 'axis') => Object.assign(doc.createElement('div'), { className: cls, textContent: text });
+      matrix.append(axis('← 左：没吃回月费'), axis('右：吃回月费 →', 'axis axis-end'));
       for (const key of QUADRANT_ORDER) {
         const cell = doc.createElement('div');
-        cell.textContent = (key === model.key ? '印 · ' : '') + quadrants[key];
-        if (key === model.key) cell.className = 'stamped';
+        cell.textContent = (key === model.stampedKey ? '印 · ' : '') + quadrants[key];
+        if (key === model.stampedKey) cell.className = 'stamped';
         matrix.append(cell);
       }
-      const axisBottom = axis('上两格：环境清爽 · 下两格：环境显眼');
-      axisBottom.className = 'axis axis-row';
-      matrix.append(axisBottom);
+      matrix.append(axis(model.stampedKey ? '上两格：环境清爽 · 下两格：环境显眼' : '当前状态暂不盖象限章（观望 / 封号 / 环境未知）', 'axis axis-row'));
+      const ctaWrap = doc.createElement('div');
+      ctaWrap.className = 'quiz-cta';
+      const cta = doc.createElement('a');
+      cta.className = 'btn ticket-button';
+      cta.href = '#agent-copy';
+      cta.textContent = model.usd ? `去 03 算真实美元账单（按 $${model.usd}/月） ↓` : '去 03 用本机只读脚本实测 ↓';
+      cta.addEventListener('click', () => {
+        const select = doc.getElementById('bill-plan');
+        if (select && model.usd) {
+          select.value = String(model.usd);
+          select.dispatchEvent(new Event('change'));
+        }
+      });
+      ctaWrap.append(cta);
       const actions = doc.createElement('div');
       actions.className = 'quiz-actions';
       const download = doc.createElement('a');
@@ -520,7 +666,7 @@
       const disclaimer = doc.createElement('p');
       disclaimer.className = 'small muted';
       disclaimer.textContent = DISCLAIMER;
-      side.append(meme, heading, ticket, quote, note, matrix, actions, disclaimer);
+      side.append(meme, heading, darioNote, ticket, quote, note, adviceBox, matrix, ctaWrap, actions, disclaimer);
       const imageWrap = doc.createElement('figure');
       imageWrap.className = 'receipt-preview';
       const image = doc.createElement('img');
@@ -531,7 +677,7 @@
       return wrap;
     };
     function render() {
-      const selected = ENV_TOGGLES.filter((id) => state.env.has(id));
+      const selected = selectedEnv();
       const model = receiptModel(plans, quadrants, state.plan, state.usage, selected, state.entry);
       const readout = environmentReadout(anthro, selected, state.entry);
       const readoutBox = document.createElement('div');
@@ -545,18 +691,27 @@
         list.append(li);
       }
       readoutBox.append(title, list);
-      const env = group('环境：以下哪些你电脑上有？（可多选，0 项也算）', ENV_TOGGLES.map((id) => {
-        const toggle = anthro.simulator.toggles.find((item) => item.id === id);
-        return choice(toggle.label, state.env.has(id), () => { state.env.has(id) ? state.env.delete(id) : state.env.add(id); });
-      }));
+      const isSpecial = !!SPECIAL_PLANS[state.plan];
+      const planButtons = [
+        ...Object.entries(plans).map(([name, usd]) => choice(`${name} $${usd}/月`, name === state.plan, () => { state.plan = name; })),
+        ...Object.entries(SPECIAL_PLANS).map(([id, spec]) => choice(spec.label, id === state.plan, () => { state.plan = id; })),
+      ];
+      const usageGroup = group(isSpecial ? '用量体感（观望 / 被封状态无需选）' : '用量体感', USAGES.map((item) => choice(item.label, !isSpecial && item.key === state.usage, () => { state.usage = item.key; }, { disabled: isSpecial })));
+      const env = group('环境：以下哪些你电脑上有？（可多选，看不懂直接勾最后一项）', [
+        ...ENV_TOGGLES.map((id) => {
+          const toggle = anthro.simulator.toggles.find((item) => item.id === id);
+          return choice(toggle.label + (ENV_EXAMPLES[id] || ''), state.env.has(id), () => { state.env.has(id) ? state.env.delete(id) : state.env.add(id); });
+        }),
+        choice(UNSURE_LABEL, state.env.has(UNSURE_ID), () => { state.env.has(UNSURE_ID) ? state.env.delete(UNSURE_ID) : state.env.add(UNSURE_ID); }, { className: 'btn-unsure' }),
+      ]);
       env.lastChild.classList.add('env');
       const note = document.createElement('p');
       note.className = 'env-note';
-      note.textContent = '勾 0–1 类＝环境清爽，2 类及以上＝环境显眼。只是娱乐分组，不是官方阈值；「设备标识每台电脑都有」单列，不计入勾选数。';
+      note.textContent = '勾 0–1 类已知项＝环境清爽，2 类及以上＝环境显眼；勾选「看不懂 / 不确定」且已知项 ≤1 时判为「环境未知」，绝不误判清爽。';
       env.append(note);
       stage.replaceChildren(
-        group('套餐', Object.entries(plans).map(([name, usd]) => choice(`${name} $${usd}/月`, name === state.plan, () => { state.plan = name; }))),
-        group('用量体感', USAGES.map((item) => choice(item.label, item.key === state.usage, () => { state.usage = item.key; }))),
+        group('套餐或当前状态', planButtons),
+        usageGroup,
         group('你主要从哪里用 Claude？', Object.entries(ENTRIES).map(([id, item]) => choice(item.label, id === state.entry, () => { state.entry = id; }))),
         env, readoutBox);
       stage.append(result());
@@ -564,8 +719,8 @@
       repaint();
     }
     async function repaint() {
-      const model = receiptModel(plans, quadrants, state.plan, state.usage, ENV_TOGGLES.filter((id) => state.env.has(id)), state.entry);
-      const meme = memes[model.key];
+      const model = receiptModel(plans, quadrants, state.plan, state.usage, selectedEnv(), state.entry);
+      const meme = memes[model.memeKey];
       try { await meme.decode(); } catch (error) { /* Broken image: the receipt still draws with a placeholder. */ }
       if (stage.dataset.quadrant !== model.key) return;
       png = await drawReceipt(model, quadrants, qr, meme);
@@ -604,13 +759,48 @@
       prompt.value = agentPrompt(id, flags);
       byId('agent-boundaries').replaceChildren(...profileLines[id].map((line) => el('li', line)));
       byId('opt-network-note').textContent = flags.network ? '已勾：去掉 --offline，访问 5 个公开端点；远端会看到你的出口 IP' : '默认不勾：指令带 --offline，全程 0 联网';
-      byId('opt-bill-note').textContent = flags.bill ? `已勾：追加 --token-bill --plan-usd ${flags.planUsd}；只读本机 .jsonl 用量数字，不含网页/手机` : '默认不勾：不加账单开关';
+      byId('opt-bill-note').textContent = flags.bill ? `已勾：追加 --token-bill --plan-usd ${flags.planUsd}；只读本机 .jsonl 用量数字，不含网页/手机` : '已取消：不加账单开关';
       byId('bill-plan-note').textContent = locked ? '第三档固定开启账单' : '随账单开关一起生效';
       status.textContent = '';
     }
     for (const id of ['.profile-choices', '.opt-choices']) doc.querySelector(id).addEventListener('change', updateProfile);
     planSelect.addEventListener('change', updateProfile);
     byId('copy-agent').addEventListener('click', () => copy(prompt.value, prompt, status, false));
+
+    const runTabs = [...doc.querySelectorAll('.run-tabs [role=tab]')];
+    const runPanels = new Map([...doc.querySelectorAll('.run-panel')].map((node) => [node.id, node]));
+    const activateRun = (tab, focus) => {
+      for (const other of runTabs) {
+        const on = other === tab;
+        other.classList.toggle('is-active', on);
+        other.setAttribute('aria-selected', String(on));
+        other.tabIndex = on ? 0 : -1;
+        runPanels.get(other.getAttribute('aria-controls')).hidden = !on;
+      }
+      if (focus) tab.focus();
+    };
+    runTabs.forEach((tab, index) => {
+      tab.addEventListener('click', () => activateRun(tab, false));
+      tab.addEventListener('keydown', (event) => {
+        if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+        event.preventDefault();
+        activateRun(event.key === 'Home' ? runTabs[0] : event.key === 'End' ? runTabs[runTabs.length - 1] : runTabs[(index + (event.key === 'ArrowRight' ? 1 : runTabs.length - 1)) % runTabs.length], true);
+      });
+    });
+    for (const button of doc.querySelectorAll('.copy-cmd')) {
+      button.addEventListener('click', () => {
+        const code = byId(button.dataset.copyTarget);
+        const feedback = button.parentElement.querySelector('.copy-feedback');
+        let temp = button.parentElement.querySelector('textarea.copy-text');
+        if (!temp) {
+          temp = el('textarea', '', 'copy-text');
+          temp.readOnly = true;
+          temp.hidden = true;
+          button.parentElement.append(temp);
+        }
+        copy(code.textContent, temp, feedback, true);
+      });
+    }
     updateProfile();
   }
 

@@ -476,19 +476,27 @@
 
   function safePass(clean, anthro, plan, verified) {
     const bill = billView(clean, plan);
+    const usage = bill ? clean.tokenBill : null;
     const done = clean.anchors.filter((item) => clean.kind === 'scan' ? ['present', 'absent'].includes(item.status) : item.status !== 'INCOMPARABLE');
     const sections = [{ heading: clean.profileLabel || (clean.kind === 'diff' ? '快照比对' : '档位未记录'),
       lines: [`完成核查 ${done.length} 项 · 不带环境明细`] }];
     if (bill) {
-      const usage = clean.tokenBill;
       sections.push({ heading: '近 ' + usage.window + ' 天估算 $' + usage.usd.toFixed(2) + ' · 月费 $' + plan + ' · 回本 ' + bill.ratio,
         lines: [bill.partial ? '有未计价或未读样本；仅按已计价部分算。' : '按本地可读样本的 API 等值估算。'] });
     }
     if (clean.profile) sections.push({ heading: COURAGE[clean.profile],
       lines: clean.profile === 'shameless' ? ['我查完了。Dario，轮到你了。'] : [] });
     return {
+      isReceipt: true,
+      verified: !!verified,
+      kindLabel: KIND_LABEL[clean.kind],
+      profileLabel: clean.profileLabel || (clean.kind === 'diff' ? '快照前后对比' : '档位未记录'),
+      doneCount: done.length,
+      bill: bill ? { window: usage.window, usd: usage.usd, plan: plan, ratio: bill.ratio, partial: bill.partial } : null,
+      courageHeading: clean.profile ? COURAGE[clean.profile] : null,
+      courageQuote: clean.profile === 'shameless' ? '我查完了。Dario，轮到你了。' : null,
       title: 'CLAUDE 订阅体检小票 · 本机实测版',
-      subtitle: verified ? '【LOCAL VERIFIED · 本机实测钢印】' : '离线载入 · 来源未经核验',
+      subtitle: verified ? 'LOCAL VERIFIED · 本机实测钢印' : '离线载入 · 来源未经核验',
       sections,
       quadrants: anthro.buffet_quadrants,
       quadrant: bill?.quadrant,
@@ -575,7 +583,7 @@
       out.push('');
     });
     if (model.quadrants) out.push('象限印章：' + (model.quadrants[model.quadrant] || '资料不足，不盖章'),
-      '上：环境清爽 · 下：环境显眼 ｜ 左：没吃回月费 · 右：吃回月费', '');
+      '上：环境清爽 · 下：环境显眼 ｜ ← 左：没吃回月费 · 右：吃回月费 →', '');
     model.footer.forEach(function (line) { out.push('> ' + line); });
     return out.join('\n');
   }
@@ -637,7 +645,156 @@
     return { canvas: canvas, context: context, blocks: blocks, height: Math.ceil(height), font: font };
   }
 
+  function drawLocalReceipt(model) {
+    var W = 1080, H = 1440, ink = '#25221c', red = '#a52e1c', muted = '#5c5244', paper = '#f9f0dc';
+    var canvas = document.createElement('canvas');
+    canvas.width = W;
+    canvas.height = H;
+    var ctx = canvas.getContext('2d');
+    var fontStack = '"Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", sans-serif';
+    var setFont = function (size, weight) { ctx.font = (weight || 700) + ' ' + size + 'px ' + fontStack; };
+    var fitText = function (text, size, maxWidth, weight, minSize) {
+      var cur = size;
+      setFont(cur, weight);
+      while (cur > (minSize || 18) && ctx.measureText(text).width > maxWidth) {
+        cur -= 2;
+        setFont(cur, weight);
+      }
+      return cur;
+    };
+    var put = function (text, size, x, y, color, weight, maxWidth) {
+      setFont(size, weight);
+      if (maxWidth) fitText(text, size, maxWidth, weight, 18);
+      ctx.fillStyle = color || ink;
+      ctx.textBaseline = 'alphabetic';
+      ctx.fillText(text, x, y);
+    };
+    var putWrapped = function (text, size, x, y, color, weight, maxWidth, lineGap) {
+      setFont(size, weight);
+      ctx.fillStyle = color || ink;
+      ctx.textBaseline = 'alphabetic';
+      var lines = wrapText(ctx, text, maxWidth);
+      var step = size * (lineGap || 1.42);
+      lines.forEach(function (line, i) { ctx.fillText(line, x, y + i * step); });
+      return y + lines.length * step;
+    };
+    var dashRule = function (y) {
+      ctx.strokeStyle = '#9b8d78';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([10, 8]);
+      ctx.beginPath(); ctx.moveTo(90, y); ctx.lineTo(990, y); ctx.stroke();
+      ctx.setLineDash([]);
+    };
+
+    ctx.fillStyle = paper;
+    ctx.fillRect(0, 0, W, H);
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 3;
+    ctx.strokeRect(48, 48, W - 96, H - 96);
+
+    // Header
+    put('CLOUDMIRROR 云镜 · LOCAL RECEIPT', 26, 90, 120, red, 700, 620);
+    put('CLAUDE 订阅体检小票', 54, 90, 198, ink, 700, 610);
+    put(model.kindLabel + ' · ' + model.profileLabel, 24, 90, 244, muted, 500, 610);
+
+    // Steel seal stamp
+    var stampText = model.verified ? 'LOCAL VERIFIED' : 'UNVERIFIED';
+    var stampSub = model.verified ? '本机实测钢印' : '离线载入 · 未核验';
+    ctx.save();
+    ctx.strokeStyle = model.verified ? red : muted;
+    ctx.fillStyle = model.verified ? 'rgba(165, 46, 28, 0.08)' : 'rgba(92, 82, 68, 0.08)';
+    ctx.lineWidth = 3;
+    ctx.fillRect(722, 96, 268, 128);
+    ctx.strokeRect(722, 96, 268, 128);
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(732, 106, 248, 108);
+    ctx.textAlign = 'center';
+    put(stampText, 24, 856, 152, model.verified ? red : muted, 800, 232);
+    put(stampSub, 22, 856, 194, model.verified ? red : muted, 700, 232);
+    ctx.textAlign = 'left';
+    ctx.restore();
+
+    dashRule(284);
+
+    // Hero bill / scan summary block
+    ctx.fillStyle = '#fff9ed';
+    ctx.strokeStyle = '#b5a48b';
+    ctx.lineWidth = 2;
+    ctx.fillRect(90, 316, 900, 280);
+    ctx.strokeRect(90, 316, 900, 280);
+
+    if (model.bill) {
+      var b = model.bill;
+      put('近 ' + b.window + ' 天估算 · 本机可读 API 等值费用', 26, 126, 368, muted, 600, 828);
+      put('$' + b.usd.toFixed(2), 92, 126, 480, red, 800, 500);
+      ctx.strokeStyle = '#d5c6ae';
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(660, 386); ctx.lineTo(660, 520); ctx.stroke();
+      put('月费档位：$' + b.plan + '/月', 26, 690, 422, ink, 600, 276);
+      put(b.ratio, 54, 690, 492, red, 800, 276);
+      put(b.partial ? '回本估算（有未计价或读取失败样本）' : '回本倍数（仅计本机可读样本）', 22, 690, 526, muted, 500, 276);
+      put(b.partial ? '注：不含网页/手机版用量；部分样本未计价，请按实际订阅账单复核。' : '注：不含网页/手机版用量；按官方 API 参考价折算，不是订阅实扣。', 22, 126, 566, muted, 500, 828);
+    } else {
+      put('本机核查摘要（未启用账单统计）', 28, 126, 382, muted, 600, 828);
+      put('完成核查 ' + model.doneCount + ' 项', 64, 126, 474, red, 800, 828);
+      put('不带国家、机房、进程、路径或对话明细。', 26, 126, 534, ink, 500, 828);
+      put('加上 --token-bill 参数重新运行，即可在此印出近 30 天美元账单与回本倍数。', 22, 126, 570, muted, 500, 828);
+    }
+
+    // Profile & courage strip
+    put(model.bill ? '完成核查：' + model.doneCount + ' 项 · 不带环境明细' : '报告性质：本机只读核查 · 不带环境明细', 26, 90, 646, ink, 600, 900);
+    if (model.courageHeading) {
+      put(model.courageHeading, 30, 90, 694, red, 700, 900);
+      if (model.courageQuote) put('「' + model.courageQuote + '」', 26, 90, 738, ink, 600, 900);
+    }
+
+    dashRule(778);
+
+    // Quadrant stamp matrix
+    var qLabel = model.quadrant ? '象限印章 · ' + model.quadrants[model.quadrant] : '象限印章 · 本机/出口或用量资料不足，暂不盖章';
+    put(qLabel, 28, 90, 828, model.quadrant ? red : muted, 700, 900);
+    put('← 左：没吃回月费', 23, 90, 874, muted, 600, 440);
+    ctx.textAlign = 'right';
+    put('右：吃回月费 →', 23, 990, 874, muted, 600, 440);
+    ctx.textAlign = 'left';
+
+    QUADRANT_ORDER.forEach(function (key, i) {
+      var x = 90 + (i % 2) * 450;
+      var y = 894 + Math.floor(i / 2) * 112;
+      var hit = key === model.quadrant;
+      ctx.fillStyle = hit ? red : '#fff9ed';
+      ctx.fillRect(x, y, 450, 112);
+      ctx.strokeStyle = '#9b8d78';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(x, y, 450, 112);
+      put((hit ? '印 · ' : '') + model.quadrants[key], 30, x + 22, y + 66, hit ? paper : ink, 700, 406);
+    });
+    put('上两格：环境清爽　·　下两格：环境显眼', 22, 90, 1152, muted, 500, 900);
+
+    dashRule(1188);
+
+    // Footer + QR
+    put('Dario = Claude 母公司 Anthropic CEO', 24, 90, 1236, ink, 600, 700);
+    put(REPO_LABEL, 34, 90, 1284, red, 800, 700);
+    putWrapped('只证明这份本地报告做过哪些核查，不代表账号安全、封禁或退款判定。', 20, 90, 1322, muted, 500, 700, 1.38);
+    put('不含国家 / 机房 / 进程 / 路径 / 对话明细，可安全分享。', 20, 90, 1372, muted, 500, 700);
+
+    if (model.qr) {
+      var side = 168, qx = 822, qy = 1210, mod = side / (model.qr.size + 4);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(qx, qy, side, side);
+      ctx.fillStyle = ink;
+      model.qr.rows.forEach(function (row, r) {
+        for (var c = 0; c < row.length; c += 1) {
+          if (row[c] === '1') ctx.fillRect(qx + (c + 2) * mod, qy + (r + 2) * mod, Math.ceil(mod), Math.ceil(mod));
+        }
+      });
+    }
+    return canvas.toDataURL('image/png');
+  }
+
   function drawShareCard(model) {
+    if (model.isReceipt) return drawLocalReceipt(model);
     var layout = layoutCard(model);
     var canvas = layout.canvas;
     var context = layout.context;
@@ -883,17 +1040,21 @@
       const metrics = billView(clean, plan);
       model = detailed ? reportShareModel(clean, rules) : safePass(clean, anthro, plan, verified);
       if (bill) ratioText.textContent = '月费 $' + plan + ' · ' + metrics.ratio + (metrics.partial ? '（已计价部分）' : '');
-      const grid = model.quadrants && el(doc, 'div', { className: 'quadrant-grid' },
-        QUADRANT_ORDER.map((key) => el(doc, 'div', {
+      const grid = model.quadrants && el(doc, 'div', { className: 'quadrant-grid' }, [
+        el(doc, 'div', { className: 'axis', text: '← 左：没吃回月费' }),
+        el(doc, 'div', { className: 'axis axis-end', text: '右：吃回月费 →' }),
+        ...QUADRANT_ORDER.map((key) => el(doc, 'div', {
           className: key === model.quadrant ? 'stamped' : null, text: (key === model.quadrant ? '印 · ' : '') + model.quadrants[key],
-        })));
+        })),
+        el(doc, 'div', { className: 'axis axis-row', text: '上两格：环境清爽 · 下两格：环境显眼' }),
+      ]);
       shareCard.replaceChildren(...[
-        el(doc, 'div', { className: 'share-card-head' }, [el(doc, 'strong', { text: model.title }), el(doc, 'span', { className: 'stamp-text', text: model.subtitle })]),
+        el(doc, 'div', { className: 'share-card-head' }, [el(doc, 'strong', { text: model.title }), el(doc, 'span', { className: 'stamp-text' + (model.verified ? ' is-verified' : ''), text: model.subtitle })]),
         model.warning ? el(doc, 'p', { className: 'share-warning', text: model.warning }) : null,
         ...model.sections.map((section) => el(doc, 'div', { className: 'share-section' }, [
           el(doc, 'strong', { text: section.heading }), ...section.lines.map((line) => el(doc, 'p', { text: line })),
         ])),
-        model.quadrants ? el(doc, 'p', { className: 'small muted', text: model.quadrant ? '上：环境清爽 · 下：环境显眼 ｜ 左：没吃回月费 · 右：吃回月费' : '本机、出口或用量资料不足，不盖象限章。' }) : null,
+        model.quadrants && !model.quadrant ? el(doc, 'p', { className: 'small muted', text: '本机、出口或用量资料不足，暂不盖象限章。' }) : null,
         grid,
         el(doc, 'div', { className: 'share-footer' }, model.footer.map((line) => el(doc, 'p', { text: line }))),
       ].filter(Boolean));
