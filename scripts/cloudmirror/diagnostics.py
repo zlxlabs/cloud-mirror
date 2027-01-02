@@ -34,6 +34,13 @@ _ALLOWED_ERROR_CODES = frozenset({
     'RULES-STALE-OUTPUT',
     'RULES-SYNC-DRIFT',
     'OUTPUT-EXISTS',
+    'OUTPUT-SYMLINK',
+    'OUTPUT-NOT-REGULAR',
+    'OUTPUT-PERMISSIONS',
+    'HTML-ASSET-UNREADABLE',
+    'HTML-ASSET-UNSAFE',
+    'HTML-ASSET-TEMPLATE',
+    'INTERNAL-ERROR',
     'UNSUPPORTED-PYTHON',
     'PYTHON-VERSION-UNSUPPORTED',
     'LOCAL-IO-ERROR',
@@ -55,12 +62,14 @@ _ALLOWED_ERROR_CODES = frozenset({
     'SEMANTIC-AUDIT-DEGRADED',
     'TOKEN-BILL-DEGRADED',
 })
+_ERROR_STAGES = r'(?:cli|rules|version|snapshot|diff|scan|write_html|stdout|delivery|star|bug_report|semantic_sample|maintenance)'
 _LOCAL_IO_ERROR_RE = re.compile(
-    r'^LOCAL-IO-ERROR:(?:rules|version|snapshot|diff|scan|write_html|stdout):'
+    rf'^LOCAL-IO-ERROR: ?{_ERROR_STAGES}:'
     r'(?:OSError|PermissionError|FileNotFoundError|IsADirectoryError|NotADirectoryError|'
     r'FileExistsError|UnicodeError|UnicodeDecodeError|UnicodeEncodeError|TimeoutError|'
     r'BrokenPipeError|IOError)$'
 )
+_INTERNAL_ERROR_RE = re.compile(rf'^INTERNAL-ERROR: ?{_ERROR_STAGES}:[A-Za-z_][A-Za-z0-9_]{{0,63}}$')
 _REQUIRED_MEMES = (
     'check_under.webp',
     'check_over.webp',
@@ -72,6 +81,7 @@ _REQUIRED_ASSETS = (
     'docs/data.js',
     'docs/receipt.js',
     'docs/report.html',
+    'docs/styles.css',
     'docs/app.js',
     'docs/memes/check_under.webp',
     'docs/memes/check_over.webp',
@@ -98,6 +108,8 @@ _ALLOWED_FLAGS = frozenset({
     '--token-bill',
     '--plan-usd',
     '--no-star-prompt',
+    '--agent',
+    '--no-open',
     '--card',
     '--force',
     '--report-html',
@@ -332,8 +344,10 @@ def sanitize_error_code(raw):
     if raw is None or not str(raw).strip():
         return 'none'
     value = str(raw).strip()
-    if value in _ALLOWED_ERROR_CODES or _LOCAL_IO_ERROR_RE.fullmatch(value):
+    if value in _ALLOWED_ERROR_CODES:
         return value
+    if _LOCAL_IO_ERROR_RE.fullmatch(value) or _INTERNAL_ERROR_RE.fullmatch(value):
+        return value.replace(': ', ':', 1)
     return 'invalid'
 
 

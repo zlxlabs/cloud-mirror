@@ -495,6 +495,15 @@ class DiagnosticsTests(unittest.TestCase):
         self.assertEqual(diagnostics.sanitize_error_code('RULES-MISSING'), 'RULES-MISSING')
         self.assertEqual(diagnostics.sanitize_error_code('LOCAL-IO-ERROR:write_html:PermissionError'),
                          'LOCAL-IO-ERROR:write_html:PermissionError')
+        for error_code in ('HTML-ASSET-UNREADABLE', 'HTML-ASSET-UNSAFE', 'HTML-ASSET-TEMPLATE', 'OUTPUT-SYMLINK',
+                           'OUTPUT-NOT-REGULAR', 'OUTPUT-PERMISSIONS', 'INTERNAL-ERROR', 'INTERNAL-ERROR:scan:ValueError'):
+            with self.subTest(error_code=error_code):
+                self.assertEqual(diagnostics.sanitize_error_code(error_code), error_code)
+        self.assertEqual(diagnostics.sanitize_error_code('LOCAL-IO-ERROR: write_html:PermissionError'),
+                         'LOCAL-IO-ERROR:write_html:PermissionError')
+        self.assertEqual(diagnostics.sanitize_error_code('INTERNAL-ERROR:scan:/private/path'), 'invalid')
+        self.assertEqual(diagnostics.sanitize_failed_cmd('--agent --no-open --report-html /private/path'),
+                         '--agent --no-open --report-html <ARG>')
         self.assertEqual(diagnostics.sanitize_error_code('sk-ant-api03-LEAK123456'), 'invalid')
 
         # Long failed command keeps compact prefill URL well under 1500 chars.
@@ -761,6 +770,7 @@ raise SystemExit(code)
             install_skill.copy_skill(ROOT, dest)
             self.assertTrue((dest / 'scripts/cloudmirror/sampler.py').is_file())
             self.assertTrue((dest / 'scripts/cloudmirror/diagnostics.py').is_file())
+            self.assertTrue((dest / 'scripts/cloudmirror/delivery.py').is_file())
             self.assertTrue((dest / 'SECURITY.md').is_file())
 
         templates_dir = ROOT / '.github' / 'ISSUE_TEMPLATE'

@@ -345,6 +345,7 @@ from pathlib import Path
 
 def check(event, args):
     if event.startswith('socket.') and event != 'socket.gethostname':
+        print('AUDIT-NETWORK-ATTEMPT', file=sys.stderr)
         raise AssertionError('unexpected network: ' + event)
 
 sys.argv = sys.argv[1:]
@@ -356,19 +357,22 @@ runpy.run_path(sys.argv[0], run_name='__main__')
             child = subprocess.run([sys.executable, '-c', guard, str(app / 'scripts/client_check.py'), *args],
                                    cwd=cwd, env=env, capture_output=True, encoding='utf-8', timeout=90)
             self.assertEqual(child.returncode, 0, child.stderr)
-            self.assertNotIn('[Y/n]', child.stderr)
+            self.assertNotIn('[y/N]', child.stderr)
+            self.assertNotIn('AUDIT-NETWORK-ATTEMPT', child.stderr)
             return json.loads(child.stdout)
 
         self.assert_contract(offline_cli('--scan', '--offline'), 'scan')
         self.assert_contract(offline_cli('--scan', '--offline', '--profile', 'intrusive'), 'scan')
         self.assert_contract(offline_cli('--scan', '--offline', '--profile', 'shameless', '--claude-dir', str(projects)), 'scan')
         offline_cli('--snapshot', 'audit.json')
-        self.assert_contract(offline_cli('--diff', 'audit.json'), 'diff')
+        self.assert_contract(offline_cli('--diff', 'audit.json', '--offline'), 'diff')
         # The default profile reaches the network unless --offline is passed: the audit hook must catch it.
         networked = subprocess.run([sys.executable, '-c', guard, str(app / 'scripts/client_check.py'), '--scan'],
                                    cwd=cwd, env=env, capture_output=True, encoding='utf-8', timeout=90)
         self.assertNotEqual(networked.returncode, 0)
-        self.assertIn('unexpected network', networked.stderr)
+        self.assertIn('AUDIT-NETWORK-ATTEMPT', networked.stderr.splitlines())
+        self.assertIn('INTERNAL-ERROR: scan:AssertionError', networked.stderr.splitlines())
+        self.assertNotIn('unexpected network', networked.stderr)
         self.assertIn('NETWORK-QC', networked.stderr)
         self.assertEqual(cli('--scan', '--offline', '--network', code=2).stderr.strip().splitlines()[-1],
                          'client_check.py: error: argument --network: not allowed with argument --offline')
@@ -526,7 +530,7 @@ runpy.run_path(sys.argv[0], run_name='__main__')
                                    env=dict(os.environ, HOME=str(self.root), CLAUDE_CONFIG_DIR=str(self.root / '.claude')))
             self.assertEqual(child.returncode, 0, child.stderr)
             self.assertIn('NETWORK-QC-DEGRADED', child.stderr)
-            self.assertNotIn('[Y/n]', child.stderr)
+            self.assertNotIn('[y/N]', child.stderr)
             self.assertFalse(any(value in child.stdout or value in child.stderr for value in canaries))
             return child.stdout
 
@@ -792,7 +796,7 @@ class StarPromptTests(unittest.TestCase):
 
         def read():
             self.assertEqual(json.loads(stdout.getvalue()), payload, 'stdout must be complete before asking')
-            self.assertIn('[Y/n]', stderr.getvalue())
+            self.assertIn('[y/N]', stderr.getvalue())
             run.assert_not_called()
             browser.assert_not_called()
             if isinstance(answer, BaseException):
@@ -832,8 +836,8 @@ class StarPromptTests(unittest.TestCase):
                 self.assertEqual(run.call_args.kwargs, dict(profile=profile, offline=offline, claude_dir=None,
                                                             token_bill=False, plan_usd=None))
 
-    def test_star_confirm_enter_exact_gh_command_and_no_browser(self):
-        text, read, which, run, browser, _ = self.cli()
+    def test_star_confirm_yes_exact_gh_command_and_no_browser(self):
+        text, read, which, run, browser, _ = self.cli('y\n')
         self.assertIn('感谢', text)
         read.assert_called_once_with()
         which.assert_called_once_with('gh')
@@ -850,10 +854,10 @@ class StarPromptTests(unittest.TestCase):
                 self.assertEqual(run.call_count, int('gh' not in case))
 
     def test_star_no_eof_or_interrupt_never_calls_external_tools(self):
-        for answer in ('n\n', '', KeyboardInterrupt()):
+        for answer in ('n\n', '\n', '', KeyboardInterrupt()):
             with self.subTest(answer=answer):
                 text, read, _, run, browser, _ = self.cli(answer)
-                self.assertTrue(text.endswith('[Y/n] '))
+                self.assertTrue(text.endswith('[y/N] '))
                 read.assert_called_once_with()
                 run.assert_not_called()
                 browser.assert_not_called()

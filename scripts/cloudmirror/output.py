@@ -13,6 +13,7 @@ from pathlib import Path
 from sync_docs_data import (NETWORK_DIAGNOSTIC, PROFILES, SEMANTIC_DIAGNOSTIC, TOKEN_BILL_DIAGNOSTIC,
                             project_behavior_rhythm, project_network_quality, project_semantic_exposure, project_token_bill)
 
+from . import delivery
 from .engine import ARP, ERRORS, STATES, TIERS, InputError, capture_time
 
 STATUSES = ('UNCHANGED', 'CHANGED', 'CONFIRMED_REMOVED', 'ADDED', 'INCOMPARABLE')
@@ -262,6 +263,17 @@ def _write(path, data, force):
     finally:
         temp.unlink(missing_ok=True)
     return permissions
+
+
+def publish_auto(kind, writer, *args):
+    # A timestamp plus 16 random bits can collide; rely on the writer's atomic no-clobber check.
+    for attempt in range(16):
+        path = delivery.resolve_auto_path(kind)
+        try:
+            return path, writer(path, *args)
+        except InputError as exc:
+            if str(exc) != 'OUTPUT-EXISTS' or attempt == 15:
+                raise
 
 
 def write_snapshot(path, snapshot, *, force=False):
