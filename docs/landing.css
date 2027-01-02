@@ -51,7 +51,6 @@
 .appeal-card h4{margin:0 0 6px;color:var(--rust);font-size:.92rem}
 .appeal-card ul{margin:0;padding-left:1.2em;display:grid;gap:4px}
 .appeal-card a,.prospect-region-tip a{color:var(--rust);font-weight:700}
-.region-quick-hide{border-style:dashed;border-color:var(--rust);color:var(--rust);font-size:.82rem}
 .quiz-result-side{min-width:0}
 .sample-sub{font-size:.78rem;font-weight:700;color:#463d31;margin:2px 0 0}
 .sample-quote{margin:0 0 12px;padding:10px 12px;border:1px solid #d5c6ae;border-left:6px solid var(--rust);background:var(--cream);color:var(--rust);font-size:.95rem;font-weight:800;line-height:1.42}
@@ -129,7 +128,6 @@
 .quiz-cta { margin-top: 12px; }
 .quiz-cta .btn { width: 100%; }
 .region-label { margin: 12px 0 2px; font-size: .88rem; font-weight: 700; color: var(--ink); }
-.region-hint { margin: 0 0 6px; font-size: .8rem; color: #524637; }
 .holder-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; margin: 10px 0; }
 .holder-field { display: grid; gap: 4px; flex: 1 1 220px; margin: 0; font-size: .88rem; font-weight: 700; }
 .holder-field input { width: 100%; padding: 8px; font: inherit; font-weight: 400; }

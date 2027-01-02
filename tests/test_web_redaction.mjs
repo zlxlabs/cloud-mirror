@@ -115,9 +115,18 @@ function withCanaries(base) {
 
 test('public and offline templates have separate active assets', () => {
   const landing = read('docs/index.html');
-  const analytics = '<script defer data-site="s_ur9yhdil" data-scroll-depth data-outbound-links data-url-privacy="standard" referrerpolicy="no-referrer" src="https://a7s.ai/js/a7s-privacy.js"></script>';
+  const analyticsStub = '<script>window.a7s=window.a7s||function(){(window.a7s.q=window.a7s.q||[]).push(arguments)};</script>';
+  const analytics = '<script defer data-site="s_lcese2s4" data-scroll-depth data-outbound-links data-url-privacy="standard" referrerpolicy="no-referrer" src="https://a7s.ai/js/a7s-privacy.js"></script>';
+  const head = landing.match(/<head>[\s\S]*?<\/head>/)[0];
   assert.equal(landing.split('https://a7s.ai/js/a7s-privacy.js').length - 1, 1);
-  assert.ok(landing.match(/<head>[\s\S]*?<\/head>/)[0].includes(analytics));
+  assert.equal(landing.split('window.a7s=window.a7s||function').length - 1, 1);
+  assert.ok(head.includes(`${analyticsStub}\n${analytics}`));
+  assert.equal(landing.includes('s_ur9yhdil'), false);
+  for (const file of ['docs/landing.js', 'docs/app.js']) {
+    const source = read(file);
+    assert.equal(source.includes('发 X/朋友圈推荐'), false, `${file} still says 发 X/朋友圈推荐`);
+    assert.equal(source.includes('公开发群/X'), false, `${file} still says 公开发群/X`);
+  }
   assert.doesNotMatch(landing, /integrity=|src="app.js"|type="file"|cloudmirror-report-data/);
   assert.match(landing, /<link rel="icon" type="image\/svg\+xml" href="favicon\.svg">/);
   assert.match(landing, /class="landing-brand"[^>]*><svg class="brand-icon" aria-hidden="true"/);
