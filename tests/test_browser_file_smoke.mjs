@@ -1004,9 +1004,9 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     assert.equal(uxPolish.envButtons[6], '看不懂 / 懒得猜 → 直接丢给 Agent 替我查');
     assert.equal(uxPolish.usageButtons.length, 8, 'active mode renders all 8 usage tiers Lv.0-Lv.7');
     assert.ok(uxPolish.usageButtons[0].includes('Lv.0') && uxPolish.usageButtons[7].includes('Lv.7'));
-    assert.equal(uxPolish.regionLabel, '你在假装自己是哪国朋友？（小票顶部玩梗）');
-    assert.deepEqual(uxPolish.regionButtons, ['新加坡', '美国', '日本', '英国', '台湾', '香港', '不显示']);
-    assert.equal(uxPolish.ctaText, '想拿带真实出口国家 + 实测账单 + 钢印的真小票？去 03 一键给 Agent ↓');
+    assert.equal(uxPolish.regionLabel, '你在假装自己是哪里的朋友？（小票顶部玩梗）');
+    assert.deepEqual(uxPolish.regionButtons, ['新加坡', '美国', '日本', '英国', '不显示']);
+    assert.equal(uxPolish.ctaText, '想拿带真实出口地区 + 实测账单 + 钢印的真小票？去 03 一键给 Agent ↓');
     assert.equal(uxPolish.hasStrip, true);
     assert.equal(uxPolish.stripFeedback, '已复制');
     assert.equal(uxPolish.stripGone, true);

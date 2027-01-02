@@ -33,7 +33,7 @@
     { key: 'TeamPrem', label: 'Team 尊享', base: 125, personal: false, button: 'Team 尊享 $125/月' },
     { key: 'prospect', label: '免费号 $0', base: 0, personal: false, button: '免费号 $0' },
   ];
-  const REGION_PICKS = [['SG', '新加坡'], ['US', '美国'], ['JP', '日本'], ['GB', '英国'], ['TW', '台湾'], ['HK', '香港']];
+  const REGION_PICKS = [['SG', '新加坡'], ['US', '美国'], ['JP', '日本'], ['GB', '英国']];
   const APPLE_NOTE = '另含 25% 苹果税，退款直接找 Apple（reportaproblem.apple.com）。';
   const TEAM_TIP = 'Team 明确排除在去年 12 月旧版桌面测试外，仍须遵守账号与地区政策。';
   const UNSURE_ID = 'unsure';
@@ -405,8 +405,8 @@
       normal: '出差、留学或二手电脑，语言和时区本来就可能跟出口不一致；台式机没有电池也正常。',
     },
     R6: {
-      title: '网络出口国家、DNS 与代理分流',
-      checks: '具体查 Claude 四个核心域名出口国家是否一致、是否落在不支持地区（如 CN/HK）、IPv4/IPv6 与直连/代理是否跨国分流，以及公开机房特征。',
+      title: '网络出口地区、DNS 与代理分流',
+      checks: '具体查 Claude 四个核心域名出口地区是否一致、是否落在不支持地区（如 CN/HK）、IPv4/IPv6 与直连/代理是否跨区分裂，以及公开机房特征。',
       normal: '公共 DNS、公司网关或软路由下，出口、直连和代理本来就可能不一样；命中不等于封号。',
     },
   };
@@ -678,7 +678,7 @@
       for (const tip of model.advice) adviceList.append(mk('li', '', tip));
       adviceBox.append(adviceTitle, adviceList);
       const ctaWrap = mk('div', 'quiz-cta');
-      const cta = mk('a', 'btn ticket-button', '想拿带真实出口国家 + 实测账单 + 钢印的真小票？去 03 一键给 Agent ↓');
+      const cta = mk('a', 'btn ticket-button', '想拿带真实出口地区 + 实测账单 + 钢印的真小票？去 03 一键给 Agent ↓');
       cta.href = '#agent-copy';
       cta.addEventListener('click', () => {
         const select = doc.getElementById('bill-plan'), apple = doc.getElementById('bill-apple'), extra = doc.getElementById('bill-extra'), billBox = doc.getElementById('opt-bill');
@@ -731,7 +731,7 @@
       holderInput.addEventListener('input', updateHolder);
       holderInput.addEventListener('compositionend', updateHolder);
       holderField.append(holderInput);
-      const regionLabel = mk('p', 'region-label', '你在假装自己是哪国朋友？（小票顶部玩梗）');
+      const regionLabel = mk('p', 'region-label', '你在假装自己是哪里的朋友？（小票顶部玩梗）');
       const regionWrap = mk('div', 'region-picks');
       regionWrap.setAttribute('role', 'group');
       regionWrap.setAttribute('aria-label', regionLabel.textContent);
