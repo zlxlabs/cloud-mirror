@@ -103,37 +103,37 @@
     var anthro = rules.vendors.anthropic;
     var simulator = anthro.simulator;
     var enabled = new Set((state && state.enabled) || []);
-    var toggles = simulator.toggles.map(function (toggle) {
+    var toggles = simulator.toggles.map((toggle) => {
       return { id: toggle.id, label: toggle.label, enabled: enabled.has(toggle.id), ruleIds: toggle.rule_ids.slice() };
     });
-    var clientRules = anthro.rules.filter(function (rule) { return rule.id !== 'SIFT'; }).map(function (rule) {
-      var hitBy = toggles.filter(function (toggle) { return toggle.enabled && toggle.ruleIds.indexOf(rule.id) !== -1; });
+    var clientRules = anthro.rules.filter((rule) => rule.id !== 'SIFT').map((rule) => {
+      var hitBy = toggles.filter((toggle) => toggle.enabled && toggle.ruleIds.indexOf(rule.id) !== -1);
       var described = describeRule(rule);
       described.hit = hitBy.length > 0;
-      described.hitByToggleIds = hitBy.map(function (toggle) { return toggle.id; });
+      described.hitByToggleIds = hitBy.map((toggle) => toggle.id);
       return described;
     });
-    var sameSet = function (a, b) { return a.size === b.length && b.every(function (id) { return a.has(id); }); };
-    var presets = simulator.presets.map(function (preset) {
+    var sameSet = (a, b) => { return a.size === b.length && b.every((id) => a.has(id)); };
+    var presets = simulator.presets.map((preset) => {
       return { id: preset.id, label: preset.label, scopeNote: plain(preset.scope_note), active: sameSet(enabled, preset.enabled_toggle_ids) };
     });
     return {
       toggles: toggles,
       rules: clientRules,
-      sift: describeRule(anthro.rules.filter(function (rule) { return rule.id === 'SIFT'; })[0]),
+      sift: describeRule(anthro.rules.filter((rule) => rule.id === 'SIFT')[0]),
       boundary: { title: '客户端全绿 ≠ 服务端免封', probeStatus: probeStatusOf('server_blackbox'), text: plain(simulator.scope_note) },
       presets: presets,
     };
   }
 
   function simulatorShareModel(result) {
-    var hit = result.rules.filter(function (rule) { return rule.hit; });
-    var lines = result.toggles.map(function (toggle) { return (toggle.enabled ? '☑ ' : '☐ ') + toggle.label; });
+    var hit = result.rules.filter((rule) => rule.hit);
+    var lines = result.toggles.map((toggle) => (toggle.enabled ? '☑ ' : '☐ ') + toggle.label);
     var sections = [{ heading: '我勾选的环境', lines: lines }];
     sections.push({
       heading: hit.length ? '点亮的规则（仅证据说明）' : '没有点亮任何规则',
       lines: hit.length
-        ? hit.map(function (rule) { return rule.id + ' ' + rule.title + '〔证据 ' + rule.evidenceLevel + ' · ' + rule.probeStatus.label + '〕'; })
+        ? hit.map((rule) => rule.id + ' ' + rule.title + '〔证据 ' + rule.evidenceLevel + ' · ' + rule.probeStatus.label + '〕')
         : ['未点亮不能推出免封，只表示这些开关未勾选。'],
     });
     sections.push({
@@ -163,7 +163,7 @@
       if (anchorIds.has(item.anchor_id)) return 'anchor_observations 含重复锚点 ' + item.anchor_id.slice(0, 40) + '。';
       anchorIds.add(item.anchor_id);
     }
-    if (kind === 'diff' && observations.some(function (item) { return item.substatus !== null && item.substatus !== undefined && !(item.status === 'INCOMPARABLE' && SUBSTATUS_HINT[item.substatus]); })) {
+    if (kind === 'diff' && observations.some((item) => item.substatus !== null && item.substatus !== undefined && !(item.status === 'INCOMPARABLE' && SUBSTATUS_HINT[item.substatus]))) {
       return 'anchor_observations 的 substatus 只能伴随 INCOMPARABLE 出现。';
     }
     if (report.observations !== undefined && !Array.isArray(report.observations)) return 'observations 必须是数组。';
@@ -175,16 +175,16 @@
     return report.redaction_mode === 'local_digests' || report.redaction_mode === 'include_digests' || report.include_digests === true;
   }
 
+  var ERR_NOT_OBJ = () => invalid('not_object', '报告内容不是 JSON 对象，无法解析。');
+  var ERR_SCHEMA = () => invalid('unsupported_schema', '暂不支持的报告格式（schema）或旧版本输出。请用当前版本的 CloudMirror 重新生成 --scan / --diff 报告。');
+
   function validateOne(report) {
-    if (!isPlainObject(report)) return invalid('not_object', '报告内容不是 JSON 对象，无法解析。');
+    if (!isPlainObject(report)) return ERR_NOT_OBJ();
     var kind = report.schema === DIFF_SCHEMA ? 'diff' : report.schema === SCAN_SCHEMA ? 'scan' : null;
-    if (!kind) {
-      return invalid('unsupported_schema', '暂不支持的报告格式（schema）或旧版本输出。请用当前版本的 CloudMirror 重新生成 --scan / --diff 报告。');
-    }
+    if (!kind) return ERR_SCHEMA();
     var problem = checkShape(report, kind);
     if (problem) return invalid('malformed', '报告结构不完整：' + problem);
-    var digests = reportHasDigests(report);
-    return { ok: true, kind: kind, report: report, hasDigests: digests };
+    return { ok: true, kind, report, hasDigests: reportHasDigests(report) };
   }
 
   function validateReportInput(raw) {
@@ -199,15 +199,15 @@
     } catch (error) {
       return invalid('bad_json', '文件不是合法 JSON（' + error.message.slice(0, 80) + '）。请确认拖入的是 --scan / --diff 输出的 .json 文件。');
     }
-    if (!isPlainObject(parsed)) return invalid('not_object', '报告内容不是 JSON 对象，无法解析。');
+    if (!isPlainObject(parsed)) return ERR_NOT_OBJ();
     if (parsed.schema === undefined && (isPlainObject(parsed.diff) || isPlainObject(parsed.scan))) {
-      var members = ['diff', 'scan'].filter(function (key) { return isPlainObject(parsed[key]); });
+      var members = ['diff', 'scan'].filter((key) => isPlainObject(parsed[key]));
       var outcome = null;
       for (var i = 0; i < members.length && !outcome; i += 1) {
         var attempt = validateOne(parsed[members[i]]);
         if (attempt.ok || attempt.error.reason !== 'unsupported_schema') outcome = attempt;
       }
-      return outcome || invalid('unsupported_schema', '暂不支持的报告格式（schema）或旧版本输出。请用当前版本的 CloudMirror 重新生成 --scan / --diff 报告。');
+      return outcome || ERR_SCHEMA();
     }
     return validateOne(parsed);
   }
@@ -227,13 +227,13 @@
 
   function sanitizeNetwork(raw, spec) {
     if (!isPlainObject(raw) || raw.checked !== true) return null;
-    var project = function (row, enums, codes) {
+    var project = (row, enums, codes) => {
       row = isPlainObject(row) ? row : {};
       var safe = {};
-      Object.keys(enums).forEach(function (key) {
+      Object.keys(enums).forEach((key) => {
         safe[key] = enums[key].includes(row[key]) ? row[key] : enums[key][0];
       });
-      Object.keys(codes).forEach(function (key) {
+      Object.keys(codes).forEach((key) => {
         var value = row[key];
         safe[key] = typeof value === 'string' && value.length === codes[key] && !/[^A-Z]/.test(value) ? value : null;
       });
@@ -244,7 +244,7 @@
     safe.proxy_env_set = raw.proxy_env_set === true;
     var domains = isPlainObject(raw.domains) ? raw.domains : {};
     safe.domains = {};
-    spec.domains.forEach(function (host) {
+    spec.domains.forEach((host) => {
       safe.domains[host] = project(domains[host], spec.domain_states, { country: 2, colo: 3 });
     });
     return safe;
@@ -287,7 +287,7 @@
       readErrors: safeCount(raw.read_errors),
       cjkRatio: safeRatio(raw.cjk_message_ratio),
       cjkBand: CJK_BANDS.indexOf(raw.cjk_ratio_band) !== -1 ? raw.cjk_ratio_band : 'none',
-      hits: categories.map(function (category) { return { label: category.label, count: safeCount(hits[category.id]) }; }),
+      hits: categories.map((category) => { return { label: category.label, count: safeCount(hits[category.id]) }; }),
       hint: EXPOSURE_HINTS.indexOf(raw.exposure_level_hint) !== -1 ? raw.exposure_level_hint : 'no_samples',
     };
   }
@@ -315,14 +315,14 @@
     var anthro = rules.vendors.anthropic;
     var profile = kind === 'scan' && PROFILE_IDS.indexOf(report.profile) !== -1 ? report.profile : null;
     var profileDef = profile && isPlainObject(anthro.profiles) && isPlainObject(anthro.profiles[profile]) ? anthro.profiles[profile] : null;
-    var anchorsById = new Map(anthro.anchors.map(function (anchor) { return [anchor.id, anchor]; }));
+    var anchorsById = new Map(anthro.anchors.map((anchor) => [anchor.id, anchor]));
     var observations = report.anchor_observations;
     var stateKey = kind === 'diff' ? 'status' : 'state';
     var anchors = [];
     var unknownAnchors = 0;
     var summary = {};
-    TIERS.forEach(function (tier) { summary[tier] = {}; });
-    observations.forEach(function (item) {
+    TIERS.forEach((tier) => { summary[tier] = {}; });
+    observations.forEach((item) => {
       var anchor = anchorsById.get(item.anchor_id);
       if (!anchor) { unknownAnchors += 1; return; }
       var entry = {
@@ -335,15 +335,15 @@
       anchors.push(entry);
       summary[anchor.tier][entry.status] = (summary[anchor.tier][entry.status] || 0) + 1;
     });
-    anchors.sort(function (a, b) { return TIERS.indexOf(a.tier) - TIERS.indexOf(b.tier); });
+    anchors.sort((a, b) => TIERS.indexOf(a.tier) - TIERS.indexOf(b.tier));
 
-    var ruleById = new Map(anthro.rules.map(function (rule) { return [rule.id, rule]; }));
+    var ruleById = new Map(anthro.rules.map((rule) => [rule.id, rule]));
     var categories = new Set();
-    ['reversed_sample', 'local_extension'].forEach(function (group) {
-      Object.keys((anthro.probes.process_patterns || {})[group] || {}).forEach(function (key) { categories.add(key); });
+    ['reversed_sample', 'local_extension'].forEach((group) => {
+      Object.keys((anthro.probes.process_patterns || {})[group] || {}).forEach((key) => { categories.add(key); });
     });
     var hits = [];
-    (Array.isArray(report.observations) ? report.observations : []).forEach(function (item) {
+    (Array.isArray(report.observations) ? report.observations : []).forEach((item) => {
       var rule = isPlainObject(item) ? ruleById.get(item.rule_id) : null;
       if (!rule) return;
       hits.push({
@@ -358,8 +358,8 @@
     var blindspots = anthro.out_of_band_blindspots;
     var boundary = report.unobservable_server_boundary;
     var blindspotIds = isPlainObject(boundary) && Array.isArray(boundary.blindspot_ids)
-      ? boundary.blindspot_ids.filter(function (id) { return blindspots.some(function (spot) { return spot.id === id; }); })
-      : blindspots.map(function (spot) { return spot.id; });
+      ? boundary.blindspot_ids.filter((id) => { return blindspots.some((spot) => spot.id === id); })
+      : blindspots.map((spot) => spot.id);
 
     const process = (Array.isArray(report.collector_diagnostics) ? report.collector_diagnostics : []).find((item) =>
       isPlainObject(item) && item.collector_id === 'process_patterns');
@@ -372,7 +372,7 @@
       rulesVersion: safeVersion(report.rules_version),
       includesDigests: reportHasDigests(report),
       date: safeDate(kind === 'diff' ? report.after_captured_at : report.scanned_at_utc),
-      generatedAtMs: (function (raw) { return typeof raw === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(raw) && Number.isFinite(Date.parse(raw)) ? Date.parse(raw) : null; })(report.generated_at || (kind === 'diff' ? report.after_captured_at : report.scanned_at_utc)),
+      generatedAtMs: ((raw) => { return typeof raw === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(raw) && Number.isFinite(Date.parse(raw)) ? Date.parse(raw) : null; })(report.generated_at || (kind === 'diff' ? report.after_captured_at : report.scanned_at_utc)),
       anchors: anchors,
       unknownAnchors: unknownAnchors,
       summary: summary,
@@ -385,13 +385,13 @@
       semanticExposure: profile === 'shameless' ? sanitizeExposure(report.semantic_exposure, (anthro.semantic_audit || {}).categories || []) : null,
       processState,
       tokenBill: kind === 'scan' ? sanitizeTokenBill(report.token_bill, anthro.model_pricing) : null,
-      readErrors: observations.filter(function (item) { return item[stateKey] === 'read_error'; }).length,
+      readErrors: observations.filter((item) => item[stateKey] === 'read_error').length,
     };
   }
 
   function describeCounts(counts) {
-    return DIFF_STATUSES.concat(SCAN_STATES).filter(function (key) { return counts[key]; })
-      .map(function (key) { return (DIFF_STATUS_LABEL[key] || SCAN_STATE_LABEL[key]) + ' ' + counts[key] + ' 项'; })
+    return DIFF_STATUSES.concat(SCAN_STATES).filter((key) => counts[key])
+      .map((key) => (DIFF_STATUS_LABEL[key] || SCAN_STATE_LABEL[key]) + ' ' + counts[key] + ' 项')
       .join('，');
   }
 
@@ -427,12 +427,12 @@
   function exposureLines(x) {
     return ['抽样 ' + x.files + ' 个文件 / ' + x.messages + ' 条用户消息 · 跳过 ' + x.skipped + ' · 读取失败 ' + x.readErrors,
       '中文消息占比 ' + percent(x.cjkRatio) + '（' + CJK_BAND_LABEL[x.cjkBand] + '）· 暴露面提示：' + EXPOSURE_LABEL[x.hint]]
-      .concat(x.hits.map(function (hit) { return hit.label + ' ×' + hit.count; }));
+      .concat(x.hits.map((hit) => hit.label + ' ×' + hit.count));
   }
 
   function networkSummary(q) {
-    var name = function (value) { return NETWORK_STATES[value] || value; };
-    var withCountry = function (state, code) { return name(state) + (code ? '（' + code + '）' : ''); };
+    var name = (value) => NETWORK_STATES[value] || value;
+    var withCountry = (state, code) => name(state) + (code ? '（' + code + '）' : '');
     return [
       '域名出口：' + name(q.domain_route_consistent),
       '出口地区：' + withCountry(q.region_support, q.egress_country) + ' · 时区：' + name(q.timezone_alignment),
@@ -443,7 +443,7 @@
   }
 
   function networkRows(q) {
-    return Object.keys(q.domains).map(function (host) {
+    return Object.keys(q.domains).map((host) => {
       var row = q.domains[host];
       return [host, NETWORK_STATES[row.http_state] || row.http_state, NETWORK_STATES[row.latency] || row.latency, row.country || '—', row.colo || '—'];
     });
@@ -506,7 +506,7 @@
     var shortName = code ? regionShortName(code) : '';
     var unsupported = !!(code && (['CN', 'HK', 'MO'].indexOf(code) !== -1 || network.region_support === 'unsupported'));
     var tzConflict = !!(network && (network.timezone_alignment === 'offset_diff' || network.timezone_alignment === 'cross_region_diff'));
-    var multiSignal = Array.isArray(clean.hits) && clean.hits.filter(function (h) { return h.count > 0; }).length >= 2;
+    var multiSignal = Array.isArray(clean.hits) && clean.hits.filter((h) => h.count > 0).length >= 2;
     var busted = !!(shortName && !unsupported && (regionConflict(network) || tzConflict || multiSignal));
     var greeting = !shortName ? ''
       : unsupported ? '你好，我的中国朋友'
@@ -525,14 +525,14 @@
   }
 
   function receiptCaption(model) {
-    var reg = model.regionGreeting ? '｜' + model.regionGreeting : '';
-    var qName = model.quadrant && model.quadrants && model.quadrants[model.quadrant] ? ' · ' + model.quadrants[model.quadrant] : '';
-    var head = model.bill
-      ? 'Claude 实测 · ' + model.bill.detail + ' · 回本 ' + model.bill.ratio + (model.bill.partial ? '（仅已计价部分）' : '') + (model.bill.tierName ? '｜' + model.bill.tierName : '') + qName + reg
-      : model.banned ? '刚被封号 · ' + (model.isFree ? '免费号 $0' : '实付 $' + formatMoney(model.bannedUsd || 0)) + qName + reg
-      : 'Claude 风控体检 · ' + model.envStatus + reg;
-    var quote = model.heroQuote ? '「' + model.heroQuote + '」' : '';
-    return [head, quote, '本机只读自查，0 上传：' + REPO_LABEL].filter(Boolean).join('\n');
+    var b = model.bill, qName = model.quadrant && model.quadrants && model.quadrants[model.quadrant];
+    return receipt.buildCaption({
+      source: 'local', kind: model.banned ? 'banned' : b ? 'bill' : 'scan', quote: model.heroQuote,
+      title: qName || model.envStatus, envStatus: model.envStatus, profile: model.profileLabel,
+      plan: model.banned ? model.bannedUsd : b && b.plan, usd: b && b.usd, ratio: b && b.ratio,
+      tierName: b && b.tierName, partial: !!(b && b.partial), free: !!model.isFree,
+      region: model.regionGreeting, holder: model.holder, host: REPO_LABEL,
+    });
   }
 
   function receiptFilename(ms) { return 'cloudmirror-receipt-' + receipt.beijingTime(ms).fileStamp + '.png'; }
@@ -628,7 +628,7 @@
 
   function reportShareModel(clean, rules) {
     var anthro = rules.vendors.anthropic;
-    var labels = new Map(anthro.out_of_band_blindspots.map(function (spot) { return [spot.id, spot.label]; }));
+    var labels = new Map(anthro.out_of_band_blindspots.map((spot) => [spot.id, spot.label]));
     var sections = [];
     var head = [];
     if (clean.date) head.push('采集日期 ' + clean.date);
@@ -639,15 +639,15 @@
 
     sections.push({
       heading: clean.kind === 'diff' ? '清理验身（前后对比）' : '本机持久锚点',
-      lines: TIERS.filter(function (tier) { return Object.keys(clean.summary[tier]).length; })
-        .map(function (tier) { return TIER_LABEL[tier] + '：' + describeCounts(clean.summary[tier]); }),
+      lines: TIERS.filter((tier) => Object.keys(clean.summary[tier]).length)
+        .map((tier) => TIER_LABEL[tier] + '：' + describeCounts(clean.summary[tier])),
     });
     if (clean.kind === 'diff') {
-      var notable = clean.anchors.filter(function (anchor) { return anchor.status !== 'UNCHANGED'; });
+      var notable = clean.anchors.filter((anchor) => anchor.status !== 'UNCHANGED');
       if (notable.length) {
         sections.push({
           heading: '未变化之外的项',
-          lines: notable.map(function (anchor) {
+          lines: notable.map((anchor) => {
             var extra = anchor.substatus ? '（' + SUBSTATUS_HINT[anchor.substatus] + '）' : '';
             return anchor.label + '〔' + TIER_LABEL[anchor.tier] + '〕：' + DIFF_STATUS_LABEL[anchor.status] + extra;
           }),
@@ -657,21 +657,21 @@
     sections.push({
       heading: '规则核对',
       lines: clean.hits.length
-        ? clean.hits.map(function (hit) { return hit.ruleId + ' ' + hit.title + (hit.category ? '（' + hit.category + '）' : '') + ' ×' + hit.count; })
+        ? clean.hits.map((hit) => hit.ruleId + ' ' + hit.title + (hit.category ? '（' + hit.category + '）' : '') + ' ×' + hit.count)
         : ['本报告没有记录规则命中；未查、失败不等于没看到。'],
     });
     if (clean.behaviorRhythm) sections.push({ heading: RHYTHM_TITLE, lines: rhythmLines(clean.behaviorRhythm).concat(RHYTHM_NOTE) });
     if (clean.semanticExposure) sections.push({ heading: SEMANTIC_TITLE, lines: exposureLines(clean.semanticExposure).concat(SEMANTIC_NOTE) });
     if (clean.networkQuality) {
-      sections.push({ heading: NETWORK_TITLE, lines: networkRows(clean.networkQuality).map(function (row) { return row.join(' · '); })
+      sections.push({ heading: NETWORK_TITLE, lines: networkRows(clean.networkQuality).map((row) => row.join(' · '))
         .concat(networkSummary(clean.networkQuality)) });
-      sections.push({ heading: NETWORK_BOUNDARY, lines: anthro.network_qc.blindspots.map(function (spot) { return spot.label; })
+      sections.push({ heading: NETWORK_BOUNDARY, lines: anthro.network_qc.blindspots.map((spot) => spot.label)
         .concat(anthro.network_qc.network_types.scope_note, NETWORK_CROSSCHECK) });
     }
     if (clean.blindspotIds.length) {
       sections.push({
         heading: '端外盲区（本机不可见）',
-        lines: clean.blindspotIds.map(function (id) { return labels.get(id); }),
+        lines: clean.blindspotIds.map((id) => labels.get(id)),
       });
     }
     return {
@@ -699,14 +699,14 @@
     if (model.displayHolder) out.push(model.displayHolder, '');
     else if (model.holder) out.push('持票人：' + model.holder, '');
     if (model.warning) out.push('> **' + model.warning + '**', '');
-    model.sections.forEach(function (section) {
+    model.sections.forEach((section) => {
       out.push('**' + section.heading + '**', '');
-      section.lines.forEach(function (line) { out.push('- ' + line); });
+      section.lines.forEach((line) => { out.push('- ' + line); });
       out.push('');
     });
     if (model.quadrants) out.push('象限印章：' + (model.quadrants[model.quadrant] || '资料不足，不盖章'),
       '上：环境清爽　下：环境显眼　｜　← 左：纯纯送钱　机房干冒烟 →', '');
-    model.footer.forEach(function (line) { out.push('> ' + line); });
+    model.footer.forEach((line) => { out.push('> ' + line); });
     return out.join('\n');
   }
 
@@ -720,17 +720,17 @@
     var context = canvas.getContext('2d');
     var inner = CARD_WIDTH - CARD_PAD * 2;
     var blocks = [];
-    var font = function (size, weight) { return (weight || 400) + ' ' + size + 'px "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif'; };
-    var push = function (text, style) {
+    var font = (size, weight) => (weight || 400) + ' ' + size + 'px "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif';
+    var push = (text, style) => {
       context.font = font(style.size, style.weight);
-      receipt.wrapTokens(context, text, inner).forEach(function (line) { blocks.push({ text: line, style: style }); });
+      receipt.wrapTokens(context, text, inner).forEach((line) => { blocks.push({ text: line, style: style }); });
     };
     push(model.title, { size: 24, weight: 700, gapBefore: 0 });
     push(model.subtitle, { size: 14, weight: 400, color: '#595959', gapBefore: 6 });
     if (model.warning) push('⚠ ' + model.warning, { size: 16, weight: 700, color: '#b42318', gapBefore: 14 });
-    model.sections.forEach(function (section) {
+    model.sections.forEach((section) => {
       push(section.heading, { size: 15, weight: 700, gapBefore: 22 });
-      section.lines.forEach(function (line) { push(line, { size: 15, weight: 400, color: '#262626', gapBefore: 4 }); });
+      section.lines.forEach((line) => { push(line, { size: 15, weight: 400, color: '#262626', gapBefore: 4 }); });
     });
     if (model.quadrants) {
       push('象限印章 · ' + (model.quadrants[model.quadrant] || '资料不足，暂不盖章'),
@@ -740,12 +740,12 @@
           style: { size: 17, weight: 700, color: key === model.quadrant ? '#fff9ed' : '#25221c', gapBefore: 0 } });
       });
     }
-    model.footer.forEach(function (line, index) {
+    model.footer.forEach((line, index) => {
       push(line, { size: 13, weight: 400, color: '#737373', gapBefore: index === 0 ? 26 : 6, rule: index === 0 });
     });
     if (model.qr) blocks.push({ qr: true, style: { gapBefore: 14, height: 96, color: '#1a1a1a', size: 13 } });
     var height = CARD_PAD;
-    blocks.forEach(function (block) {
+    blocks.forEach((block) => {
       if (block.qr) { height += block.style.gapBefore + block.style.height; return; }
       if (block.cell === undefined || block.cell % 2) height += (block.style.gapBefore || 0) + CARD_LINE;
     });
@@ -762,7 +762,7 @@
     if (!raw) return out;
     try {
       var parsed = JSON.parse(raw);
-      if (isPlainObject(parsed)) QUADRANT_ORDER.forEach(function (k) {
+      if (isPlainObject(parsed)) QUADRANT_ORDER.forEach((k) => {
         if (typeof parsed[k] === 'string' && parsed[k].startsWith('data:image/webp;base64,')) out[k] = parsed[k];
       });
     } catch (e) {}
@@ -821,7 +821,7 @@
     context.lineWidth = 2;
     context.strokeRect(1, 1, CARD_WIDTH - 2, layout.height - 2);
     var y = CARD_PAD;
-    layout.blocks.forEach(function (block) {
+    layout.blocks.forEach((block) => {
       y += block.style.gapBefore || 0;
       if (block.style.rule) {
         context.strokeStyle = '#a3a3a3';
@@ -862,7 +862,7 @@
 
   function el(doc, tag, attrs, children) {
     var node = doc.createElement(tag);
-    Object.keys(attrs || {}).forEach(function (key) {
+    Object.keys(attrs || {}).forEach((key) => {
       var value = attrs[key];
       if (value === null || value === undefined || value === false) return;
       if (key === 'className') node.className = value;
@@ -870,7 +870,7 @@
       else if (key.slice(0, 2) === 'on') node.addEventListener(key.slice(2).toLowerCase(), value);
       else node.setAttribute(key, value === true ? '' : value);
     });
-    var append = function (child) {
+    var append = (child) => {
       if (Array.isArray(child)) { child.forEach(append); return; }
       if (child !== null && child !== undefined && child !== false) node.appendChild(typeof child === 'string' ? doc.createTextNode(child) : child);
     };
@@ -902,8 +902,8 @@
     var clean = sanitizeReportForShare(result.report, result.kind, rules);
     var isDiff = result.kind === 'diff';
     var wrap = el(doc, 'div', { className: 'anchor-layers' });
-    TIERS.forEach(function (tier) {
-      var items = clean.anchors.filter(function (anchor) { return anchor.tier === tier; });
+    TIERS.forEach((tier) => {
+      var items = clean.anchors.filter((anchor) => anchor.tier === tier);
       if (!items.length) return;
       wrap.appendChild(el(doc, 'section', { className: 'layer' }, [
         el(doc, 'div', { className: 'layer-head' }, [
@@ -911,7 +911,7 @@
           el(doc, 'span', { className: 'muted', text: TIER_HINT[tier] }),
           el(doc, 'span', { className: 'layer-counts', text: describeCounts(clean.summary[tier]) }),
         ]),
-        el(doc, 'ul', { className: 'anchor-list' }, items.map(function (anchor) {
+        el(doc, 'ul', { className: 'anchor-list' }, items.map((anchor) => {
           var statusLabel = isDiff ? DIFF_STATUS_LABEL[anchor.status] : SCAN_STATE_LABEL[anchor.status];
           var uncollected = !isDiff && anchor.status === 'missing';
           var hint = isDiff ? DIFF_STATUS_HINT[anchor.status] : (uncollected ? '本档未采集：换用 --profile intrusive 可采集。' : SCAN_STATE_LABEL[anchor.status] + '：仅描述本地可读取状态。');
@@ -924,7 +924,7 @@
             el(doc, 'code', { className: 'anchor-id', text: anchor.id }),
             anchor.substatus ? el(doc, 'p', { className: 'substatus', text: SUBSTATUS_HINT[anchor.substatus] }) : null,
             el(doc, 'p', { className: 'muted small', text: hint }),
-            el(doc, 'p', { className: 'muted small' }, [rich(doc, anthro.anchors.filter(function (a) { return a.id === anchor.id; })[0].scope_note)]),
+            el(doc, 'p', { className: 'muted small' }, [rich(doc, anthro.anchors.filter((a) => a.id === anchor.id)[0].scope_note)]),
           ]);
         })),
       ]));
@@ -935,7 +935,7 @@
   function renderRhythm(doc, rhythm) {
     if (!rhythm) return null;
     var peak = Math.max.apply(null, rhythm.histogram.concat([1]));
-    var bars = rhythm.histogram.map(function (count, hour) {
+    var bars = rhythm.histogram.map((count, hour) => {
       const bar = el(doc, 'span', { className: 'bar' + (count ? '' : ' is-empty') + (hour >= 1 && hour <= 5 ? ' is-night' : ''),
         title: String(hour).padStart(2, '0') + ':00 ×' + count });
       bar.style.height = Math.round(count / peak * 100) + '%';
@@ -943,7 +943,7 @@
     });
     return el(doc, 'section', { className: 'panel rhythm' }, [
       el(doc, 'h3', { text: RHYTHM_TITLE }),
-      el(doc, 'ul', { className: 'network-summary' }, rhythmLines(rhythm).map(function (line) { return el(doc, 'li', {}, [badge(doc, 'badge-status', line)]); })),
+      el(doc, 'ul', { className: 'network-summary' }, rhythmLines(rhythm).map((line) => { return el(doc, 'li', {}, [badge(doc, 'badge-status', line)]); })),
       rhythm.found ? el(doc, 'div', { className: 'bars', role: 'img', 'aria-label': '24 小时修改时间分布' }, bars) : null,
       el(doc, 'p', { className: 'muted small', text: RHYTHM_NOTE }),
     ]);
@@ -953,10 +953,10 @@
     if (!exposure) return null;
     return el(doc, 'section', { className: 'panel semantic' }, [
       el(doc, 'h3', { text: SEMANTIC_TITLE }),
-      el(doc, 'ul', { className: 'network-summary' }, exposureLines(exposure).slice(0, 2).map(function (line) { return el(doc, 'li', {}, [badge(doc, 'badge-status', line)]); })),
+      el(doc, 'ul', { className: 'network-summary' }, exposureLines(exposure).slice(0, 2).map((line) => { return el(doc, 'li', {}, [badge(doc, 'badge-status', line)]); })),
       el(doc, 'table', { className: 'net-matrix' }, [
         el(doc, 'thead', {}, [el(doc, 'tr', {}, [el(doc, 'th', { scope: 'col', text: '白名单类别' }), el(doc, 'th', { scope: 'col', text: '命中消息数' })])]),
-        el(doc, 'tbody', {}, exposure.hits.map(function (hit) {
+        el(doc, 'tbody', {}, exposure.hits.map((hit) => {
           return el(doc, 'tr', {}, [el(doc, 'th', { scope: 'row', text: hit.label }), el(doc, 'td', { text: '×' + hit.count })]);
         })),
       ]),
@@ -968,23 +968,23 @@
     return el(doc, 'section', { className: 'panel network-qc' }, [
       el(doc, 'h3', { text: NETWORK_TITLE }),
       el(doc, 'div', { className: 'table-wrap' }, [el(doc, 'table', { className: 'net-matrix' }, [
-        el(doc, 'thead', {}, [el(doc, 'tr', {}, ['核心域名', 'HTTP 档位', '耗时', '国家码', '边缘节点'].map(function (label) {
+        el(doc, 'thead', {}, [el(doc, 'tr', {}, ['核心域名', 'HTTP 档位', '耗时', '国家码', '边缘节点'].map((label) => {
           return el(doc, 'th', { scope: 'col', text: label });
         }))]),
-        el(doc, 'tbody', {}, networkRows(quality).map(function (row) {
-          return el(doc, 'tr', {}, row.map(function (cell, index) {
+        el(doc, 'tbody', {}, networkRows(quality).map((row) => {
+          return el(doc, 'tr', {}, row.map((cell, index) => {
             return el(doc, index === 0 ? 'th' : 'td', { scope: index === 0 ? 'row' : null, text: cell });
           }));
         })),
       ])]),
-      el(doc, 'ul', { className: 'network-summary' }, networkSummary(quality).map(function (line) {
+      el(doc, 'ul', { className: 'network-summary' }, networkSummary(quality).map((line) => {
         return el(doc, 'li', {}, [badge(doc, 'badge-status', line)]);
       })),
       el(doc, 'p', { className: 'muted small', text: spec.region_policy.scope_note + ' 双栈探测绕过终端 HTTP 代理；也会提示代理与直连 IPv6 的跨国差异。' }),
       el(doc, 'aside', { className: 'boundary' }, [
         el(doc, 'h4', { text: NETWORK_BOUNDARY }),
         el(doc, 'p', { className: 'muted', text: spec.network_types.scope_note }),
-        el(doc, 'ul', {}, spec.blindspots.map(function (spot) { return el(doc, 'li', { text: spot.label }); })),
+        el(doc, 'ul', {}, spec.blindspots.map((spot) => { return el(doc, 'li', { text: spot.label }); })),
         el(doc, 'p', { className: 'muted', text: NETWORK_CROSSCHECK }),
       ]),
     ]);
@@ -996,39 +996,40 @@
   };
 
   function renderReport(doc, view, result, rules, actions, verified) {
+    const h = (tag, cls, text, kids) => el(doc, tag, { className: cls || null, text: text === 0 ? null : text }, kids);
     var body = view.querySelector('[data-slot="report-body"]');
     var notices = view.querySelector('[data-slot="report-notices"]');
     body.textContent = '';
     doc.getElementById('report-reset').hidden = !result;
     if (!result) {
-      body.appendChild(el(doc, 'div', { className: 'empty' }, [
-        el(doc, 'h2', { text: '还没有报告：两种方式把结果带进来' }),
-        el(doc, 'div', { className: 'empty-grid' }, [
-          el(doc, 'div', { className: 'empty-card' }, [
-            el(doc, 'h3', { text: '方式一：离线报告直接内嵌' }),
-            el(doc, 'p', { className: 'muted', text: '用 --report-html 生成的单文件报告会在本页内嵌脱敏结果，双击打开即停留在本视角。' }),
+      body.appendChild(h('div', 'empty', 0, [
+        h('h2', 0, '还没有报告：两种方式把结果带进来'),
+        h('div', 'empty-grid', 0, [
+          h('div', 'empty-card', 0, [
+            h('h3', 0, '方式一：离线报告直接内嵌'),
+            h('p', 'muted', '用 --report-html 生成的单文件报告会在本页内嵌脱敏结果，双击打开即停留在本视角。'),
           ]),
-          el(doc, 'div', { className: 'empty-card' }, [
-            el(doc, 'h3', { text: '方式二：拖入本地 JSON（纯内存解析，0 上传）' }),
-            el(doc, 'p', { className: 'muted', text: '先在终端生成报告，再把文件拖到下方虚线框，或点击选择文件（上限 2 MB）。' }),
-            el(doc, 'pre', { className: 'cli' }, [
-              el(doc, 'code', { text: 'python3 scripts/client_check.py --scan --offline --no-star-prompt > scan.json\npython3 scripts/client_check.py --scan --offline --no-star-prompt --profile intrusive > scan.json\npython3 scripts/client_check.py --snapshot before.json --no-star-prompt\npython3 scripts/client_check.py --diff before.json --no-star-prompt > diff.json' }),
+          h('div', 'empty-card', 0, [
+            h('h3', 0, '方式二：拖入本地 JSON（纯内存解析，0 上传）'),
+            h('p', 'muted', '先在终端生成报告，再把文件拖到下方虚线框，或点击选择文件（上限 2 MB）。'),
+            h('pre', 'cli', 0, [
+              h('code', 0, 'python3 scripts/client_check.py --scan --offline --no-star-prompt > scan.json\npython3 scripts/client_check.py --scan --offline --no-star-prompt --profile intrusive > scan.json\npython3 scripts/client_check.py --snapshot before.json --no-star-prompt\npython3 scripts/client_check.py --diff before.json --no-star-prompt > diff.json'),
             ]),
           ]),
         ]),
         actions.dropZone(),
-        el(doc, 'div', { className: 'demo-row' }, [
-          el(doc, 'span', { className: 'muted', text: '没有环境也想先看效果？' }),
-          el(doc, 'button', { type: 'button', className: 'btn', text: '载入演示报告：体检单', onClick: function () { actions.loadDemo('scan'); } }),
-          el(doc, 'button', { type: 'button', className: 'btn', text: '载入演示报告：清理验身单', onClick: function () { actions.loadDemo('diff'); } }),
+        h('div', 'demo-row', 0, [
+          h('span', 'muted', '没有环境也想先看效果？'),
+          el(doc, 'button', { type: 'button', className: 'btn', text: '载入演示报告：体检单', onClick: () => { actions.loadDemo('scan'); } }),
+          el(doc, 'button', { type: 'button', className: 'btn', text: '载入演示报告：清理验身单', onClick: () => { actions.loadDemo('diff'); } }),
         ]),
       ]));
       return;
     }
     var anthro = rules.vendors.anthropic;
     var clean = sanitizeReportForShare(result.report, result.kind, rules);
-    var labels = new Map(anthro.out_of_band_blindspots.map(function (spot) { return [spot.id, spot]; }));
-    var hits = new Map(clean.hits.map(function (hit) { return [hit.ruleId, hit]; }));
+    var labels = new Map(anthro.out_of_band_blindspots.map((spot) => [spot.id, spot]));
+    var hits = new Map(clean.hits.map((hit) => [hit.ruleId, hit]));
     const shareActions = el(doc, 'div', { className: 'share-actions' });
     const shareCard = el(doc, 'div', { className: 'share-card' });
     const shareText = el(doc, 'textarea', { className: 'copy-text', readonly: true, hidden: true, 'aria-label': '手动复制 Markdown' });
@@ -1108,29 +1109,29 @@
       if (!detailed) {
         shareCard.replaceChildren(
           posterImg,
-          el(doc, 'p', { className: 'small muted', text: '电脑右键图片即可复制粘贴到微信 / X（手机长按保存）' }),
-          el(doc, 'div', { className: 'sr-only' }, [
-            el(doc, 'strong', { text: safeModel.title }),
-            el(doc, 'span', { className: 'stamp-text' + (safeModel.verified ? ' is-verified' : ''), text: safeModel.subtitle }),
+          h('p', 'small muted', '电脑右键图片即可复制粘贴到微信 / X（手机长按保存）'),
+          h('div', 'sr-only', 0, [
+            h('strong', 0, safeModel.title),
+            h('span', 'stamp-text' + (safeModel.verified ? ' is-verified' : ''), safeModel.subtitle),
             (safeModel.displayHolder || safeModel.holder) ? el(doc, 'p', {
               className: 'holder-line' + (safeModel.regionHot ? ' is-hot' : ''),
               text: safeModel.displayHolder || ('持票人：' + safeModel.holder),
             }) : null,
-            el(doc, 'strong', { text: '风控环境状态：' + safeModel.envStatus + (safeModel.banned && safeModel.isFree ? ' · 免费号 $0' : '') }),
-            safeModel.bill ? el(doc, 'span', { text: '实测估算 $' + safeModel.bill.usd.toFixed(2) + ' · ' + safeModel.bill.detail + ' · 回本 ' + safeModel.bill.ratio + (safeModel.bill.tierName ? ' · ' + safeModel.bill.tierName : '') }) : null,
-            safeModel.heroQuote ? el(doc, 'p', { className: 'local-quote-hero', text: '「' + safeModel.heroQuote + '」' }) : null,
-            safeModel.quadrant && safeModel.quadrants ? el(doc, 'span', { className: 'stamped', text: '✓ ' + safeModel.quadrants[safeModel.quadrant] }) : null,
-            el(doc, 'p', { text: safeModel.shareLine }),
+            h('strong', 0, '风控环境状态：' + safeModel.envStatus + (safeModel.banned && safeModel.isFree ? ' · 免费号 $0' : '')),
+            safeModel.bill ? h('span', 0, '实测估算 $' + safeModel.bill.usd.toFixed(2) + ' · ' + safeModel.bill.detail + ' · 回本 ' + safeModel.bill.ratio + (safeModel.bill.tierName ? ' · ' + safeModel.bill.tierName : '')) : null,
+            safeModel.heroQuote ? h('p', 'local-quote-hero', '「' + safeModel.heroQuote + '」') : null,
+            safeModel.quadrant && safeModel.quadrants ? h('span', 'stamped', '✓ ' + safeModel.quadrants[safeModel.quadrant]) : null,
+            h('p', 0, safeModel.shareLine),
           ]),
         );
         paintPoster(safeModel);
       } else {
         shareCard.replaceChildren(...[
-          el(doc, 'div', { className: 'share-card-head' }, [el(doc, 'strong', { text: viewModel.title }), el(doc, 'span', { className: 'stamp-text', text: viewModel.subtitle })]),
-          viewModel.holder ? el(doc, 'p', { className: 'holder-line', text: '持票人：' + viewModel.holder }) : null,
-          viewModel.warning ? el(doc, 'p', { className: 'share-warning', text: viewModel.warning }) : null,
-          ...viewModel.sections.map((s) => el(doc, 'div', { className: 'share-section' }, [el(doc, 'strong', { text: s.heading }), ...s.lines.map((l) => el(doc, 'p', { text: l }))])),
-          el(doc, 'div', { className: 'share-footer' }, viewModel.footer.map((l) => el(doc, 'p', { text: l }))),
+          h('div', 'share-card-head', 0, [h('strong', 0, viewModel.title), h('span', 'stamp-text', viewModel.subtitle)]),
+          viewModel.holder ? h('p', 'holder-line', '持票人：' + viewModel.holder) : null,
+          viewModel.warning ? h('p', 'share-warning', viewModel.warning) : null,
+          ...viewModel.sections.map((s) => h('div', 'share-section', 0, [h('strong', 0, s.heading), ...s.lines.map((l) => h('p', 0, l))])),
+          el(doc, 'div', { className: 'share-footer' }, viewModel.footer.map((l) => h('p', 0, l))),
         ].filter(Boolean));
       }
       shareStatus.textContent = '';
@@ -1175,52 +1176,52 @@
       exportButton('💬 复制配文', () => copyTextFallback(receiptCaption(safeModel), '已复制配文')),
     );
 
-    body.appendChild(el(doc, 'div', { className: 'report-head' }, [
-      el(doc, 'p', { className: 'kicker', text: verified ? '本机报告 · LOCAL' : '离线载入 · 未验证来源' }),
-      el(doc, 'h2', { text: KIND_LABEL[result.kind] }),
+    body.appendChild(h('div', 'report-head', 0, [
+      h('p', 'kicker', verified ? '本机报告 · LOCAL' : '离线载入 · 未验证来源'),
+      h('h2', 0, KIND_LABEL[result.kind]),
       clean.profileLabel ? badge(doc, 'badge-profile profile-' + clean.profile, '档位：' + clean.profileLabel) : null,
-      el(doc, 'p', { className: 'plain-result', text: clean.kind === 'scan' ? PROCESS_SUMMARY[clean.processState] : '这是两次本机快照对比；不可比不等于没有变化。' }),
-      el(doc, 'p', { className: 'muted', text: '这份报告只说明看过哪些本机信号，不知道平台会怎么判。' }),
+      h('p', 'plain-result', clean.kind === 'scan' ? PROCESS_SUMMARY[clean.processState] : '这是两次本机快照对比；不可比不等于没有变化。'),
+      h('p', 'muted', '这份报告只说明看过哪些本机信号，不知道平台会怎么判。'),
     ]));
     const holderInput = el(doc, 'input', { id: 'local-receipt-holder', type: 'text', maxlength: '24', autocomplete: 'off', placeholder: '填昵称或 @ID，仅本地出图，不上传' });
     const updateHolder = () => { holder = sanitizeHolder(holderInput.value); updateCard(); };
     holderInput.addEventListener('input', updateHolder);
     holderInput.addEventListener('compositionend', updateHolder);
-    const holderLabel = el(doc, 'label', { className: 'holder-field', text: '小票署名（可选）' });
+    const holderLabel = h('label', 'holder-field', '小票署名（可选）');
     holderLabel.appendChild(holderInput);
     const regionToggle = clean.networkQuality && clean.networkQuality.egress_country ? (() => {
       const regionInput = el(doc, 'input', { id: 'local-show-region', type: 'checkbox' });
       regionInput.checked = true;
       regionInput.addEventListener('change', () => { regionOn = regionInput.checked; updateCard(); });
-      return el(doc, 'label', { className: 'region-toggle' }, [
-        regionInput, el(doc, 'span', {}, [
+      return h('label', 'region-toggle', 0, [
+        regionInput, h('span', 0, 0, [
           '小票印上出口地区称呼（不含 IP）',
-          el(doc, 'small', { className: 'region-hint-inline', text: '公开发群/X 可一键隐藏' }),
+          h('small', 'region-hint-inline', '公开发群/X 可一键隐藏'),
         ]),
       ]);
     })() : null;
-    const localFlags = el(doc, 'div', { className: 'local-flags' }, [
-      el(doc, 'label', {}, [bannedInput, '刚被封号（血本无归）']),
-      el(doc, 'label', {}, [freeInput, '免费号 $0']),
+    const localFlags = h('div', 'local-flags', 0, [
+      h('label', 0, 0, [bannedInput, '刚被封号（血本无归）']),
+      h('label', 0, 0, [freeInput, '免费号 $0']),
       quoteButton,
     ]);
-    const safeBar = el(doc, 'p', { className: 'safe-bar', text: '发群安全已确认：0 IP · 0 硬件码 · 0 路径 · 0 进程名 · 0 聊天正文' });
-    body.appendChild(el(doc, 'div', { className: 'share-grid' }, [shareCard, el(doc, 'div', { className: 'share-side' }, [
-      el(doc, 'h3', { text: 'CLAUDE 风控体检小票' }),
+    const safeBar = h('p', 'safe-bar', '发群安全已确认：0 IP · 0 硬件码 · 0 路径 · 0 进程名 · 0 聊天正文');
+    body.appendChild(h('div', 'share-grid', 0, [shareCard, h('div', 'share-side', 0, [
+      h('h3', 0, 'CLAUDE 风控体检小票'),
       safeBar,
-      el(doc, 'p', { className: 'muted small', text: '此处只生成脱敏安全版小票，放心发微信群 / 飞书 / X。自留明细已收进下方折叠区，防止误发。' }),
+      h('p', 'muted small', '此处只生成脱敏安全版小票，放心发微信群 / 飞书 / X。自留明细已收进下方折叠区，防止误发。'),
       localFlags, holderLabel, regionToggle, shareActions, shareStatus, shareText,
     ])]));
     costPanel.append(
       el(doc, 'p', { className: 'kicker', text: bill ? `锦上添花 · 近 ${bill.window} 天 · 本地 Claude Code` : '封号战损套餐（用来算亏了多少）' }),
-      bill ? el(doc, 'h3', { text: '等值 API 费用 ' + usd(bill.usd) }) : null,
+      bill ? h('h3', 0, '等值 API 费用 ' + usd(bill.usd)) : null,
       ratioText, planButtons,
-      el(doc, 'div', { className: 'cost-extra' }, [
-        el(doc, 'label', {}, [appleInput, 'Apple 税 ×1.25']),
-        el(doc, 'label', {}, ['额外配套 +$', extraInput, '/月']),
+      h('div', 'cost-extra', 0, [
+        h('label', 0, 0, [appleInput, 'Apple 税 ×1.25']),
+        h('label', 0, 0, ['额外配套 +$', extraInput, '/月']),
       ]),
       bill ? el(doc, 'p', { className: 'muted small', text: `参考价估算，不是订阅实扣｜${bill.responses} 条去重响应 · ${bill.tokens.toFixed(2)} M token · ${bill.unpriced} 条未计价 · ${bill.errors} 个读取异常或超限文件。` }) : null,
-      bill && bill.responses === 0 ? el(doc, 'p', { className: 'small', text: '没有可用响应，不代表实际用量为零。' }) : null,
+      bill && bill.responses === 0 ? h('p', 'small', '没有可用响应，不代表实际用量为零。') : null,
     );
     body.appendChild(costPanel);
     updateCard();
@@ -1235,36 +1236,36 @@
       techStatus.textContent = shareStatus.textContent;
     });
     const downloadDetailBtn = exportButton('下载明细 PNG', () => actions.downloadPng(reportShareModel(clean, rules), 'cloudmirror-detail.png'));
-    const technical = el(doc, 'details', { className: 'technical' }, [
-      el(doc, 'summary', { text: '展开看技术依据与自留明细（含环境信息，请勿发群）' }),
-      el(doc, 'div', { className: 'tech-details-actions' }, [detailsToggle, copyMdBtn, downloadDetailBtn, techStatus]),
-      el(doc, 'div', { className: 'badges' }, [
+    const technical = h('details', 'technical', 0, [
+      h('summary', 0, '展开看技术依据与自留明细（含环境信息，请勿发群）'),
+      h('div', 'tech-details-actions', 0, [detailsToggle, copyMdBtn, downloadDetailBtn, techStatus]),
+      h('div', 'badges', 0, [
         clean.date ? badge(doc, 'badge-date', '采集 ' + clean.date) : null,
         clean.toolVersion ? badge(doc, 'badge-version', '工具 ' + clean.toolVersion) : null,
         badge(doc, 'badge-version', '规则库 ' + (clean.rulesVersion || '未知')),
       ]),
     ]);
     body.appendChild(technical);
-    if (bill) technical.append(el(doc, 'p', { text: '模型家族费用（USD） · ' + anthro.model_pricing.pricing_as_of + '〔证据 ' + anthro.model_pricing.evidence_level + '〕' }),
-      el(doc, 'p', { text: anthro.model_pricing.source_note }),
-      el(doc, 'ul', {}, Object.entries(bill.family).map(([key, value]) => el(doc, 'li', { text: key + ': ' + usd(value) }))));
-    technical.appendChild(el(doc, 'h3', { className: 'block-title', text: result.kind === 'diff' ? '分层锚点对比' : '本机持久锚点' }));
+    if (bill) technical.append(h('p', 0, '模型家族费用（USD） · ' + anthro.model_pricing.pricing_as_of + '〔证据 ' + anthro.model_pricing.evidence_level + '〕'),
+      h('p', 0, anthro.model_pricing.source_note),
+      el(doc, 'ul', {}, Object.entries(bill.family).map(([key, value]) => h('li', 0, key + ': ' + usd(value)))));
+    technical.appendChild(h('h3', 'block-title', result.kind === 'diff' ? '分层锚点对比' : '本机持久锚点'));
     technical.appendChild(renderAnchors(doc, result, rules));
-    [renderRhythm(doc, clean.behaviorRhythm), renderExposure(doc, clean.semanticExposure)].forEach(function (panel) { if (panel) technical.appendChild(panel); });
+    [renderRhythm(doc, clean.behaviorRhythm), renderExposure(doc, clean.semanticExposure)].forEach((panel) => { if (panel) technical.appendChild(panel); });
     if (clean.networkQuality) technical.appendChild(renderNetwork(doc, clean.networkQuality, anthro.network_qc));
     if (result.kind === 'diff') {
-      technical.appendChild(el(doc, 'details', { className: 'legend' }, [
-        el(doc, 'summary', { text: '五态徽章含义（点开）' }),
-        el(doc, 'ul', {}, DIFF_STATUSES.map(function (status) {
-          return el(doc, 'li', {}, [badge(doc, 'badge-state state-' + status.toLowerCase(), DIFF_STATUS_LABEL[status]), ' ' + DIFF_STATUS_HINT[status]]);
+      technical.appendChild(h('details', 'legend', 0, [
+        h('summary', 0, '五态徽章含义（点开）'),
+        el(doc, 'ul', {}, DIFF_STATUSES.map((status) => {
+          return h('li', 0, 0, [badge(doc, 'badge-state state-' + status.toLowerCase(), DIFF_STATUS_LABEL[status]), ' ' + DIFF_STATUS_HINT[status]]);
         })),
       ]));
     }
-    technical.appendChild(el(doc, 'h3', { className: 'block-title', text: '规则核对' }));
-    technical.appendChild(el(doc, 'ul', { className: 'hit-list' }, anthro.rules.map(function (rule) {
+    technical.appendChild(h('h3', 'block-title', '规则核对'));
+    technical.appendChild(el(doc, 'ul', { className: 'hit-list' }, anthro.rules.map((rule) => {
       var hit = hits.get(rule.id);
-      return el(doc, 'li', { className: 'hit' + (hit ? ' is-hit' : '') }, [
-        el(doc, 'span', { className: 'hit-name', text: rule.id + ' ' + rule.title }),
+      return h('li', 'hit' + (hit ? ' is-hit' : ''), 0, [
+        h('span', 'hit-name', rule.id + ' ' + rule.title),
         hit ? badge(doc, 'badge-state state-changed', (hit.category ? hit.category + ' · ' : '') + '×' + hit.count)
           : badge(doc, 'badge-state', rule.id === 'R1' && clean.kind === 'scan' ? PROCESS_SUMMARY[clean.processState].split('：')[0]
             : ['R2', 'R3', 'R4'].indexOf(rule.id) !== -1 ? '见上方锚点/网络明细'
@@ -1274,10 +1275,10 @@
       ]);
     })));
 
-    var blindspots = el(doc, 'aside', { className: 'boundary' }, [
-      el(doc, 'h3', { className: 'boundary-title', text: '端外盲区：本机脚本量不到的部分' }),
-      el(doc, 'p', { className: 'muted', text: '以下各项由服务端或其它设备持有，客户端全绿也不能推出免封。' }),
-      el(doc, 'ul', {}, clean.blindspotIds.map(function (id) { return el(doc, 'li', { text: labels.get(id).label }); })),
+    var blindspots = h('aside', 'boundary', 0, [
+      h('h3', 'boundary-title', '端外盲区：本机脚本量不到的部分'),
+      h('p', 'muted', '以下各项由服务端或其它设备持有，客户端全绿也不能推出免封。'),
+      el(doc, 'ul', {}, clean.blindspotIds.map((id) => { return h('li', 0, labels.get(id).label); })),
     ]);
     technical.appendChild(blindspots);
     notices.textContent = '';
@@ -1285,7 +1286,7 @@
 
   function dropZone(doc, actions) {
     var input = el(doc, 'input', { type: 'file', accept: '.json,application/json', className: 'file-input', id: 'report-file' });
-    input.addEventListener('change', function () {
+    input.addEventListener('change', () => {
       if (input.files && input.files[0]) actions.loadFile(input.files[0]);
       input.value = '';
     });
@@ -1294,9 +1295,9 @@
       el(doc, 'strong', { text: '把 --scan / --diff 的 JSON 拖到这里，或点击选择文件' }),
       el(doc, 'span', { className: 'muted', text: '只在浏览器内存里解析，不会上传；超过 2 MB 或格式不支持的文件会被直接拒绝。' }),
     ]);
-    zone.addEventListener('dragover', function (event) { event.preventDefault(); zone.classList.add('is-dragover'); });
-    zone.addEventListener('dragleave', function () { zone.classList.remove('is-dragover'); });
-    zone.addEventListener('drop', function (event) {
+    zone.addEventListener('dragover', (event) => { event.preventDefault(); zone.classList.add('is-dragover'); });
+    zone.addEventListener('dragleave', () => { zone.classList.remove('is-dragover'); });
+    zone.addEventListener('drop', (event) => {
       event.preventDefault();
       zone.classList.remove('is-dragover');
       if (event.dataTransfer && event.dataTransfer.files && event.dataTransfer.files[0]) actions.loadFile(event.dataTransfer.files[0]);
@@ -1340,20 +1341,20 @@
       memeSrc: (key) => memeSrcs[key] || null,
       dropZone: () => dropZone(doc, reportActions),
       loadDemo: (kind) => showReport(validateOne(rules.report_examples[kind])),
-      loadFile: function (file) {
+      loadFile: (file) => {
         if (file.size > MAX_REPORT_BYTES) return showError(tooLargeError(file.size).error);
         file.text().then((text) => showReport(validateReportInput(text)),
           () => showError(invalid('read_failed', '无法读取此文件。').error));
       },
       renderPng: async (model) => drawShareCard(model, await readyMeme(model)),
-      downloadPng: async function (model, filename) {
+      downloadPng: async (model, filename) => {
         const meme = await readyMeme(model);
         var link = el(doc, 'a', { href: drawShareCard(model, meme), download: filename });
         doc.body.appendChild(link);
         link.click();
         link.remove();
       },
-      copyPng: async function (model) {
+      copyPng: async (model) => {
         if (!global.navigator.clipboard?.write || typeof global.ClipboardItem !== 'function') return false;
         const meme = await readyMeme(model);
         const url = drawShareCard(model, meme);
@@ -1364,7 +1365,7 @@
           return false;
         }
       },
-      previewPng: async function (model) {
+      previewPng: async (model) => {
         opener = doc.activeElement;
         const meme = await readyMeme(model);
         image.src = drawShareCard(model, meme);
@@ -1387,7 +1388,7 @@
     doc.addEventListener('keydown', (event) => {
       if (event.key === 'Escape' && preview.classList.contains('is-open')) closePreview();
     });
-    doc.getElementById('report-reset').addEventListener('click', function () {
+    doc.getElementById('report-reset').addEventListener('click', () => {
       closePreview();
       banner.hidden = true;
       reportView.querySelector('[data-slot="report-notices"]').textContent = '';
@@ -1402,24 +1403,24 @@
   }
 
   if (typeof document !== 'undefined') {
-    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function () { initDocument(document); });
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => { initDocument(document); });
     else initDocument(document);
   }
 
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = {
-      evaluateSimulator: evaluateSimulator,
-      validateReportInput: validateReportInput,
-      sanitizeReportForShare: sanitizeReportForShare,
-      sanitizeHolder: sanitizeHolder,
-      regionGreeting: regionGreeting,
-      buildShareCardModel: buildShareCardModel,
-      renderShareMarkdown: renderShareMarkdown,
-      receiptCaption: receiptCaption,
-      selectMemeKey: selectMemeKey,
-      computeMonthlyCost: computeMonthlyCost,
-      computePowerTier: computePowerTier,
-      MAX_REPORT_BYTES: MAX_REPORT_BYTES,
+      evaluateSimulator,
+      validateReportInput,
+      sanitizeReportForShare,
+      sanitizeHolder,
+      regionGreeting,
+      buildShareCardModel,
+      renderShareMarkdown,
+      receiptCaption,
+      selectMemeKey,
+      computeMonthlyCost,
+      computePowerTier,
+      MAX_REPORT_BYTES,
     };
   }
 })(typeof window !== 'undefined' ? window : globalThis);

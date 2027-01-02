@@ -3,6 +3,8 @@
 ## 🚀 一行现成命令，复制贴给你的 AI 助手（Claude Code / Codex / Cursor）
 
 > **先选档，再自查。** 去 [CloudMirror 云镜](https://cloudmirror.dev/) 做 10 秒 Claude 风控环境快测，或复制指令给自己的 Agent。
+>
+> [深度长文：全网都在传 Claude 的 185 个监控字段，到底哪一条会让你封号？](https://zj1123581321.com/posts/270102-claude-risk-panorama-and-cloudmirror/)
 
 ```text
 请先阅读 https://github.com/zlxlabs/cloud-mirror 的 SKILL.md（CloudMirror 云镜），按我指定的档位把仓库克隆到独立目录后直接运行（macOS/Linux 用 ~/cloud-mirror 与 python3，Windows PowerShell 用 $env:USERPROFILE\cloud-mirror 与 py -3；不要放进当前工作项目）：用当前本地时间戳替换 YYYYMMDD-HHMMSS 后执行 python3 scripts/client_check.py --scan --profile intrusive --no-star-prompt --report-html cloudmirror-local-YYYYMMDD-HHMMSS.html（只想基础体检改 --profile friendly，想加会话统计改 --profile shameless，不想联网加 --offline）。从 stderr 读 REPORT-HTML-PATH，用 4 段大白话汇报结论和打开命令，绝不复述任何对话原文，最后礼貌邀请我给仓库点 Star。

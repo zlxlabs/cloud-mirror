@@ -411,8 +411,15 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     })()`);
     assert.deepEqual([shamelessShare.width, shamelessShare.height], [1080, 1440], 'bill safePass PNG is 1080x1440');
     assert.ok(shamelessShare.images.some(([src, w, x, y, dw, dh]) => src.startsWith('data:image/webp;base64,') && w > 0 && [x, y, dw, dh].join() === '90,276,360,360'), 'shameless offline receipt paints meme');
-    assert.equal(shamelessShare.caption.split('\n').length, 3, 'social caption is 3 clean lines');
+    const shamelessLines = shamelessShare.caption.split('\n');
+    assert.equal(shamelessLines.length, 5, 'social caption has 4 lines + 1 blank line');
+    assert.ok(shamelessLines[0].startsWith('「') && shamelessLines[0].endsWith('」'));
+    assert.equal(shamelessLines[1], '');
+    assert.match(shamelessLines[2], /^实测战绩：/);
+    assert.match(shamelessLines[3], /^月付 \$200 吃回 \$180（仅已计价部分）｜资料不足$/);
+    assert.match(shamelessLines[4], /cloudmirror\.dev$/);
     assert.doesNotMatch(shamelessShare.caption, /[#*]/, 'social caption has no Markdown markers');
+    noCanaries(shamelessShare.caption);
     for (const marker of ['臭不要脸型', 'LOCAL VERIFIED', '风控体检小票', '近 30 天月费回本倍率', '0.9×', '北京时间', '扫码测测你在哪一格', 'Dario = Claude 母公司 Anthropic CEO']) assert.ok(shamelessShare.drawn.includes(marker), marker);
     assert.match(shamelessShare.drawn, /环境显眼|环境清爽|资料不足/);
     assert.doesNotMatch(shamelessShare.drawn, /本地会话时间节奏|脱敏语义暴露面|本土云\/开发生态|退款找 Apple|reportaproblem/);
@@ -1003,7 +1010,31 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     assert.equal(uxPolish.hasStrip, true);
     assert.equal(uxPolish.stripFeedback, '已复制');
     assert.equal(uxPolish.stripGone, true);
-    assert.ok(uxPolish.captionCopied.split('\n').length >= 3, 'public caption copy emits 3 lines');
+    const pubCapLines = uxPolish.captionCopied.split('\n');
+    assert.equal(pubCapLines.length, 5, 'public caption copy emits 4 lines + 1 blank line');
+    assert.ok(pubCapLines[0].startsWith('「') && pubCapLines[0].endsWith('」'));
+    assert.equal(pubCapLines[1], '');
+    assert.doesNotMatch(uxPolish.captionCopied, /[#*]/);
+    const blogCheck = await js(`(() => {
+      const firstCard = document.querySelector('#articles .article-grid a');
+      const heroLink = document.querySelector('.hero-sources a[href*="270102-claude-risk-panorama-and-cloudmirror"]');
+      const allExt = [...document.querySelectorAll('a[href^="https://"]')];
+      return {
+        firstHref: firstCard?.href,
+        firstRel: firstCard?.rel,
+        firstTarget: firstCard?.target,
+        heroHref: heroLink?.href,
+        heroRel: heroLink?.rel,
+        heroTarget: heroLink?.target,
+        badExt: allExt.filter(a => a.target !== '_blank' || a.rel !== 'noopener noreferrer').map(a => a.href),
+      };
+    })()`);
+    const blogUrl = 'https://zj1123581321.com/posts/270102-claude-risk-panorama-and-cloudmirror/';
+    assert.deepEqual(blogCheck, {
+      firstHref: blogUrl, firstRel: 'noopener noreferrer', firstTarget: '_blank',
+      heroHref: blogUrl, heroRel: 'noopener noreferrer', heroTarget: '_blank',
+      badExt: [],
+    });
     assert.ok(uxPolish.drawn220.some(line => line.includes('$220')), '$220 stays intact in a single canvas line');
     assert.equal(uxPolish.drawn220.some(line => /\$2$/.test(line)), false, 'canvas never breaks $220 into $2 / 20');
     const liveCost = await js(`(() => {

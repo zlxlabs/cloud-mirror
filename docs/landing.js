@@ -237,7 +237,20 @@
     model.regionGreeting = greet;
     model.regionHot = region === 'CN' || (!!regionName && busted);
     model.displayHolder = greet && model.holder ? `${greet} · 持票人：${model.holder}` : greet || (model.holder ? `持票人：${model.holder}` : '');
-    if (model.holder) model.shares = model.shares.map((share) => `${model.holder}｜${share}`);
+    model.shares[0] = receipt.buildCaption({
+      source: 'public',
+      kind: model.banned ? 'banned' : model.freeAccount ? 'prospect' : 'bill',
+      quote: model.quote,
+      title: model.title,
+      envStatus: model.envChip,
+      plan: model.usd || 0,
+      ratio: model.heroValue,
+      tierName: model.tierName,
+      free: model.freeAccount && !model.legacyBanned,
+      region: model.regionGreeting,
+      holder: model.holder,
+      host,
+    });
     return model;
   }
 
@@ -318,11 +331,8 @@
     const heroMap = { lv0: '< 0.3×', lv1: '0.3–1×', lv2: '1–3×', lv3: '3–6×', lv4: '6–12×', lv5: '12–25×', lv6: '25–50×', lv7: '≥ 50×' };
     const uKey = USAGE_ALIAS[usage] || usage;
     const heroRatio = heroMap[uKey] || '1–3×';
-    const headline = banned ? `刚被封号（${freeAccount ? '免费号 $0' : `月付 $${money(cost.totalUsd)}`}），先来看看踩没踩雷`
-      : freeAccount ? '还没上车 Claude，先摸了遍环境坑'
-      : `Claude Code 月付 $${money(cost.totalUsd)}｜自估 ${heroRatio}｜${tierName}`;
     const shares = [
-      `${headline}\n「${quote}」\n自查：${host}`,
+      '',
       `${ticket}｜${title}${banned || freeAccount ? '' : '｜' + heroRatio}\n「${quote}」\n${host}`,
       `${ticket} · ${title}\n${quote}\nSelf-check: ${host} #ClaudeCode`,
     ];
@@ -330,7 +340,7 @@
     const heroValue = banned ? (freeAccount ? '$0 秒封' : (cost.totalUsd > 0 ? `血亏 $${money(cost.totalUsd)}` : '已封号'))
       : freeAccount ? '$0 观望' : heroRatio;
     return { key, memeKey, stampedKey, title, quote, note, ticket, usd, tierName, envChip, envRow: row, envPending, environment, paid, advice, shares,
-      isExample: !!(opt.isExample), appleTax: !freeAccount && cost.appleTax, costChip, heroValue, banned, freeAccount };
+      isExample: !!(opt.isExample), appleTax: !freeAccount && cost.appleTax, costChip, heroValue, banned, freeAccount, legacyBanned };
   }
 
   function renderReceipt(model, quadrants, qr, meme) {
