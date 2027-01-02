@@ -49,7 +49,7 @@ def copy_skill(root, directory):
         'scripts/install_skill.py', 'scripts/behavior_check.py', 'scripts/sync_docs_data.py',
         'docs/report.html', 'docs/styles.css', 'docs/data.js', 'docs/app.js',
     )]
-    for part, pattern in (('scripts/cloudmirror', '*.py'), ('rules', '*.json'), ('references', '*.md')):
+    for part, pattern in (('scripts/cloudmirror', '*.py'), ('rules', '*.json'), ('references', '*.md'), ('docs/memes', '*.webp')):
         files.extend(path.relative_to(root) for path in (root / part).glob(pattern) if not path.name.startswith('.'))
     for relative in files:
         source = root / relative

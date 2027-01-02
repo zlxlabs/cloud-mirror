@@ -142,13 +142,24 @@ class PrivacyTests(unittest.TestCase):
         self.assertNotRegex(html, r'https?://|a7s\.ai')
         self.assertNotIn('Dario 的算力自助餐厅', html)
         data = re.search(r'<script id="cloudmirror-report-data" type="application/json">(.*?)</script>', html, re.S)[1]
-        self.assertEqual(html.count('</script>'), 3, 'only document-generated closing tags are allowed')
+        memes_raw = re.search(r'<script id="cloudmirror-memes" type="application/json">(.*?)</script>', html, re.S)[1]
+        self.assertEqual(html.count('</script>'), 4, 'only document-generated closing tags are allowed')
         self.assertNotIn('<img onerror', html)
         self.assertNotRegex(data, r'[<>&\u2028\u2029]')
+        self.assertNotRegex(memes_raw, r'[<>&\u2028\u2029]')
         self.assertEqual(json.loads(data)['fixture'], ATTACK)
+        memes = json.loads(memes_raw)
+        self.assertEqual(set(memes), {'steady_under', 'steady_over', 'check_under', 'check_over'})
+        for key, uri in memes.items():
+            self.assertTrue(uri.startswith('data:image/webp;base64,'), key)
+        self.assertIn('class="brand-icon"', html)
         for name in ('styles.css', 'data.js', 'app.js'):
             self.assertIn((self.assets / name).read_text(encoding='utf-8'), html)
         self.assertNotRegex(html, r'<(?:script|link)\b[^>]*(?:src|href)=')
+        (self.assets / 'memes/check_under.webp').unlink()
+        with self.assertRaisesRegex(engine.InputError, 'HTML-ASSET-UNREADABLE: memes/check_under.webp'):
+            output.render_offline_html(report, self.assets)
+        shutil.copyfile(ROOT / 'docs/memes/check_under.webp', self.assets / 'memes/check_under.webp')
         (self.assets / 'app.js').write_text('/* </ScRiPt><img> */', encoding='utf-8')
         with self.assertRaisesRegex(engine.InputError, 'HTML-ASSET-UNSAFE'):
             output.render_offline_html(report, self.assets)
@@ -159,6 +170,7 @@ class PrivacyTests(unittest.TestCase):
         template = self.assets / 'report.html'
         document = template.read_text(encoding='utf-8')
         for broken in (document.replace('id="cloudmirror-report-data"', 'id="other"'),
+                       document.replace('id="cloudmirror-memes"', 'id="other-memes"'),
                        document + '<script src="data.js"></script>'):
             with self.subTest(length=len(broken)):
                 template.write_text(broken, encoding='utf-8')

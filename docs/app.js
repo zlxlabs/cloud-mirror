@@ -670,7 +670,23 @@
     return { canvas: canvas, context: context, blocks: blocks, height: Math.ceil(height), font: font };
   }
 
-  function drawLocalReceipt(model) {
+  function selectMemeKey(model) {
+    return model.quadrant || (model.envRow === 'steady' ? 'steady_under' : 'check_under');
+  }
+
+  function parseEmbeddedMemes(raw) {
+    var out = {};
+    if (!raw) return out;
+    try {
+      var parsed = JSON.parse(raw);
+      if (isPlainObject(parsed)) QUADRANT_ORDER.forEach(function (k) {
+        if (typeof parsed[k] === 'string' && parsed[k].startsWith('data:image/webp;base64,')) out[k] = parsed[k];
+      });
+    } catch (e) {}
+    return out;
+  }
+
+  function drawLocalReceipt(model, meme) {
     var W = 1080, H = 1440, ink = '#25221c', red = '#a52e1c', muted = '#5c5244', paper = '#f9f0dc';
     var canvas = document.createElement('canvas');
     canvas.width = W;
@@ -752,73 +768,53 @@
 
     dashRule(274);
 
-    // Main visual block: coarse-grained risk check conclusion
     var accent = model.envRow === 'check' ? red : model.envRow === 'steady' ? '#1f6f43' : '#7b6f5e';
-    ctx.fillStyle = '#fff9ed';
-    ctx.strokeStyle = '#b5a48b';
-    ctx.lineWidth = 2;
-    ctx.fillRect(90, 300, 900, 260);
-    ctx.strokeRect(90, 300, 900, 260);
-    ctx.fillStyle = accent;
-    ctx.fillRect(90, 300, 8, 260);
-
-    put(model.kind === 'diff' ? '本机快照前后对比摘要 · 粗粒度脱敏' : '本机风控体检结论 · 粗粒度脱敏摘要', 24, 126, 346, muted, 600, 830);
-    put(model.envStatus, 68, 126, 438, accent, 800, 490);
-    ctx.strokeStyle = '#d5c6ae';
-    ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(640, 366); ctx.lineTo(640, 476); ctx.stroke();
-    put('完成核查', 23, 668, 396, muted, 600, 290);
-    put(model.doneCount + ' 项', 48, 668, 456, ink, 800, 290);
-    put('不带环境明细', 20, 668, 488, muted, 500, 290);
-    put(model.envHint, 21, 126, 514, ink, 500, 830);
-    put('档位：' + model.profileLabel + ' · 不含国家/机房/进程/IP/路径/对话明细', 19, 126, 545, muted, 500, 830);
-
-    // Compact secondary strip: optional 30-day bill bonus
-    var stripH = model.bill ? 92 : 66;
-    ctx.fillStyle = '#f2e8d4';
-    ctx.fillRect(90, 582, 900, stripH);
-    ctx.save();
-    ctx.strokeStyle = '#b5a48b';
-    ctx.lineWidth = 1.5;
-    ctx.setLineDash([7, 5]);
-    ctx.strokeRect(90, 582, 900, stripH);
-    ctx.restore();
+    var hasMeme = !!(meme && meme.complete && meme.naturalWidth > 0);
+    var box = function (x, y, w, h, f, s, lw) {
+      if (f) { ctx.fillStyle = f; ctx.fillRect(x, y, w, h); }
+      if (s) { ctx.strokeStyle = s; ctx.lineWidth = lw || 2; ctx.strokeRect(x, y, w, h); }
+    };
+    var eyebrowText = model.kind === 'diff' ? '本机快照前后对比摘要 · 粗粒度脱敏' : '本机风控体检结论 · 粗粒度脱敏摘要';
+    var noDetail = '不含国家/机房/进程/IP/路径/对话明细';
+    var bx = hasMeme ? 436 : 90, by = hasMeme ? 296 : 300, bw = hasMeme ? 554 : 900, bh = hasMeme ? 320 : 260, tx = bx + (hasMeme ? 30 : 36);
+    if (hasMeme) {
+      ctx.drawImage(meme, 90, 296, 320, 320); box(90, 296, 320, 320, 0, ink, 2.5);
+      if (!model.quadrant) { box(90, 572, 320, 44, 'rgba(37,34,28,.82)'); ctx.textAlign = 'center'; put('待补核查 · 示例配图', 20, 250, 601, paper, 700, 300); ctx.textAlign = 'left'; }
+    }
+    box(bx, by, bw, bh, '#fff9ed', '#b5a48b'); box(bx, by, 8, bh, accent);
+    put(eyebrowText, hasMeme ? 20 : 24, tx, hasMeme ? 338 : 346, muted, 600, hasMeme ? 500 : 830);
+    put(model.envStatus, hasMeme ? 60 : 68, tx, hasMeme ? 414 : 438, accent, 800, 490);
+    if (hasMeme) {
+      put('完成核查 ' + model.doneCount + ' 项', 28, tx, 464, ink, 700, 500);
+      putWrapped(model.envHint, 19, tx, 502, ink, 500, 500, 1.35);
+      put('档位：' + model.profileLabel, 18, tx, 564, muted, 600, 500);
+      put(noDetail, 18, tx, 592, muted, 500, 500);
+    } else {
+      ctx.strokeStyle = '#d5c6ae'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(640, 366); ctx.lineTo(640, 476); ctx.stroke();
+      put('完成核查', 23, 668, 396, muted, 600, 290); put(model.doneCount + ' 项', 48, 668, 456, ink, 800, 290); put('不带环境明细', 20, 668, 488, muted, 500, 290);
+      put(model.envHint, 21, tx, 514, ink, 500, 830); put('档位：' + model.profileLabel + ' · ' + noDetail, 19, tx, 545, muted, 500, 830);
+    }
+    var stripY = hasMeme ? 636 : 582, stripH = model.bill ? 90 : 66;
+    box(90, stripY, 900, stripH, '#f2e8d4');
+    ctx.save(); ctx.setLineDash([7, 5]); box(90, stripY, 900, stripH, 0, '#b5a48b', 1.5); ctx.restore();
     if (model.bill) {
       var b = model.bill;
-      put('锦上添花 · 近 ' + b.window + ' 天回本账单', 22, 116, 619, ink, 700, 410);
-      put('本机可读 API 等值估算（不含网页/手机）' + (b.partial ? ' · 含未计价样本' : ''), 18, 116, 652, muted, 500, 430);
-      ctx.textAlign = 'right';
-      put('$' + b.usd.toFixed(2) + ' / 月费 $' + b.plan + ' · ' + b.ratio, 29, 964, 639, red, 800, 410);
-      ctx.textAlign = 'left';
-    } else {
-      put('锦上添花 · 回本账单未开启（加 --token-bill 可顺便印出近 30 天 API 等值账单）', 20, 116, 622, muted, 500, 848);
-    }
-
-    // Profile & courage strip
+      put('锦上添花 · 近 ' + b.window + ' 天回本账单', 21, 116, stripY + 37, ink, 700, 430);
+      put('本机可读 API 等值估算（不含网页/手机）' + (b.partial ? ' · 含未计价样本' : ''), 17, 116, stripY + 70, muted, 500, 450);
+      ctx.textAlign = 'right'; put('$' + b.usd.toFixed(2) + ' / 月费 $' + b.plan + ' · ' + b.ratio, 27, 964, stripY + 55, red, 800, 400); ctx.textAlign = 'left';
+    } else put('锦上添花 · 回本账单未开启（加 --token-bill 可顺便印出近 30 天 API 等值账单）', 19, 116, stripY + 40, muted, 500, 848);
     if (model.courageHeading) {
-      put(model.courageHeading, 26, 90, 712, red, 700, 900);
-      if (model.courageQuote) put('「' + model.courageQuote + '」', 23, 90, 748, ink, 600, 900);
+      if (hasMeme) put(model.courageQuote ? model.courageHeading + ' · 「' + model.courageQuote + '」' : model.courageHeading, 22, 90, 758, red, 700, 900);
+      else { put(model.courageHeading, 26, 90, 712, red, 700, 900); if (model.courageQuote) put('「' + model.courageQuote + '」', 23, 90, 748, ink, 600, 900); }
     }
-
-    dashRule(776);
-
-    // Quadrant stamp matrix
-    var qLabel = model.quadrant ? '象限印章 · ' + model.quadrants[model.quadrant] : '象限印章 · 本机/出口或用量资料不足，暂不盖章';
-    put(qLabel, 26, 90, 824, model.quadrant ? red : muted, 700, 900);
-    put('← 左：没吃回月费', 22, 90, 868, muted, 600, 440);
-    ctx.textAlign = 'right';
-    put('右：吃回月费 →', 22, 990, 868, muted, 600, 440);
-    ctx.textAlign = 'left';
-
+    dashRule(hasMeme ? 784 : 776);
+    var axisY = hasMeme ? 872 : 868, gridY = hasMeme ? 892 : 888, cellH = 110;
+    put(model.quadrant ? '象限印章 · ' + model.quadrants[model.quadrant] : '象限印章 · 本机/出口或用量资料不足，暂不盖章', 25, 90, hasMeme ? 830 : 824, model.quadrant ? red : muted, 700, 900);
+    put('← 左：没吃回月费', 21, 90, axisY, muted, 600, 440);
+    ctx.textAlign = 'right'; put('右：吃回月费 →', 21, 990, axisY, muted, 600, 440); ctx.textAlign = 'left';
     QUADRANT_ORDER.forEach(function (key, i) {
-      var x = 90 + (i % 2) * 450;
-      var y = 888 + Math.floor(i / 2) * 112;
-      var hit = key === model.quadrant;
-      ctx.fillStyle = hit ? red : '#fff9ed';
-      ctx.fillRect(x, y, 450, 112);
-      ctx.strokeStyle = '#9b8d78';
-      ctx.lineWidth = 2;
-      ctx.strokeRect(x, y, 450, 112);
+      var x = 90 + (i % 2) * 450, y = gridY + Math.floor(i / 2) * cellH, hit = key === model.quadrant;
+      box(x, y, 450, cellH, hit ? red : '#fff9ed', '#9b8d78');
       put((hit ? '✓ ' : '') + model.quadrants[key], 30, x + 22, y + 66, hit ? paper : ink, 700, 406);
     });
     put('上两格：环境清爽　·　下两格：环境显眼', 21, 90, 1148, muted, 500, 900);
@@ -845,8 +841,8 @@
     return canvas.toDataURL('image/png');
   }
 
-  function drawShareCard(model) {
-    if (model.isReceipt) return drawLocalReceipt(model);
+  function drawShareCard(model, meme) {
+    if (model.isReceipt) return drawLocalReceipt(model, meme);
     var layout = layoutCard(model);
     var canvas = layout.canvas;
     var context = layout.context;
@@ -1102,13 +1098,22 @@
         })),
         el(doc, 'div', { className: 'axis axis-row', text: '上两格：环境清爽 · 下两格：环境显眼' }),
       ]);
+      const memeSrc = !detailed && model.isReceipt && actions.memeSrc(selectMemeKey(model));
+      const sectionNodes = model.sections.map((section) => {
+        const node = el(doc, 'div', { className: 'share-section' + (section.role ? ' is-' + section.role : '') }, [
+          el(doc, 'strong', { text: section.heading }), ...section.lines.map((line) => el(doc, 'p', { text: line })),
+        ]);
+        return section.role === 'risk' && memeSrc ? el(doc, 'div', { className: 'share-visual' }, [
+          el(doc, 'div', { className: 'share-meme-wrap' }, [
+            el(doc, 'img', { className: 'share-meme', src: memeSrc, alt: 'Dario 漫画配图' }),
+            !model.quadrant ? el(doc, 'span', { className: 'share-meme-note', text: '待补核查 · 示例配图' }) : null,
+          ]), node]) : node;
+      });
       shareCard.replaceChildren(...[
         el(doc, 'div', { className: 'share-card-head' }, [el(doc, 'strong', { text: model.title }), el(doc, 'span', { className: 'stamp-text' + (model.verified ? ' is-verified' : ''), text: model.subtitle })]),
         model.holder ? el(doc, 'p', { text: '持票人：' + model.holder }) : null,
         model.warning ? el(doc, 'p', { className: 'share-warning', text: model.warning }) : null,
-        ...model.sections.map((section) => el(doc, 'div', { className: 'share-section' + (section.role ? ' is-' + section.role : '') }, [
-          el(doc, 'strong', { text: section.heading }), ...section.lines.map((line) => el(doc, 'p', { text: line })),
-        ])),
+        ...sectionNodes,
         model.quadrants && !model.quadrant ? el(doc, 'p', { className: 'small muted', text: '本机、出口或用量资料不足，暂不盖象限章。' }) : null,
         grid,
         el(doc, 'div', { className: 'share-footer' }, model.footer.map((line) => el(doc, 'p', { text: line }))),
@@ -1265,7 +1270,19 @@
       banner.hidden = !result.hasDigests;
       renderReport(doc, reportView, result, rules, reportActions, verified);
     }
+    const memeSrcs = parseEmbeddedMemes(doc.getElementById('cloudmirror-memes')?.textContent.trim());
+    const memeImgs = {};
+    if (typeof global.Image === 'function') Object.entries(memeSrcs).forEach(([k, src]) => {
+      const img = new global.Image(); img.src = src; memeImgs[k] = img;
+    });
+    const readyMeme = (m) => {
+      const img = m.isReceipt && memeImgs[selectMemeKey(m)];
+      return !img ? Promise.resolve(null) : img.decode
+        ? img.decode().then(() => (img.naturalWidth > 0 ? img : null), () => null)
+        : Promise.resolve(img.complete && img.naturalWidth > 0 ? img : null);
+    };
     const reportActions = {
+      memeSrc: (key) => memeSrcs[key] || null,
       dropZone: () => dropZone(doc, reportActions),
       loadDemo: (kind) => showReport(validateOne(rules.report_examples[kind])),
       loadFile: function (file) {
@@ -1273,15 +1290,17 @@
         file.text().then((text) => showReport(validateReportInput(text)),
           () => showError(invalid('read_failed', '无法读取此文件。').error));
       },
-      downloadPng: function (model, filename) {
-        var link = el(doc, 'a', { href: drawShareCard(model), download: filename });
+      downloadPng: async function (model, filename) {
+        const meme = await readyMeme(model);
+        var link = el(doc, 'a', { href: drawShareCard(model, meme), download: filename });
         doc.body.appendChild(link);
         link.click();
         link.remove();
       },
-      previewPng: function (model) {
+      previewPng: async function (model) {
         opener = doc.activeElement;
-        image.src = drawShareCard(model);
+        const meme = await readyMeme(model);
+        image.src = drawShareCard(model, meme);
         preview.classList.add('is-open');
         close.focus();
       },
@@ -1327,6 +1346,7 @@
       sanitizeHolder: sanitizeHolder,
       buildShareCardModel: buildShareCardModel,
       renderShareMarkdown: renderShareMarkdown,
+      selectMemeKey: selectMemeKey,
       MAX_REPORT_BYTES: MAX_REPORT_BYTES,
     };
   }

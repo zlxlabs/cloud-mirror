@@ -58,6 +58,7 @@ li { margin: 0 0 6px; }
   max-width: 1120px; margin: 0 auto; padding: 16px 20px 12px; border-bottom: 2px solid var(--line-strong);
 }
 .brand { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.brand-icon { width: 28px; height: 28px; flex: none; display: block; }
 .brand-name { font-size: 18px; letter-spacing: -0.01em; }
 .tabs { display: flex; flex-wrap: wrap; gap: 6px; }
 .tab {
@@ -281,6 +282,11 @@ li { margin: 0 0 6px; }
 .plan-pills .btn { border-radius: 99px; }
 .offline .share-card-head > strong { font-size: 1.22rem; }
 .offline .share-section p { margin: 0; }
+.offline .share-visual { display:grid; grid-template-columns:112px minmax(0,1fr); gap:10px; align-items:start; margin-bottom:8px; }
+.share-visual .share-section { margin:0; }
+.share-meme-wrap { position:relative; aspect-ratio:1; border:2px solid #25221c; border-radius:3px; overflow:hidden; }
+.share-meme { display:block; width:100%; height:100%; object-fit:cover; }
+.share-meme-note { position:absolute; inset:auto 0 0; padding:2px; font-size:11px; font-weight:700; text-align:center; color:#f9f0dc; background:rgba(37,34,28,.84); }
 .offline .share-section.is-risk { border-left: 4px solid var(--rust); padding: 8px 12px; background: #fffdf7; border-top: 1px solid #d5c6ae; border-right: 1px solid #d5c6ae; border-bottom: 1px solid #d5c6ae; }
 .offline .share-section.is-bill { padding: 7px 10px; background: #f2e8d4; border: 1px dashed #b5a48b; font-size: .9rem; }
 .stamp-text { font-weight: 800; }
@@ -292,6 +298,9 @@ li { margin: 0 0 6px; }
 .quadrant-grid .axis-row { grid-column: 1 / -1; }
 .quadrant-grid .stamped { background: var(--rust); color: #fff; }
 
+@media (max-width: 680px) {
+  .offline .share-visual { grid-template-columns: 88px minmax(0, 1fr); }
+}
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   .toast { transition: none; }
