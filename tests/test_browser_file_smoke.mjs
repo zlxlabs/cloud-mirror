@@ -302,9 +302,10 @@ runpy.run_path(sys.argv[0], run_name='__main__')
       const image = await (${waitPreview})();
       const overlayHint = document.querySelector('#wechat-overlay p').textContent;
       const heroFont = window.cardFonts.find(([txt]) => txt.startsWith('“'))?.[1] || '';
+      const poster = document.querySelector('.local-receipt-img');
       return { width: image.naturalWidth, height: image.naturalHeight, alt: image.alt, images: window.drawnImages.slice(),
-        memeSrcOk: document.querySelector('.share-meme')?.getAttribute('src')?.startsWith('data:image/webp;base64,'),
-        memeNote: document.querySelector('.share-meme-note')?.textContent,
+        posterOk: !!(poster && poster.complete && poster.naturalWidth === 1080 && poster.naturalHeight === 1440),
+        posterHint: document.querySelector('.share-card')?.textContent?.includes('电脑右键图片即可复制粘贴到微信 / X') || false,
         safeBar, mainLabels, sideHasDetailToggle, techHasDetailToggle, quoteChanged: quoteBefore !== quoteAfter,
         copySuccessStatus, copiedImageItems: window.copiedImageItems, overlayHint, heroFont };
     })()`);
@@ -316,11 +317,11 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     assert.equal(preview.quoteChanged, true, 'no-bill receipt can shuffle quotes');
     assert.equal(preview.copiedImageItems, 1, 'clipboard.write receives PNG ClipboardItem');
     assert.match(preview.copySuccessStatus, /已复制小票图片/);
-    assert.match(preview.overlayHint, /右键图片.*长按图片保存/);
+    assert.match(preview.overlayHint, /高清小票已就绪.*右键复制图片.*长按保存/);
     const heroFontPx = Number((preview.heroFont.match(/(\d+(?:\.\d+)?)px/) || [])[1] || 0);
     assert.ok(heroFontPx >= 32, `offline hero quote font ${heroFontPx}px should be >= 32px`);
-    assert.equal(preview.memeSrcOk, true, 'offline share card renders embedded WebP meme thumbnail');
-    assert.equal(preview.memeNote, '示例配图 · 非账号判定', 'unstamped offline receipt shows honest caption on meme');
+    assert.equal(preview.posterOk, true, 'offline left share card renders live 1080x1440 poster <img>');
+    assert.equal(preview.posterHint, true, 'offline poster shows right-click copy tip');
     assert.ok(preview.images.some(([src, w, x, y, dw, dh]) => src.startsWith('data:image/webp;base64,') && w > 0 && [x, y, dw, dh].join() === '90,276,360,360'), 'offline canvas draws decoded meme at 90,276,360,360');
     assert.equal(await js(`cardText.join(' ').includes('持票人')`), false, 'offline default receipt omits holder');
     assert.equal(await js(`cardText.join(' ').includes('示例配图 · 非账号判定')`), true, 'unstamped offline canvas paints honest caption');
@@ -371,14 +372,14 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     assert.deepEqual(errors, []);
     noUnexpectedRequests(fileUrl(scanPath));
 
-    // Verify custom --plan-usd 290 and --plan-usd 25 are preserved verbatim and never fall back to $200 or Team $25.
+    // Verify custom --plan-usd 290 is preserved verbatim and --plan-usd 25 maps cleanly to TeamStd (no duplicate 自填 button).
     await open(fileUrl(customPlanPath));
     assert.match(await js(`document.querySelector('.bill-ratio').textContent`), /自填月成本 \$290 · 0\.6×/);
     assert.match(await js(`document.querySelector('.share-card').textContent`), /自填月成本 \$290/);
     assert.match(await js(`document.querySelector('.share-card').textContent`), /Lv\.1 续费股东/);
     await open(fileUrl(custom25Path));
-    assert.match(await js(`document.querySelector('.bill-ratio').textContent`), /自填月成本 \$25/);
-    assert.doesNotMatch(await js(`document.querySelector('.bill-ratio').textContent`), /Team/);
+    assert.match(await js(`document.querySelector('.bill-ratio').textContent`), /月费 \$25/);
+    assert.equal(await js(`[...document.querySelectorAll('.plan-pills button')].some(b => b.textContent.includes('自填'))`), false, 'Team $25 has no duplicate custom button');
 
     await open(fileUrl(intrusivePath));
     assert.equal(await activeView(), 'report');
@@ -551,22 +552,31 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     assert.doesNotMatch(await js(`document.querySelector('.share-card').textContent`), /LOCAL VERIFIED|网络出口体检|HKG|colo=/);
     assert.match(await js(`document.querySelector('.share-card').textContent`), /不含国家 \/ IP \/ 机房/);
     await js(`document.querySelector('.technical').open = true; document.querySelector('.tech-details-actions button').click();`);
+    // Main share buttons stay locked to safePass even after toggling detailed view inside technical section.
     const networkShare = await js(`(async () => {
+      cardText.length = 0;
       document.querySelector('.tech-details-actions button:nth-child(2)').click();
       await new Promise(resolve => setTimeout(resolve, 30));
+      const detailMd = window.copiedMarkdown;
       navigator.clipboard.write = () => Promise.reject(new Error('denied'));
       document.querySelectorAll('.share-actions button')[0].click();
       const image = await (${waitPreview})();
-      return {png: image.src, markdown: window.copiedMarkdown, drawn: cardText.join(' '), body: document.body.innerText};
+      const png = image.src;
+      const safeDrawn = cardText.join(' ');
+      document.querySelector('#wechat-close').click();
+      document.querySelectorAll('.share-actions button')[2].click();
+      await new Promise(resolve => setTimeout(resolve, 30));
+      return { png, markdown: detailMd, safeDrawn, safeCaption: window.copiedMarkdown, body: document.body.innerText };
     })()`);
     assert.match(networkShare.png, /^data:image\/png;base64,iVBORw0KGgo/);
-    for (const text of [networkShare.markdown, networkShare.drawn, networkShare.body]) {
-      assert.match(text, /网络出口体检/);
-      assert.match(text, /api\.anthropic\.com/);
-      assert.match(text, /ipqc\.cc\/claude/);
-      noCanaries(text);
-    }
+    assert.match(networkShare.markdown, /网络出口体检/);
+    assert.match(networkShare.markdown, /api\.anthropic\.com/);
+    assert.match(networkShare.markdown, /ipqc\.cc\/claude/);
     assert.match(networkShare.markdown, /含环境信息，请勿发群/);
+    assert.doesNotMatch(networkShare.safeDrawn, /网络出口体检|api\.anthropic\.com|禁止直接对外转发/, 'main share image stays locked to safePass');
+    assert.doesNotMatch(networkShare.safeCaption, /undefined|api\.anthropic\.com|网络出口体检/, 'main caption stays locked to safePass');
+    noCanaries(networkShare.markdown);
+    noCanaries(networkShare.safeDrawn);
     noCanaries(Buffer.from(networkShare.png.split(',')[1], 'base64').toString('utf8'));
     assert.deepEqual(await js(`(async () => {
       document.querySelector('#wechat-close').click();
@@ -632,12 +642,13 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     assert.equal(png.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
     assert.ok(png.length > 1024);
     const drawn = await js(`cardText.join(' ')`);
-    assert.match(drawn, /CloudMirror/);
+    assert.match(drawn, /CLOUDMIRROR|CloudMirror/);
     assert.match(drawn, /cloudmirror\.dev/);
-    assert.match(drawn, /禁止直接对外转发/);
+    assert.doesNotMatch(drawn, /禁止直接对外转发/, 'main download button always exports safePass PNG');
     noCanaries(drawn);
     assert.deepEqual(await js('cspViolations'), []);
-    noUnexpectedRequests(docsUrl, ...['data.js', 'receipt.js', 'app.js', 'styles.css'].map((asset) => new URL(asset, docsUrl).href));
+    const reportMemes = ['steady_under', 'steady_over', 'check_under', 'check_over'].map((k) => new URL(`memes/${k}.webp`, docsUrl).href);
+    noUnexpectedRequests(docsUrl, ...['data.js', 'receipt.js', 'app.js', 'styles.css'].map((asset) => new URL(asset, docsUrl).href), ...reportMemes);
     assert.deepEqual(errors, []);
 
     // Exercise the actual outbound script request without contacting the analytics service.
@@ -779,7 +790,8 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     assert.doesNotMatch(friendly.text, /--offline/);
     assert.deepEqual([shameless.locked, shameless.bill], [true, true], 'shameless locks the bill checkbox on');
     assert.match(shameless.text, /--token-bill --plan-usd 20 --report-html/);
-    assert.match(shameless.text, /你可以解读这份脱敏汇总/);
+    assert.match(shameless.text, /两步法/);
+    assert.match(shameless.text, /--semantic-sample/);
     assert.match(shameless.text, /不要自行打开聊天记录/);
     assert.doesNotMatch(shameless.text, /--offline/);
     assert.match(shamelessOffline.text, /--scan --offline --no-star-prompt --profile shameless --token-bill --plan-usd 20 --report-html/);
@@ -842,9 +854,10 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     })()`), [true, true, true, true], 'public holder input keeps focus, draws badge, treats tags as text, and clears');
     assert.deepEqual(await js('cspViolations'), []);
     assert.deepEqual(errors, []);
-    // Hero banned jump link switches straight to banned status.
+    // Hero banned jump link switches straight to banned status and renders appeal card.
     await js(`document.querySelector('#hero-banned-jump').click()`);
     assert.equal(await js(`document.querySelector('#quiz-stage').dataset.quadrant`), 'banned');
+    assert.match(await js(`document.querySelector('.appeal-card')?.textContent || ''`), /reportaproblem\.apple\.com[\s\S]*Anthropic 消费条款/);
     // One-screen self-check: status -> env -> plan -> usage (8 tiers, hidden for prospect/banned).
     const heroCheck = await js(`(() => {
       const box = document.querySelector('.hero-sample');
@@ -893,14 +906,14 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     })()`);
     // env indices: 0..4 clues, 5 = none, 6 = unsure
     const QUADRANTS = [
-      [1, 0, 0, [], 'steady_under', 'steady_under', 'Dario 最爱 VIP', 'Pro $20/月', true],
-      [1, 1, 2, [], 'steady_over', 'steady_over', '把 Dario 吃破产宗师', 'Max $100/月', true],
+      [1, 0, 0, [5], 'steady_under', 'steady_under', 'Dario 最爱 VIP', 'Pro $20/月', true],
+      [1, 1, 2, [5], 'steady_over', 'steady_over', '把 Dario 吃破产宗师', 'Max $100/月', true],
       [1, 2, 0, [0], 'steady_under', 'steady_under', 'Dario 最爱 VIP', 'Ultra $200/月', true],
       [1, 0, 0, [0, 1], 'check_under', 'check_under', 'Dario 天使投资人', 'Pro $20/月', true],
       [1, 1, 4, [0, 2, 4], 'check_over', 'check_over', '在 Dario 红线上蹦迪', 'Max $100/月', true],
       [1, 0, 0, [6], 'unknown_under', 'steady_under', '环境未知 · 建议本机实测', 'Pro $20/月', false],
       [0, -1, -1, [0], 'prospect', 'steady_under', '观望党 · 钱包健在', '免费号 $0', false],
-      [2, 0, -1, [0], 'banned', 'check_under', 'Dario 天使投资人', 'Pro $20 = 血亏 $20', true],
+      [2, 0, -1, [0, 1], 'banned', 'check_under', 'Dario 天使投资人', 'Pro $20 = 血亏 $20', true],
     ];
     const pngs = new Set();
     for (const [statusIdx, plan, usage, env, key, memeKey, title, ticket, stamped] of QUADRANTS) {
@@ -1044,11 +1057,10 @@ runpy.run_path(sys.argv[0], run_name='__main__')
       const desktopOnly = on();
       const desktop = buttons().find((button) => button.textContent === '电脑桌面版');
       desktop.click();
-      const stuck = on().length;
+      const cleared = on().length;
       buttons()[0].click();
-      for (const button of buttons().slice(1)) if (button.getAttribute('aria-pressed') === 'true') button.click();
-      return [two, desktopOnly.length, desktopOnly[0], stuck, desktop.disabled, on()];
-    })()`), [2, 1, '电脑桌面版', 1, false, ['终端 Claude Code']], 'entry multi-select keeps at least one client without graying it out');
+      return [two, desktopOnly.length, desktopOnly[0], cleared, desktop.disabled, on()];
+    })()`), [2, 1, '电脑桌面版', 0, false, ['终端 Claude Code']], 'entry multi-select toggles freely including empty');
     await play(1, 1, 2, [0, 2, 4]);
     assert.equal(await js(`document.querySelector('#quiz-stage').dataset.quadrant`), 'check_over');
     assert.match(await js(`document.querySelector('#quiz-stage .env-readout').textContent`), /样本示例：clash/);
@@ -1124,6 +1136,8 @@ runpy.run_path(sys.argv[0], run_name='__main__')
       const nav = document.querySelector('.landing-nav').getBoundingClientRect();
       const sample = document.querySelector('.hero-sample').getBoundingClientRect();
       const statusBtns = [...document.querySelectorAll('.status-picks .btn')].map((b) => Math.round(b.getBoundingClientRect().top));
+      const posterTop = Math.round(document.querySelector('.receipt-preview img').getBoundingClientRect().top);
+      const adviceTop = Math.round(document.querySelector('.advice-box').getBoundingClientRect().top);
       return {
         navH: Math.round(nav.height),
         sampleTop: Math.round(sample.top),
@@ -1135,6 +1149,7 @@ runpy.run_path(sys.argv[0], run_name='__main__')
         relayTipVisible: vis(document.querySelector('.mobile-relay-tip')),
         relayTipText: document.querySelector('.mobile-relay-tip')?.textContent || '',
         statusRowSpread: Math.max(...statusBtns) - Math.min(...statusBtns),
+        posterAboveAdvice: posterTop < adviceTop,
       };
     })()`);
     assert.ok(mobileAudit.navH <= 64, `mobile topbar height ${mobileAudit.navH}px must be <= 64px`);
@@ -1146,6 +1161,7 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     assert.equal(mobileAudit.relayTipVisible, true, 'mobile shows WeChat file transfer relay tip');
     assert.match(mobileAudit.relayTipText, /微信文件传输助手/);
     assert.ok(mobileAudit.statusRowSpread <= 4, `mobile status picks stay in 1 row (spread ${mobileAudit.statusRowSpread}px)`);
+    assert.equal(mobileAudit.posterAboveAdvice, true, 'mobile 02 puts poster image above advice box');
     await play(1, 2, 2, [0, 1, 2]);
     assert.equal(await js(`document.querySelector('#quiz-stage').dataset.quadrant`), 'check_over');
     await lab('clients');

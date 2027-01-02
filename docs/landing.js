@@ -1,12 +1,15 @@
-/* Public landing only. The report has its own entry point and never loads this script. */
+/* Public landing only. */
 (function () {
   'use strict';
 
   const host = 'cloudmirror.dev';
   const repo = 'https://github.com/zlxlabs/cloud-mirror';
   const receipt = (typeof window !== 'undefined' && window.CLOUDMIRROR_RECEIPT) || (typeof require === 'function' ? require('./receipt.js') : null);
-  // Row-major, "clean environment on top, loud environment below; unpaid on the left, paid-off on the right".
-  const QUADRANT_ORDER = receipt.QUADRANT_ORDER;
+  const {
+    QUADRANT_ORDER, MINIMAL_FALLBACK_QUOTE, cleanExtraUsd, computeMonthlyCost,
+    getReceiptQuotes, filterNeutralQuotes, formatQuote, pickQuote: pickLine,
+    computePowerTier, formatMoney: money, sanitizeHolder, dataUrlToBlob, copyText,
+  } = receipt;
   const ENV_TOGGLES = ['local_tools', 'local_overrides', 'virtual_host', 'device_context', 'separate_gateway'];
   const DISCLAIMER = '自测梗图，未查账号或设备；分组仅作娱乐，非官方阈值。';
 
@@ -33,19 +36,16 @@
   const REGION_PICKS = [['SG', '新加坡'], ['US', '美国'], ['JP', '日本'], ['GB', '英国'], ['TW', '台湾'], ['HK', '香港']];
   const APPLE_NOTE = '另含 25% 苹果税，退款直接找 Apple（reportaproblem.apple.com）。';
   const TEAM_TIP = 'Team 明确排除在去年 12 月旧版桌面测试外，仍须遵守账号与地区政策。';
-  const ENV_CLEAN_CLAIM = /干净|一尘不染|拖过地|刚拆封|像圣人/;
-  const MINIMAL_FALLBACK_QUOTE = '钱还在自己兜里，先看清楚再决定。';
   const UNSURE_ID = 'unsure';
   const UNSURE_LABEL = '看不懂 / 懒得猜 → 直接丢给 Agent 替我查';
   const NONE_ENV_LABEL = '都没有（纯家用常规环境）';
 
   const profileLines = {
-    friendly: ['基础体检（隐私友好型）：只看语言、时区、会话修改时间；勾加餐则顺便算近 30 天用量。', '不碰对话正文，也不翻进程、端口、hosts 或硬件标识。', '取消「出口网络」即 --offline；用云端 Agent 解读时它会读到这份脱敏汇总。'],
-    intrusive: ['深度体检（隐私侵入型）：加查进程、端口、hosts 覆盖和本机 4 层标识。', '不打开对话，不改系统，不输出原始标识。', '默认联网体检；自留明细别发群，敏感情境请取消联网勾选。'],
-    shameless: ['深度+会话统计（臭不要脸型）：本地脚本统计近 30 天对话类别与占比，不出原句。', 'Agent 不自行读聊天记录原句，只解读脱敏汇总计数；不输出文件名或项目路径。', '回本账单加餐随本档自动开启并锁定。'],
+    friendly: ['基础体检：只看语言、时区、会话修改时间；勾加餐另算近 30 天用量。', '不碰对话正文、进程、端口、hosts 或硬件标识。', '取消「出口网络」即 --offline；云端 Agent 会读到这份脱敏汇总。'],
+    intrusive: ['深度体检：加查进程、端口、hosts 与 4 层标识（只出存在/缺失与计数，不出硬件码与哈希）。', '不打开对话，不改系统，不输出原始标识。', '默认联网体检；自留明细勿发群，敏感场景可取消联网。'],
+    shameless: ['深度+会话统计：① 默认本地脚本统计对话类别与占比，不出原句；', '② 汇报后经再次同意，可调 --semantic-sample 做 4 维研判（短句进 Agent 上下文，不入小票不上传）。', '回本账单随本档锁定开启。'],
   };
 
-  // Which reversed-sample software and ports illustrate each self-check toggle.
   const SAMPLES = {
     local_tools: { processes: ['clash', 'v2ray', 'shadowsocks', 'sing_box', 'tunnel', 'api_relay', 'mitmproxy', 'fiddler', 'charles', 'proxifier'], ports: ['clash', 'v2ray', 'socks', 'api_relay', 'devtools', 'webdriver'] },
     local_overrides: { hosts: true, certs: true },
@@ -68,19 +68,17 @@
     const flags = ['--scan', network ? null : '--offline', '--no-star-prompt', `--profile ${id}`,
       bill ? `--token-bill --plan-usd ${planUsd}` : null, `--report-html ${reportName}`].filter(Boolean).join(' ');
     return [
-      `请使用 CloudMirror（${repo}）的 ${id} 档直接执行只读本机自查（我已选定档位，跳过三档选档反问；也不要让 --check-update 阻塞主流程）。`,
+      `请先阅读仓库里的 SKILL.md，再使用 CloudMirror（${repo}）的 ${id} 档直接执行只读本机自查（我已选定档位，跳过三档选档反问；也不要让 --check-update 阻塞主流程）。`,
       `仓库落点：请克隆或拉取到独立目录（如 ~/cloud-mirror，Windows 为 %USERPROFILE%\\cloud-mirror），严禁克隆进我当前工作项目目录。`,
       `执行命令：在 CloudMirror 目录运行 python3 scripts/client_check.py ${flags}（Windows 若无 python3 请用 py -3）。`,
-      `网络：${network ? '允许访问 4 个 Claude 核心域名、cloudflare.com 与 ipinfo.io 等公开端点做匿名出口体检；不带 Cookie、Token 或设备标识，远端会看到本机出口 IP。' : '全程离线，0 联网。'}`,
-      `账单：${bill ? `只读本机 .jsonl 里的用量数字，按 $${planUsd} 月费估算近 30 天回本；不含网页版和手机版用量。` : '不加账单开关。'}`,
+      `网络：${network ? '授权中立边缘直连测速（cloudflare.com）、4 个 Claude 域名与 ipinfo.io 匿名出口体检，无 Cookie/Token，远端可见出口 IP。' : '复用本机已有脚本全程离线（0 联网）；首次拉取仓库需先经我联网授权。'}`,
+      `账单：${bill ? `仅读本机 .jsonl 用量元数据，按 $${planUsd} 月费估近 30 天回本，不含网页/手机。` : '不加账单开关。'}`,
       id === 'shameless'
-        ? '本档只允许脚本在本地产出白名单脱敏计数，你可以解读这份脱敏汇总；但绝不要自行打开聊天记录原句，也不要把原始快照或 --include-digests 明细发给云端模型。'
+        ? '两步法：① 默认只跑脚本出脱敏计数，不要自行打开聊天记录；② 汇报后经我再次同意，才可调 --semantic-sample 做 4 维研判（短句进 Agent 上下文，不入小票不上传）。不要把原始快照或 --include-digests 发云端。'
         : '不要打开对话记录原句；不要把原始快照或 --include-digests 明细发给云端模型。',
-      '不要上传、改系统或覆盖旧报告。执行后从 stderr 读取 REPORT-HTML-PATH 拿到报告完整绝对路径。',
-      '请按 4 段大白话汇报（别堆原始 JSON 或英文枚举；我追问证据等级时再展开 A/B/C/D）：① 最明显的 1–3 个踩雷线索（若测到直连/非支持区，顺带提醒这是终端出口，可能与浏览器代理不同）；② 清缓存只清应用软标 vs 换机前后 --snapshot / --diff 的边界；③ 没查到什么 / 未知项；④ 报告完整绝对路径 + 当前系统直接打开命令（macOS open / Windows PowerShell Start-Process / Linux xdg-open）。不要推断封号概率。',
-      network
-        ? '隐私说明：本次联网体检会让远端看到出口 IP；用云端 Agent 解读时它会读到这份脱敏汇总。'
-        : '隐私说明：本次指令带 --offline，全程 0 联网；用云端 Agent 解读时它会读到这份脱敏汇总。',
+      '不要上传、改系统或覆盖旧报告。执行后从 stderr 读 REPORT-HTML-PATH 拿绝对路径。',
+      '请按 4 段大白话汇报：① 最明显 1–3 个线索（直连/非支持区顺带提醒这是终端出口）；② 清缓存只清软标 vs --snapshot / --diff 边界；③ 未知项；④ 报告绝对路径 + 打开命令（open / Start-Process / xdg-open）。不要推断封号概率。',
+      network ? '隐私：远端可见出口 IP；云端 Agent 会读到这份脱敏汇总。' : '隐私：--offline 全程 0 联网；云端 Agent 会读到这份脱敏汇总。',
     ].join('\n');
   }
 
@@ -106,75 +104,6 @@
   ];
   const USAGE_ALIAS = { under: 'lv0', over: 'lv2', dust: 'lv0', breakeven: 'lv2', emperor: 'lv4', sect: 'lv5', god: 'lv7' };
 
-  function cleanExtraUsd(extraUsd) {
-    const n = typeof extraUsd === 'number' ? extraUsd : Number(String(extraUsd ?? '').trim());
-    if (!Number.isFinite(n) || n < 0 || n > 5000) return 0;
-    return Math.floor(n);
-  }
-
-  function computeMonthlyCost(planKey, baseUsd, appleTax, extraUsd) {
-    const personal = planKey === 'Pro' || planKey === 'Max' || planKey === 'Ultra';
-    const base = Number(baseUsd);
-    const safeBase = Number.isFinite(base) && base > 0 ? base : 0;
-    const taxed = !!(appleTax && personal);
-    const subscriptionUsd = taxed ? Math.round(safeBase * 1.25) : safeBase;
-    const extra = cleanExtraUsd(extraUsd);
-    return { planKey, baseUsd: safeBase, appleTax: taxed, extraUsd: extra, subscriptionUsd, totalUsd: subscriptionUsd + extra };
-  }
-
-  const TIER_DEFS = [
-    [0.3, 0, 'Lv.0 慈善家'],
-    [1, 1, 'Lv.1 续费股东'],
-    [3, 2, 'Lv.2 回本新手'],
-    [6, 3, 'Lv.3 羊毛老手'],
-    [12, 4, 'Lv.4 烧卡大户'],
-    [25, 5, 'Lv.5 显卡杀手'],
-    [50, 6, 'Lv.6 羊毛王者'],
-    [Infinity, 7, 'Lv.7 机房终结者'],
-  ];
-
-  function getReceiptQuotes(explicit) {
-    if (explicit && typeof explicit === 'object') return explicit;
-    return globalThis.CLOUDMIRROR_RULES?.vendors?.anthropic?.receipt_quotes || null;
-  }
-
-  function filterNeutralQuotes(pool) {
-    const neutral = pool.filter((line) => !ENV_CLEAN_CLAIM.test(line));
-    return neutral.length ? neutral : pool;
-  }
-
-  function tierPools(quotes, level) {
-    if (!quotes) return { calm: [MINIMAL_FALLBACK_QUOTE], loud: [MINIMAL_FALLBACK_QUOTE] };
-    if (level <= 1) {
-      const pool = quotes[`lv${level}`] || [MINIMAL_FALLBACK_QUOTE];
-      return { calm: pool, loud: pool };
-    }
-    return {
-      calm: quotes[`lv${level}_steady`] || [MINIMAL_FALLBACK_QUOTE],
-      loud: quotes[`lv${level}_check`] || [MINIMAL_FALLBACK_QUOTE],
-    };
-  }
-
-  function formatQuote(template, usdValue) {
-    if (usdValue == null) return String(template || MINIMAL_FALLBACK_QUOTE);
-    return String(template || MINIMAL_FALLBACK_QUOTE).replace(/\{usd\}/g, `$${money(usdValue)}`);
-  }
-
-  function computePowerTier(ratio, explicitQuotes) {
-    const n = Number(ratio), r = Number.isFinite(n) && n > 0 ? n : 0;
-    const [, level, name] = TIER_DEFS.find((row) => r < row[0]);
-    const pools = tierPools(getReceiptQuotes(explicitQuotes), level);
-    return { level, name, ratio: r, calm: pools.calm, loud: pools.loud };
-  }
-
-  function money(n) {
-    const v = Math.round(Number(n) * 100) / 100;
-    return Number.isInteger(v) ? String(v) : v.toFixed(2);
-  }
-  function pickLine(list, index) {
-    const i = Math.abs(Math.floor(Number(index) || 0)) % list.length;
-    return list[i];
-  }
   function usageRatio(usage) {
     const key = USAGE_ALIAS[usage] || usage;
     const hit = USAGES.find((item) => item.key === key);
@@ -294,16 +223,13 @@
     return tips.slice(0, 3);
   }
 
-  function sanitizeHolder(raw) {
-    return Array.from(String(raw ?? '').replace(/[\u0000-\u001f\u007f]/g, '').replace(/\s+/gu, ' ').trim()).slice(0, 24).join('');
-  }
-
   function receiptModel(plans, quadrants, planName, usage, selected, entry, holder = '', options = {}) {
-    const model = receiptModelBase(plans, quadrants, planName, usage, selected, entry, options || {});
+    const opt = options || {};
+    const model = receiptModelBase(plans, quadrants, planName, usage, selected, entry, opt);
     model.holder = sanitizeHolder(holder);
-    const region = options && options.region;
+    const region = opt.region;
     const regionName = region && region !== 'off' && region !== 'CN' ? (REGION_PICKS.find((row) => row[0] === region) || [])[1] : '';
-    const busted = model.key === 'banned' || model.key.startsWith('check_');
+    const busted = !model.envPending && model.envRow === 'check';
     const greet = !region || region === 'off' ? ''
       : region === 'CN' ? '你好，我的中国朋友'
       : regionName ? (busted ? `模拟${regionName}穿帮 · 你好，我的中国朋友` : `你好，我的${regionName}朋友`)
@@ -321,7 +247,8 @@
     const list = Array.isArray(selected) ? selected : [];
     const hasUnsure = list.includes(UNSURE_ID);
     const known = list.filter((id) => id !== UNSURE_ID);
-    const row = classifyEnvironment(list);
+    const envPending = opt.envAnswered === false && known.length === 0 && !hasUnsure;
+    const row = envPending ? 'unknown' : classifyEnvironment(list);
     const legacyBanned = planName === 'banned' && !opt.planKey;
     const banned = !!(opt.banned || planName === 'banned');
     const resolvedName = legacyBanned ? 'prospect' : planName;
@@ -333,17 +260,19 @@
     const adviceName = banned ? 'banned' : (plan ? plan.key : 'prospect');
     let advice = buildAdvice(adviceName, column === 'over' ? 'over' : 'under', known, hasUnsure, entry, { appleTax: cost.appleTax, free: freeAccount && !legacyBanned });
     if (plan && (plan.key === 'TeamStd' || plan.key === 'TeamPrem')) advice = [TEAM_TIP, ...advice].slice(0, 3);
-    const loud = row === 'check';
+    const loud = !envPending && row === 'check';
     let key, memeKey, stampedKey, title, quote, note, tierName;
     if (banned && legacyBanned) {
       const pool = quotes?.banned_paid || [MINIMAL_FALLBACK_QUOTE];
-      key = 'banned'; memeKey = 'check_under'; stampedKey = 'check_under'; title = quadrants.check_under;
+      key = 'banned'; memeKey = 'check_under'; stampedKey = envPending ? null : 'check_under';
+      title = envPending ? '自报封号 · 环境待确认' : quadrants.check_under;
       tierName = '天使投资人 · 血本无归';
       quote = formatQuote(pickLine(pool, opt.quoteIndex), cost.totalUsd || 0).replace(/\$0/g, '月费');
       note = '大部分封禁按官方条款不退月费；非违规终止且官网直购可按剩余时间比例申请退款。';
     } else if (banned) {
       const pool = freeAccount ? (quotes?.banned_free || [MINIMAL_FALLBACK_QUOTE]) : (quotes?.banned_paid || [MINIMAL_FALLBACK_QUOTE]);
-      key = 'banned'; memeKey = 'check_under'; stampedKey = 'check_under'; title = quadrants.check_under;
+      key = 'banned'; memeKey = 'check_under'; stampedKey = loud ? 'check_under' : null;
+      title = envPending ? '自报封号 · 环境待确认' : loud ? quadrants.check_under : '自报封号';
       tierName = freeAccount ? '免费号 · 零成本体验风控' : '天使投资人 · 血本无归';
       quote = freeAccount ? pickLine(pool, opt.quoteIndex) : formatQuote(pickLine(pool, opt.quoteIndex), cost.totalUsd);
       note = freeAccount
@@ -356,12 +285,16 @@
       key = 'prospect'; memeKey = 'steady_under'; stampedKey = null; tierName = '观望党 · 钱包健在'; title = tierName;
       quote = pickLine(pool, opt.quoteIndex);
       note = '观望期不需要纠结回本，先把环境边界和付费方式看明白。';
-    } else if (row === 'unknown') {
+    } else if (envPending || row === 'unknown') {
       const tier = computePowerTier(felt, quotes);
       const pool = filterNeutralQuotes(tier.calm);
       key = 'unknown_' + column; memeKey = column === 'over' ? 'steady_over' : 'steady_under'; stampedKey = null;
-      tierName = tier.name; title = '环境未知 · 建议本机实测'; quote = formatQuote(pickLine(pool, opt.quoteIndex), cost.totalUsd);
-      note = `你勾选了「看不懂 / 不确定」，在未确认前不会把你判成「环境清爽」。每月实付 $${money(cost.totalUsd)}。`;
+      tierName = tier.name;
+      title = envPending ? '环境待确认 · 选完第 ② 题出结果' : '环境未知 · 建议本机实测';
+      quote = formatQuote(pickLine(pool, opt.quoteIndex), cost.totalUsd);
+      note = envPending
+        ? `请点选第 ② 题环境线索（或点「都没有」）；未确认前不会判你环境清爽。每月实付 $${money(cost.totalUsd)}。`
+        : `你勾选了「看不懂 / 不确定」，在未确认前不会把你判成「环境清爽」。每月实付 $${money(cost.totalUsd)}。`;
     } else {
       const tier = computePowerTier(felt, quotes);
       const pool = loud ? tier.loud : tier.calm;
@@ -373,28 +306,31 @@
     const ticket = legacyBanned ? '刚被封号（血本无归）' : ticketText(plan, cost, banned);
     const environment = freeAccount && !banned && !opt.touched && known.length === 0 && !hasUnsure
       ? '示例预览 · 尚未点选环境线索'
+      : envPending ? '环境待确认（尚未点选第 ② 题）'
+      : row === 'steady' && known.length === 0 ? '环境清爽 · 未勾中 5 类线索'
       : envTextOf(row, known, hasUnsure);
     const usd = !plan || plan.key === 'prospect' ? (cost.extraUsd ? cost.totalUsd : null) : cost.totalUsd;
     const paid = `战力段位：${tierName}`;
-    const shares = banned || (plan && plan.key === 'prospect') ? [
-      `${ticket}｜${title}\n「${quote}」\n自查与避坑：${host} #Claude`,
-      `今天状态：${ticket}，拿到「${title}」。${quote}\n来测测：${host}（自测，不是账号体检）`,
-      `${ticket} · ${title}\n${quote}\nSelf-check, not an account audit. ${host} #ClaudeCode`,
-    ] : [
-      `${ticket}｜${title}\n「${quote}」\n测你是哪个象限：${host} #Claude`,
-      `今天结账：${ticket}，拿到「${title}」。${quote}\n你是哪一象限？${host}（自测，不是账号体检）`,
-      `${ticket} · ${title}\n${quote}\nSelf-check, not an account audit. ${host} #ClaudeCode`,
-    ];
-    const envChip = banned ? '刚被封号'
+    const envChip = banned ? (envPending ? '自报封号 · 环境待确认' : loud ? '自报封号 · 环境显眼' : row === 'unknown' ? '自报封号 · 环境未知' : '自报封号 · 未勾冲突项')
       : freeAccount && !opt.touched && known.length === 0 && !hasUnsure ? '示例预览'
+      : envPending ? '环境待确认'
       : row === 'unknown' ? '环境未知' : `环境${row === 'steady' ? '清爽' : '显眼'}`;
     const heroMap = { lv0: '< 0.3×', lv1: '0.3–1×', lv2: '1–3×', lv3: '3–6×', lv4: '6–12×', lv5: '12–25×', lv6: '25–50×', lv7: '≥ 50×' };
     const uKey = USAGE_ALIAS[usage] || usage;
-    const costChip = freeAccount ? '$0 观望' : cost.totalUsd > 0 ? `月付 $${money(cost.totalUsd)}` : '免费号 $0';
+    const heroRatio = heroMap[uKey] || '1–3×';
+    const headline = banned ? `刚被封号（${freeAccount ? '免费号 $0' : `月付 $${money(cost.totalUsd)}`}），先来看看踩没踩雷`
+      : freeAccount ? '还没上车 Claude，先摸了遍环境坑'
+      : `Claude Code 月付 $${money(cost.totalUsd)}｜自估 ${heroRatio}｜${tierName}`;
+    const shares = [
+      `${headline}\n「${quote}」\n自查：${host}`,
+      `${ticket}｜${title}${banned || freeAccount ? '' : '｜' + heroRatio}\n「${quote}」\n${host}`,
+      `${ticket} · ${title}\n${quote}\nSelf-check: ${host} #ClaudeCode`,
+    ];
+    const costChip = freeAccount ? (banned ? '免费号 $0' : '$0 观望') : cost.totalUsd > 0 ? `月付 $${money(cost.totalUsd)}` : '免费号 $0';
     const heroValue = banned ? (freeAccount ? '$0 秒封' : (cost.totalUsd > 0 ? `血亏 $${money(cost.totalUsd)}` : '已封号'))
-      : freeAccount ? '$0 观望' : (heroMap[uKey] || '1–3×');
-    return { key, memeKey, stampedKey, title, quote, note, ticket, usd, tierName, envChip, environment, paid, advice, shares,
-      isExample: !!(opt.isExample), appleTax: cost.appleTax, costChip, heroValue, banned, freeAccount };
+      : freeAccount ? '$0 观望' : heroRatio;
+    return { key, memeKey, stampedKey, title, quote, note, ticket, usd, tierName, envChip, envRow: row, envPending, environment, paid, advice, shares,
+      isExample: !!(opt.isExample), appleTax: !freeAccount && cost.appleTax, costChip, heroValue, banned, freeAccount };
   }
 
   function renderReceipt(model, quadrants, qr, meme) {
@@ -429,25 +365,8 @@
     }, meme);
   }
 
-  async function copy(text, area, status, hideOnSuccess) {
-    let copied = false;
-    if (navigator.clipboard?.writeText) {
-      try { await navigator.clipboard.writeText(text); copied = true; } catch (error) { /* Permission rejected. */ }
-    }
-    if (!area.isConnected || !hideOnSuccess && area.value !== text) return;
-    if (!copied) {
-      area.hidden = false;
-      area.value = text;
-      area.focus();
-      area.select();
-      try { copied = document.execCommand('copy') === true; } catch (error) { /* Clipboard unavailable. */ }
-    }
-    if (hideOnSuccess && copied) area.hidden = true;
-    // CLIPBOARD-COPY-FALLBACK: preserve the selected, manual-copy text on denial.
-    status.textContent = copied ? '已复制' : '复制受限，请长按/Ctrl+C 手动复制';
-  }
+  const copy = (text, area, status, hideOnSuccess) => copyText(document, navigator, text, area, status, '', hideOnSuccess);
 
-  // Plain-language cards. Rule ids stay; titles in rules/anthropic.json are not shown.
   const PLAIN_RULES = {
     R1: {
       title: '后台代理、远控与监听端口',
@@ -558,7 +477,6 @@
         activate(event.key === 'Home' ? tabs[0] : event.key === 'End' ? tabs[tabs.length - 1] : tabs[(index + (event.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length], true);
       });
     });
-    // Tab 1: the six rule groups in plain words.
     const evidence = (level) => `证据 ${level}`;
     doc.getElementById('rule-cards').replaceChildren(...anthro.rules.filter((rule) => rule.id !== 'SIFT').map((rule) => {
       const card = doc.createElement('article');
@@ -583,7 +501,6 @@
     }));
     doc.getElementById('rule-version').textContent = `规则库 v${manifest.rules_version} · 核查基准 ${manifest.updated_at} · A/B 官方与源码实锤，C 限定实测，D 云端黑盒不可见。`;
 
-    // Tab 2: sample software and ports, with eight buckets and a keyword search.
     const entries = dictionaryEntries(anthro);
     const filters = doc.getElementById('dict-filters');
     const search = doc.getElementById('dict-search');
@@ -640,12 +557,11 @@
     search.addEventListener('input', renderDict);
     renderDict();
 
-    // Tab 3: plain-language 3-column client table.
     const CLIENT_ROWS = [
       ['Claude 桌面版（端侧线索最多）', '能读本机进程、hosts、硬件与网卡标识', '去年 12 月那轮本地重探针就出在它身上；官方称已停采并在新版移除，但第三方反欺诈 Sift 仍在整改中。'],
-      ['网页版（端侧最干净）', '关在浏览器沙盒里，拿不到本机进程、hosts 和硬件序列号', '风控主要看你的出口 IP、浏览器特征和支付信息；历史上存在聊天标题误传，官方整改中。'],
+      ['网页版（运行于浏览器沙盒）', '受浏览器沙盒限制，拿不到本机进程、hosts 和硬件序列号', '风控主要看你的出口 IP、浏览器特征和支付信息；历史上存在聊天标题误传，官方整改中。'],
       ['手机 App（看权限与残留）', '在手机沙盒内运行，但给过定位权限的旧版曾误传位置，卸载重装后系统钥匙串里也可能保留应用标识', '官方称相关测试已停采，建议升至最新版并关闭多余定位权限。'],
-      ['Claude Code 终端（目前最稳妥）', '不在去年 12 月桌面重探针范围内，默认也不上传主板硬件 ID（仅存本地随机 ID）', '风控重点落在你的网络出口、账号历史与支付行为，日常开发优先推荐。'],
+      ['Claude Code 终端（不在旧版桌面测试范围）', '不在去年 12 月桌面重探针范围内，默认也不上传主板硬件 ID（仅存本地随机 ID）', '风控重点落在网络出口、账号历史与支付行为；可按需自查出口与环境线索。'],
     ];
     const row = (cells, tag) => {
       const tr = doc.createElement('tr');
@@ -680,7 +596,7 @@
       return [key, image];
     }));
     const stage = doc.getElementById('quiz-stage');
-    const state = { status: 'prospect', touched: false, planKey: 'Ultra', usage: 'lv2', env: new Set(), envNone: false, entries: new Set(['cli']), holder: '', appleTax: false, extraRaw: '', region: 'SG', quoteIndex: Math.floor(Math.random() * 1000) };
+    const state = { status: 'prospect', touched: false, envAnswered: false, usageAnswered: false, planKey: 'Ultra', usage: 'lv2', env: new Set(), envNone: false, entries: new Set(), holder: '', appleTax: false, extraRaw: '', region: 'SG', quoteIndex: Math.floor(Math.random() * 1000) };
     let paintSeq = 0;
     const defaults = Object.entries(plans).find(([, usd]) => usd === anthro.model_pricing.default_plan_usd);
     if (defaults) state.planKey = defaults[0];
@@ -690,13 +606,9 @@
     const receiptFilename = () => `cloudmirror-receipt-${receipt.beijingTime().fileStamp}.png`;
     const mk = (tag, cls, txt) => Object.assign(doc.createElement(tag), cls ? { className: cls } : {}, txt != null ? { textContent: txt } : {});
     const group = (title, options) => {
-      const wrap = doc.createElement('div');
-      wrap.className = 'quiz-block';
-      const label = doc.createElement('p');
-      label.className = 'kicker';
-      label.textContent = title;
-      const buttons = doc.createElement('div');
-      buttons.className = 'quiz-options';
+      const wrap = mk('div', 'quiz-block');
+      const label = mk('p', 'kicker', title);
+      const buttons = mk('div', 'quiz-options');
       buttons.setAttribute('role', 'group');
       buttons.setAttribute('aria-label', title);
       buttons.append(...options);
@@ -714,6 +626,8 @@
       quoteIndex: state.quoteIndex,
       receiptQuotes,
       touched: state.touched,
+      envAnswered: state.envAnswered,
+      usageAnswered: state.usageAnswered,
       isExample: !state.touched && state.status === 'prospect',
     });
     const currentModel = (withHolder) => receiptModel(plans, quadrants, effectivePlanKey(), state.usage, selectedEnv(), [...state.entries], withHolder ? state.holder : '', costOptions());
@@ -727,18 +641,13 @@
       node.addEventListener('click', () => { pick(); render(); });
       return node;
     };
-    const dataUrlToBlob = (url) => {
-      const bin = atob(url.split(',')[1]);
-      const bytes = new Uint8Array(bin.length);
-      for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
-      return new Blob([bytes], { type: 'image/png' });
-    };
     const result = () => {
       const model = currentModel(false);
       const wrap = doc.createElement('div');
       wrap.className = 'quiz-result';
       wrap.dataset.quadrant = model.key;
       const side = doc.createElement('div');
+      side.className = 'quiz-result-side';
       const headRow = doc.createElement('div');
       headRow.className = 'quiz-result-head';
       const heading = mk('h3', '', model.title);
@@ -760,8 +669,12 @@
       const cta = mk('a', 'btn ticket-button', '想拿带真实出口国家 + 实测账单 + 钢印的真小票？去 03 一键给 Agent ↓');
       cta.href = '#agent-copy';
       cta.addEventListener('click', () => {
-        const select = doc.getElementById('bill-plan'), apple = doc.getElementById('bill-apple'), extra = doc.getElementById('bill-extra');
-        if (!select || effectivePlanKey() === 'prospect') return;
+        const select = doc.getElementById('bill-plan'), apple = doc.getElementById('bill-apple'), extra = doc.getElementById('bill-extra'), billBox = doc.getElementById('opt-bill');
+        if (effectivePlanKey() === 'prospect') {
+          if (billBox && !billBox.disabled) { billBox.checked = false; billBox.dispatchEvent(new Event('change', { bubbles: true })); }
+          return;
+        }
+        if (!select) return;
         select.value = state.planKey;
         if (apple) apple.checked = !!state.appleTax;
         if (extra) extra.value = String(cleanExtraUsd(state.extraRaw));
@@ -807,13 +720,18 @@
       holderField.append(holderInput);
       holderRow.append(holderField, reshuffle);
       const regionLabel = mk('p', 'region-label', '你在假装自己是哪国朋友？（小票顶部玩梗）');
-      const regionHint = mk('p', 'region-hint', '公开发 X 或介意地区玩梗可切到「不显示」；只有勾选 2 项以上冲突线索或被封号才会判穿帮。');
+      const regionHint = mk('p', 'region-hint', '公开发 X 或介意地区玩梗可一键隐藏；只有真实勾选 2 项以上冲突线索才会判穿帮（未答环境题绝不穿帮）。');
       const regionWrap = mk('div', 'region-picks');
       regionWrap.setAttribute('role', 'group');
       regionWrap.setAttribute('aria-label', regionLabel.textContent);
       for (const [id, name] of REGION_PICKS) regionWrap.append(choice(name, state.region === id, () => { state.region = id; }));
       regionWrap.append(choice('不显示', state.region === 'off', () => { state.region = 'off'; }));
-      side.append(headRow, chips, quote, note, darioNote, adviceBox, regionLabel, regionHint, regionWrap, holderRow, holderSummary, actions, actionStatus, captionFallback, ctaWrap, disclaimer);
+      const hideRegionBtn = choice(state.region === 'off' ? '恢复地区玩梗' : '隐藏地区（发 X/朋友圈推荐）', state.region === 'off', () => {
+        state.region = state.region === 'off' ? 'SG' : 'off';
+      }, { className: 'region-quick-hide' });
+      const quickBar = mk('div', 'holder-row region-quick-hide-wrap');
+      quickBar.append(reshuffle, hideRegionBtn);
+      side.append(headRow, chips, quote, note, darioNote, adviceBox, regionLabel, regionHint, regionWrap, holderField, quickBar, holderSummary, actions, actionStatus, captionFallback, ctaWrap, disclaimer);
       const imageWrap = mk('figure', 'receipt-preview');
       if (model.isExample) imageWrap.append(mk('p', 'sample-hint', '示例小票 · 点左侧选完生成你的小票'));
       const image = mk('img');
@@ -828,17 +746,10 @@
       const picked = [...state.entries];
       const model = currentModel(false);
       const readout = environmentReadout(anthro, selected, picked);
-      const readoutBox = document.createElement('div');
-      readoutBox.className = 'env-readout';
-      const title = document.createElement('h4');
-      title.textContent = readout.title;
-      const list = document.createElement('ul');
-      for (const line of readout.lines) {
-        const li = document.createElement('li');
-        li.textContent = line;
-        list.append(li);
-      }
-      readoutBox.append(title, list);
+      const readoutBox = mk('div', 'env-readout');
+      const list = mk('ul');
+      for (const line of readout.lines) list.append(mk('li', '', line));
+      readoutBox.append(mk('h4', '', readout.title), list);
       const statusGroup = group('① 你现在的账号状态', STATUS_PICKS.map((item) => choice(item.label, state.status === item.key && (state.touched || item.key === 'prospect'), () => {
         state.touched = true;
         state.status = item.key;
@@ -847,75 +758,72 @@
       statusGroup.dataset.quizBlock = 'status';
       statusGroup.lastChild.classList.add('status-picks');
 
+      const mkExt = (href, txt) => Object.assign(mk('a', '', txt), { href, target: '_blank', rel: 'noopener noreferrer' });
+      if (state.status === 'banned') {
+        const appeal = mk('div', 'appeal-card');
+        const list = doc.createElement('ul');
+        const addTip = (...parts) => { const li = doc.createElement('li'); li.append(...parts); list.append(li); };
+        addTip('Apple 内购：直接去 ', mkExt('https://reportaproblem.apple.com/', 'reportaproblem.apple.com ↗'), ' 申请退款并取消自动续费。');
+        addTip('官网直购：按封号邮件走官方申诉，参考 ', mkExt('https://www.anthropic.com/legal/consumer-terms', 'Anthropic 消费条款 ↗'), '（违规通常不退，非违规终止可按比例申请）。');
+        addTip('Team 企业号：联系所在团队管理员确认席位与账单状态；免费号：无费用无需退款，先查环境线索再申诉。');
+        appeal.append(mk('h4', '', '封号申诉与退款分流'), list);
+        statusGroup.append(appeal);
+      } else if (state.status === 'prospect') {
+        const tip = mk('p', 'prospect-region-tip');
+        tip.append('准备上车？', mkExt('https://www.anthropic.com/supported-countries', '先查官方支持地区清单 ↗'), '，再决定按月付试水。');
+        statusGroup.append(tip);
+      }
+
       const env = group('② 使用场景 & 环境线索（可多选，看不懂点最后一项）', [
         ...ENV_TOGGLES.map((id) => choice(ENV_LABELS[id], state.env.has(id), () => {
           state.touched = true;
+          state.envAnswered = true;
           state.envNone = false;
           state.env.has(id) ? state.env.delete(id) : state.env.add(id);
         })),
         choice(NONE_ENV_LABEL, state.envNone && state.env.size === 0, () => {
           state.touched = true;
+          state.envAnswered = true;
           state.env.clear();
           state.envNone = true;
         }),
         choice(UNSURE_LABEL, state.env.has(UNSURE_ID), () => {
           state.touched = true;
+          state.envAnswered = true;
           state.envNone = false;
           state.env.has(UNSURE_ID) ? state.env.delete(UNSURE_ID) : state.env.add(UNSURE_ID);
         }, { className: 'btn-unsure' }),
       ]);
       env.dataset.quizBlock = 'env';
       env.lastChild.classList.add('env');
-      const entrySub = doc.createElement('div');
-      entrySub.className = 'entry-sub';
+      const entrySub = mk('div', 'entry-sub');
       entrySub.dataset.quizBlock = 'entry';
-      const entryLabel = doc.createElement('p');
-      entryLabel.className = 'kicker';
-      entryLabel.textContent = '平时主要从哪些端用？（可多选）';
-      const entryBtns = doc.createElement('div');
-      entryBtns.className = 'quiz-options';
+      const entryLabel = mk('p', 'kicker', '平时主要从哪些端用？（可多选）');
+      const entryBtns = mk('div', 'quiz-options');
       entryBtns.setAttribute('role', 'group');
       entryBtns.setAttribute('aria-label', entryLabel.textContent);
       entryBtns.append(...Object.entries(ENTRIES).map(([id, item]) => choice(item.label, state.entries.has(id), () => {
         state.touched = true;
-        if (state.entries.has(id)) { if (state.entries.size > 1) state.entries.delete(id); }
-        else state.entries.add(id);
+        state.entries.has(id) ? state.entries.delete(id) : state.entries.add(id);
       })));
       entrySub.append(entryLabel, entryBtns);
       env.append(entrySub);
 
       if (state.env.has(UNSURE_ID)) {
-        const bar = doc.createElement('div');
-        bar.className = 'unsure-cta';
-        const desc = doc.createElement('p');
-        desc.textContent = '不用懂术语：点右侧直接复制轻量「基础体检（隐私友好型）」指令给 Agent，不预设 $200 账单，先拿白话结果。';
-        const barActions = doc.createElement('div');
-        barActions.className = 'unsure-cta-actions';
-        const copyBtn = doc.createElement('button');
-        copyBtn.type = 'button';
-        copyBtn.className = 'btn ticket-button';
-        copyBtn.textContent = '一键复制基础体检指令';
-        const copyStatus = doc.createElement('span');
-        copyStatus.className = 'copy-feedback';
+        const bar = mk('div', 'unsure-cta');
+        const barActions = mk('div', 'unsure-cta-actions');
+        const copyBtn = Object.assign(mk('button', 'btn ticket-button', '一键复制基础体检指令'), { type: 'button' });
+        const copyStatus = mk('span', 'copy-feedback');
         copyStatus.setAttribute('role', 'status');
-        const copyFallback = doc.createElement('textarea');
-        copyFallback.className = 'copy-text';
-        copyFallback.readOnly = copyFallback.hidden = true;
+        const copyFallback = Object.assign(mk('textarea', 'copy-text'), { readOnly: true, hidden: true });
         copyFallback.setAttribute('aria-label', 'Agent 指令');
-        copyBtn.addEventListener('click', () => {
-          copy(agentPrompt('friendly', { network: true, bill: false, timestamp: reportTimestamp() }), copyFallback, copyStatus, true);
-        });
-        const jump = doc.createElement('a');
-        jump.className = 'btn';
-        jump.href = '#agent-copy';
-        jump.textContent = '去 03 细选档位 ↓';
+        copyBtn.addEventListener('click', () => copy(agentPrompt('friendly', { network: true, bill: false, timestamp: reportTimestamp() }), copyFallback, copyStatus, true));
+        const jump = Object.assign(mk('a', 'btn', '去 03 细选档位 ↓'), { href: '#agent-copy' });
         barActions.append(copyBtn, jump, copyStatus);
-        bar.append(desc, barActions, copyFallback);
+        bar.append(mk('p', '', '不用懂术语：点右侧复制轻量基础体检指令给 Agent，不预设 $200 账单。'), barActions, copyFallback);
         env.append(bar);
       }
-      const note = doc.createElement('p');
-      note.className = 'env-note';
-      note.textContent = '勾 0–1 类已知项＝环境清爽，2 类及以上＝环境显眼；勾选「看不懂」且已知项 ≤1 时判为「环境未知」，绝不误判清爽。';
+      const note = mk('p', 'env-note', '勾 0–1 类已知项＝环境清爽，2 类及以上＝环境显眼；勾选「看不懂」且已知项 ≤1 时判为「环境未知」，绝不误判清爽。');
       env.append(note);
 
       const isProspect = state.status === 'prospect';
@@ -929,19 +837,15 @@
       const planGroup = group(isBanned ? '③ 被封前的套餐与实付成本（用来算亏了多少 & 退款路径）' : '③ 套餐与真实月成本', planButtons);
       planGroup.dataset.quizBlock = 'plan';
       planGroup.hidden = isProspect;
-      const flags = doc.createElement('div');
-      flags.className = 'plan-flags';
-      const appleInput = doc.createElement('input');
-      appleInput.type = 'checkbox'; appleInput.id = 'quiz-apple'; appleInput.checked = state.appleTax; appleInput.disabled = !personal;
+      const flags = mk('div', 'plan-flags');
+      const appleInput = Object.assign(mk('input'), { type: 'checkbox', id: 'quiz-apple', checked: state.appleTax, disabled: !personal });
       appleInput.addEventListener('change', () => { state.touched = true; state.appleTax = appleInput.checked; render(); });
-      const appleLabel = doc.createElement('label');
+      const appleLabel = mk('label');
       appleLabel.append(appleInput, doc.createTextNode('Apple App Store 苹果税（×1.25）'));
       flags.append(appleLabel);
-      const extraLabel = doc.createElement('label');
-      extraLabel.className = 'extra-cost';
-      const extraInput = doc.createElement('input');
-      extraInput.id = 'quiz-extra'; extraInput.type = 'number'; extraInput.min = '0'; extraInput.max = '5000'; extraInput.step = '1';
-      extraInput.setAttribute('inputmode', 'numeric'); extraInput.setAttribute('aria-label', '额外配套月成本'); extraInput.value = state.extraRaw;
+      const extraLabel = mk('label', 'extra-cost');
+      const extraInput = Object.assign(mk('input'), { id: 'quiz-extra', type: 'number', min: '0', max: '5000', step: '1', value: state.extraRaw });
+      extraInput.setAttribute('inputmode', 'numeric'); extraInput.setAttribute('aria-label', '额外配套月成本');
       extraInput.addEventListener('input', () => {
         state.touched = true;
         state.extraRaw = extraInput.value;
@@ -960,6 +864,7 @@
       const hideUsage = isProspect || isBanned;
       const usageGroup = group('④ 这个月体感用量（8 档，决定段位与左右象限）', USAGES.map((item) => choice(item.label, !hideUsage && item.key === state.usage, () => {
         state.touched = true;
+        state.usageAnswered = true;
         state.usage = item.key;
       }, { disabled: hideUsage })));
       usageGroup.dataset.quizBlock = 'usage';
@@ -972,6 +877,13 @@
     }
     async function repaint() {
       const seq = ++paintSeq;
+      const setBusy = (busy) => {
+        const btn = stage.querySelector('.quiz-actions button');
+        const link = stage.querySelector('.quiz-actions a');
+        if (btn) btn.disabled = busy;
+        if (link) { link.setAttribute('aria-disabled', String(busy)); link.style.pointerEvents = busy ? 'none' : ''; }
+      };
+      setBusy(true);
       const model = currentModel(true);
       const meme = memes[model.memeKey];
       try { await meme.decode(); } catch (error) { /* Broken image: the receipt still draws with a placeholder. */ }
@@ -983,6 +895,7 @@
       for (const image of stage.querySelectorAll('.receipt-preview img')) image.src = png;
       const link = stage.querySelector('.quiz-actions a');
       if (link) link.href = png;
+      setBusy(false);
     }
     const heroBannedJump = doc.getElementById('hero-banned-jump');
     if (heroBannedJump) {
@@ -1037,7 +950,7 @@
     for (const id of ['.profile-choices', '.opt-choices']) doc.querySelector(id).addEventListener('change', updateProfile);
     planSelect.addEventListener('change', updateProfile);
     extra.addEventListener('input', updateProfile);
-    byId('copy-agent').addEventListener('click', () => copy(prompt.value, prompt, status, false));
+    byId('copy-agent').addEventListener('click', () => { updateProfile(); copy(prompt.value, prompt, status, false); });
     updateProfile();
   }
 

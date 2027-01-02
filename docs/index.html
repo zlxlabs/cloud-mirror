@@ -39,9 +39,9 @@
         <ul class="hero-points">
           <li>① 有据可查：对照逆向曝光的端侧探针与历史风控经验反推，清缓存 / 换机残留一眼分清</li>
           <li>② 两条用法：10 秒快测先拿梗图小票，或一键丢给 Agent 跑真机体检</li>
-          <li>③ 只读开源：全程本机运行、0 上传，源码与每条风控出处公开可查</li>
+          <li>③ 只读开源：快测答案留在本机，本机脚本不上传，源码与风控出处公开可查</li>
         </ul>
-        <p class="hero-mobile-pills" aria-label="核心特点"><span>逆向有据</span><span>10 秒出图</span><span>只读 0 上传</span></p>
+        <p class="hero-mobile-pills" aria-label="核心特点"><span>逆向有据</span><span>10 秒出图</span><span>答案留本机</span></p>
         <div class="hero-links">
           <a class="btn btn-primary" href="#quiz">10 秒风控快测，拿张小票 ↓</a>
           <a class="btn btn-agent-jump" href="#agent-copy"><span class="nav-desktop-only">一键复制给 Agent 实测 ↓</span><span class="mobile-only">发给电脑实测</span></a>
@@ -65,7 +65,7 @@
           <div class="sample-risk">
             <div class="sample-chips"><span class="sample-chip is-hot">环境显眼</span><span class="sample-chip">核查 9 项</span></div>
             <span class="sample-metric-label">封号战损（通常不退月费）</span>
-            <strong class="sample-hero-val">血亏 $200</strong>
+            <strong class="sample-hero-val">血亏 $200 <small class="sample-val-tag">示例</small></strong>
             <p class="sample-sub">刚交月费就撞风控 · 还没回本</p>
           </div>
         </div>
@@ -98,8 +98,8 @@
           <fieldset class="choices profile-choices">
             <legend class="sr-only">本机风控自查档位</legend>
             <label><input type="radio" name="agent-profile" value="friendly"><span><b>① 基础体检（隐私友好型）</b><small>只读系统语言/时区、Claude 遥测开关状态与近 30 天本地会话时间节奏（勾选下方加餐则另查匿名出口网络与用量数字）；不读进程、端口、hosts、根证书、硬件/网关标识，也不碰对话正文。</small></span></label>
-            <label><input type="radio" name="agent-profile" value="intrusive" checked><span><b>② 深度体检（隐私侵入型 · 推荐）</b><small>对标去年 12 月旧版桌面反欺诈测试探针（官方称已停采，但难保未来是否重来）。在基础体检上加读运行进程、监听端口、hosts、自定义根证书、DNS/虚拟化/电池/SSH/Mac 销售地区及本机 4 层标识（只出不可逆哈希摘要，不吐原始硬件码）；仍不打开任何对话正文。</small></span></label>
-            <label><input type="radio" name="agent-profile" value="shameless"><span><b>③ 深度+会话统计（臭不要脸型）</b><small>在深度体检基础上由本地脚本扫描近 30 天 Claude Code 会话正文，纯本地统计中文占比与本土业务上下文类别计数，并自动开启回本账单；只输出脱敏计数与占比，严禁输出对话原句、文件名或项目路径。</small></span></label>
+            <label><input type="radio" name="agent-profile" value="intrusive" checked><span><b>② 深度体检（隐私侵入型 · 推荐）</b><small>对标去年 12 月旧版桌面反欺诈测试探针（官方称已停采，但难保未来是否重来）。在基础体检上加读运行进程、监听端口、hosts、自定义根证书、DNS/虚拟化/电池/SSH/Mac 销售地区及本机 4 层标识（默认只出存在/缺失与脱敏计数，不吐原始硬件码与哈希）；仍不打开任何对话正文。</small></span></label>
+            <label><input type="radio" name="agent-profile" value="shameless"><span><b>③ 深度+会话统计（臭不要脸型）</b><small>在深度体检基础上：① 默认由本地脚本扫描近 30 天 Claude Code 会话，纯本地统计中文占比与本土业务类别计数并开启回本账单；② 汇报后仅在你再次明确同意下，才可调用 <code>--semantic-sample</code> 做 Agent 4 维语义研判（脱敏短句进入当前 Agent 上下文，绝不写入小票或上传）。</small></span></label>
           </fieldset>
           <fieldset class="choices opt-choices">
             <legend class="sr-only">可选项</legend>
@@ -120,7 +120,7 @@
         </div>
       </div>
     </div>
-    <p class="small muted agent-foot">想做换机或清缓存前后对比，直接对你的 Agent 说“用 cloud-mirror 拍快照并在清理后做对比”即可。极客看命令行：<a href="https://github.com/zlxlabs/cloud-mirror" target="_blank" rel="noopener noreferrer">github.com/zlxlabs/cloud-mirror ↗</a></p>
+    <p class="small muted agent-foot">想做换机或清缓存前后对比，直接对你的 Agent 说“用 cloud-mirror 拍快照并在清理后做对比”即可。遇到报错或有功能建议？直接对 Agent 说『帮我脱敏提 Issue / 提功能建议』。极客看命令行：<a href="https://github.com/zlxlabs/cloud-mirror" target="_blank" rel="noopener noreferrer">github.com/zlxlabs/cloud-mirror ↗</a></p>
   </section>
 
   <section id="lab" class="scene" aria-labelledby="lab-title">
@@ -147,7 +147,7 @@
     <div class="faq-folds">
       <details class="faq-fold"><summary>清缓存、换号或重买会被关联吗？</summary><p>清应用缓存只影响软件层标识；系统与硬件层标识、网络出口与付款行为仍在。想对比的话，对 Agent 说拍快照并在清理后再比一次，就能分清未变化、已变化、确认已清除、新增和不可比。</p></details>
       <details class="faq-fold"><summary>网页版、终端 Claude Code 和桌面版一样吗？</summary><p>不一样。网页版受浏览器沙盒限制，拿不到进程表、hosts 或硬件序列号；官方承认曾误传聊天标题（整改中）。终端 Claude Code 不在那轮桌面测试范围内。旧版桌面检查已于 2026-12-27 停采。</p></details>
-      <details class="faq-fold"><summary>这里的检测能预测封号吗？准不准？</summary><p>CloudMirror 是在尝试模拟 Anthropic 的端侧与网络侧风控，但只能覆盖其中一部分，跟官方完整风控并不完全等价。<strong>如果连我们这关都亮红灯、判你环境很差，说明你的机器和网络出口确实做得很粗糙，大概率真会被风控盯上；反过来，就算我们这关全绿通过，也不代表你一定能稳过</strong>——因为服务端还有我们拿不到的规则（比如你的手机号、支付卡、历史账号关联和真实对话行为）。按官方条款，违规封禁通常不退月费；非违规终止且官网直购可按剩余时间比例申请退款（苹果内购请直接去 <code>reportaproblem.apple.com</code> 找 Apple）。</p></details>
+      <details class="faq-fold"><summary>这里的检测能预测封号吗？准不准？</summary><p>CloudMirror 是在尝试模拟 Anthropic 的端侧与网络侧风控，但只能覆盖其中一部分，跟官方完整风控并不完全等价。<strong>如果连我们这关都亮红灯、判你环境偏显眼，说明本机或出口存在多处可自查的配置冲突或高噪音信号，建议先对照技术明细逐项排查（如代理分流、地区与时区不一致）；反过来，就算我们这关全绿通过，也不代表你一定能稳过</strong>——因为服务端还有我们拿不到的规则（比如你的手机号、支付卡、历史账号关联和真实对话行为）。按官方条款，违规封禁通常不退月费；非违规终止且官网直购可按剩余时间比例申请退款（苹果内购请直接去 <code>reportaproblem.apple.com</code> 找 Apple）。</p></details>
     </div>
     <p class="small muted hero-sources">官方原文：<a href="https://www.anthropic.com/transparency" target="_blank" rel="noopener noreferrer">透明度页 ↗</a> · <a href="https://www.anthropic.com/legal/consumer-terms" target="_blank" rel="noopener noreferrer">消费条款 ↗</a> · 原始逆向报告：<a href="https://symbolic.software/blog/2026-12-29-umber-finch/" target="_blank" rel="noopener noreferrer">Symbolic Software ↗</a></p>
   </section>

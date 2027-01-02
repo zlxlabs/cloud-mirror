@@ -341,7 +341,7 @@ def _validate_profiles(vendor):
             _require(isinstance(pattern, str) and pattern, f'{id_}.patterns')
             try:
                 re.compile(pattern)
-            except re.error:
+            except (re.error, OverflowError):
                 _require(False, f'{id_}.patterns', 'RULES-INVALID')
 
 
@@ -358,6 +358,8 @@ def _validate_receipt_quotes(quotes):
         'prospect': 10,
         'banned_paid': 10,
         'banned_free': 10,
+        'scan_only_steady': 5,
+        'scan_only_check': 5,
         'lv0': 10,
         'lv1': 10,
         **{f'lv{i}_{kind}': 5 for i in range(2, 8) for kind in ('steady', 'check')},
@@ -369,7 +371,7 @@ def _validate_receipt_quotes(quotes):
         _strings(items, f'receipt_quotes.{key}')
         _require(len(items) == count, f'receipt_quotes.{key}: expected {count} quotes, got {len(items)}')
         total += len(items)
-    _require(total == 110, f'receipt_quotes: expected 110 total quotes, got {total}')
+    _require(total == 120, f'receipt_quotes: expected 120 total quotes, got {total}')
 
 
 def _validate_anthropic(vendor):

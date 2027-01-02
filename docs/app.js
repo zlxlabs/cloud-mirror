@@ -1,8 +1,4 @@
-/* CloudMirror (云镜) offline report.
- * Classic browser script on purpose: `<script type="module">` is blocked by CORS on file://.
- * The same file is loaded by tests/test_web_redaction.mjs through the conditional CommonJS export.
- * Every string that originates from a report JSON is rendered with DOM constructors / textContent only.
- */
+/* CloudMirror offline report (classic script for file://). */
 (function (global) {
   'use strict';
 
@@ -12,7 +8,11 @@
   var ERROR_INVALID_REPORT = 'INVALID-REPORT-PAYLOAD';
   var REPO_LABEL = 'cloudmirror.dev';
   var receipt = global.CLOUDMIRROR_RECEIPT || (typeof require === 'function' && typeof module !== 'undefined' ? require('./receipt.js') : null);
-  var QUADRANT_ORDER = receipt.QUADRANT_ORDER;
+  var {
+    QUADRANT_ORDER, MINIMAL_FALLBACK_QUOTE, TIER_THRESHOLDS, computeMonthlyCost,
+    getReceiptQuotes, filterNeutralQuotes, formatMoney, formatQuote, pickQuote,
+    computePowerTier, sanitizeHolder, dataUrlToBlob, copyText,
+  } = receipt;
 
   var TIERS = ['app_soft', 'os_hard', 'hw_hard', 'lan_anchor'];
   var TIER_LABEL = { app_soft: '应用软标', os_hard: '系统硬标', hw_hard: '硬件硬标', lan_anchor: '局域网标' };
@@ -48,8 +48,6 @@
   var EXPOSURE_HINTS = ['no_samples', 'minimal', 'moderate', 'strong'];
   var CJK_BAND_LABEL = { none: '无中文消息', low: '中文占比低', medium: '中文占比中等', high: '中文占比高' };
   var EXPOSURE_LABEL = { no_samples: '无样本', minimal: '暴露面很小', moderate: '暴露面中等', strong: '暴露面较强' };
-
-  // ---------------------------------------------------------------- helpers
 
   function plain(text) {
     return String(text === null || text === undefined ? '' : text)
@@ -88,8 +86,6 @@
     if (removed) return { raw: raw, label: PROBE_STATUS_LABEL.removed + ' · ' + removed[1], className: PROBE_STATUS_CLASS.removed };
     return { raw: String(raw || ''), label: plain(raw) || '状态未知', className: 'status-unknown' };
   }
-
-  // ---------------------------------------------------------------- simulator
 
   function describeRule(rule) {
     return {
@@ -153,8 +149,6 @@
     };
   }
 
-  // ---------------------------------------------------------------- report validation
-
   function checkShape(report, kind) {
     var observations = report.anchor_observations;
     if (!Array.isArray(observations) || !isPlainObject(report.anchor_summary)) return '缺少 anchor_observations / anchor_summary 结构。';
@@ -207,7 +201,6 @@
     }
     if (!isPlainObject(parsed)) return invalid('not_object', '报告内容不是 JSON 对象，无法解析。');
     if (parsed.schema === undefined && (isPlainObject(parsed.diff) || isPlainObject(parsed.scan))) {
-      // Bundled sample layout: { "scan": {...}, "diff": {...} } — take the first usable member.
       var members = ['diff', 'scan'].filter(function (key) { return isPlainObject(parsed[key]); });
       var outcome = null;
       for (var i = 0; i < members.length && !outcome; i += 1) {
@@ -218,8 +211,6 @@
     }
     return validateOne(parsed);
   }
-
-  // ---------------------------------------------------------------- share sanitising
 
   function safeVersion(value) {
     return typeof value === 'string' && /^\d+(\.\d+){0,3}[A-Za-z0-9.\-]*$/.test(value) ? value : null;
@@ -467,65 +458,6 @@
     return clean.processState === 'seen' || routeFlag ? 'check' : clean.processState === 'clear' && checked ? 'steady' : null;
   }
 
-  function cleanExtraUsd(extraUsd) {
-    var n = typeof extraUsd === 'number' ? extraUsd : Number(String(extraUsd == null ? '' : extraUsd).trim());
-    if (!isFinite(n) || n < 0 || n > 5000) return 0;
-    return Math.floor(n);
-  }
-  function computeMonthlyCost(planKey, baseUsd, appleTax, extraUsd) {
-    var personal = planKey === 'Pro' || planKey === 'Max' || planKey === 'Ultra';
-    var base = Number(baseUsd);
-    var safeBase = isFinite(base) && base > 0 ? base : 0;
-    var taxed = !!(appleTax && personal);
-    var subscriptionUsd = taxed ? Math.round(safeBase * 1.25) : safeBase;
-    var extra = cleanExtraUsd(extraUsd);
-    return { planKey: planKey, baseUsd: safeBase, appleTax: taxed, extraUsd: extra, subscriptionUsd: subscriptionUsd, totalUsd: subscriptionUsd + extra };
-  }
-  var ENV_CLEAN_CLAIM = /干净|一尘不染|拖过地|刚拆封|像圣人/;
-  var MINIMAL_FALLBACK_QUOTE = '钱还在自己兜里，先看清楚再决定。';
-  var TIER_THRESHOLDS = [0.3, 1, 3, 6, 12, 25, 50];
-  var TIER_DEFS = [
-    [0.3, 0, 'Lv.0 慈善家'],
-    [1, 1, 'Lv.1 续费股东'],
-    [3, 2, 'Lv.2 回本新手'],
-    [6, 3, 'Lv.3 羊毛老手'],
-    [12, 4, 'Lv.4 烧卡大户'],
-    [25, 5, 'Lv.5 显卡杀手'],
-    [50, 6, 'Lv.6 羊毛王者'],
-    [Infinity, 7, 'Lv.7 机房终结者'],
-  ];
-  function getReceiptQuotes(explicit) {
-    if (explicit && typeof explicit === 'object') return explicit;
-    var root = typeof globalThis !== 'undefined' ? globalThis : global;
-    return root.CLOUDMIRROR_RULES && root.CLOUDMIRROR_RULES.vendors && root.CLOUDMIRROR_RULES.vendors.anthropic
-      ? root.CLOUDMIRROR_RULES.vendors.anthropic.receipt_quotes || null
-      : null;
-  }
-  function filterNeutralQuotes(pool) {
-    var neutral = pool.filter(function (line) { return !ENV_CLEAN_CLAIM.test(line); });
-    return neutral.length ? neutral : pool;
-  }
-  function formatMoney(n) {
-    var v = Math.round(Number(n) * 100) / 100;
-    return Number.isInteger(v) ? String(v) : v.toFixed(2);
-  }
-  function formatQuote(template, usdValue) {
-    if (usdValue == null) return String(template || MINIMAL_FALLBACK_QUOTE);
-    return String(template || MINIMAL_FALLBACK_QUOTE).replace(/\{usd\}/g, '$' + formatMoney(usdValue));
-  }
-  function pickQuote(pool, index) {
-    var list = Array.isArray(pool) && pool.length ? pool : [MINIMAL_FALLBACK_QUOTE];
-    return list[Math.abs(Math.floor(Number(index) || 0)) % list.length];
-  }
-  function computePowerTier(ratio, explicitQuotes) {
-    var n = Number(ratio), r = isFinite(n) && n > 0 ? n : 0;
-    var hit = TIER_DEFS.filter(function (row) { return r < row[0]; })[0];
-    var level = hit[1];
-    var quotes = getReceiptQuotes(explicitQuotes);
-    var calm = !quotes ? [MINIMAL_FALLBACK_QUOTE] : level <= 1 ? (quotes['lv' + level] || [MINIMAL_FALLBACK_QUOTE]) : (quotes['lv' + level + '_steady'] || [MINIMAL_FALLBACK_QUOTE]);
-    var loud = !quotes ? [MINIMAL_FALLBACK_QUOTE] : level <= 1 ? (quotes['lv' + level] || [MINIMAL_FALLBACK_QUOTE]) : (quotes['lv' + level + '_check'] || [MINIMAL_FALLBACK_QUOTE]);
-    return { level: level, name: hit[2], ratio: r, calm: calm, loud: loud };
-  }
   function formatRatio(ratio) {
     if (!Number.isFinite(ratio)) return '超出显示范围';
     var rounded = ratio.toFixed(1);
@@ -548,14 +480,7 @@
     return { ratio: displayRatio, numeric: hasUsage && Number.isFinite(ratio) ? ratio : null, partial, quadrant: row && column ? row + '_' + column : null, hasUsage: hasUsage };
   }
 
-  function sanitizeHolder(raw) {
-    return Array.from(String(raw ?? '').replace(/[\u0000-\u001f\u007f]/g, '').replace(/\s+/gu, ' ').trim()).slice(0, 24).join('');
-  }
-
-  var REGION_SHORT = {
-    CN: '中国', HK: '香港', MO: '澳门', TW: '台湾', SG: '新加坡', US: '美国', JP: '日本',
-    KR: '韩国', GB: '英国', DE: '德国', FR: '法国', CA: '加拿大', AU: '澳大利亚', NL: '荷兰',
-  };
+  var REGION_SHORT = { CN: '中国', HK: '香港', MO: '澳门', TW: '台湾' };
   var regionNames;
   function regionShortName(code) {
     if (typeof code !== 'string' || !/^[A-Z]{2}$/.test(code)) return '';
@@ -581,7 +506,8 @@
     var shortName = code ? regionShortName(code) : '';
     var unsupported = !!(code && (['CN', 'HK', 'MO'].indexOf(code) !== -1 || network.region_support === 'unsupported'));
     var tzConflict = !!(network && (network.timezone_alignment === 'offset_diff' || network.timezone_alignment === 'cross_region_diff'));
-    var busted = !!(shortName && !unsupported && (environmentRow(clean) === 'check' || regionConflict(network) || tzConflict));
+    var multiSignal = Array.isArray(clean.hits) && clean.hits.filter(function (h) { return h.count > 0; }).length >= 2;
+    var busted = !!(shortName && !unsupported && (regionConflict(network) || tzConflict || multiSignal));
     var greeting = !shortName ? ''
       : unsupported ? '你好，我的中国朋友'
       : busted ? '模拟' + shortName + '穿帮 · 你好，我的中国朋友'
@@ -599,10 +525,12 @@
   }
 
   function receiptCaption(model) {
+    var reg = model.regionGreeting ? '｜' + model.regionGreeting : '';
+    var qName = model.quadrant && model.quadrants && model.quadrants[model.quadrant] ? ' · ' + model.quadrants[model.quadrant] : '';
     var head = model.bill
-      ? 'Claude 实测 · ' + model.bill.detail + ' · 回本 ' + model.bill.ratio
-      : model.banned ? '刚被封号 · ' + (model.isFree ? '免费号 $0' : '实付 $' + formatMoney(model.bannedUsd || 0))
-      : 'Claude 风控体检 · ' + model.envStatus;
+      ? 'Claude 实测 · ' + model.bill.detail + ' · 回本 ' + model.bill.ratio + (model.bill.partial ? '（仅已计价部分）' : '') + (model.bill.tierName ? '｜' + model.bill.tierName : '') + qName + reg
+      : model.banned ? '刚被封号 · ' + (model.isFree ? '免费号 $0' : '实付 $' + formatMoney(model.bannedUsd || 0)) + qName + reg
+      : 'Claude 风控体检 · ' + model.envStatus + reg;
     var quote = model.heroQuote ? '「' + model.heroQuote + '」' : '';
     return [head, quote, '本机只读自查，0 上传：' + REPO_LABEL].filter(Boolean).join('\n');
   }
@@ -647,7 +575,8 @@
       var tPool = envRow === 'check' ? tier.loud : envRow === 'steady' ? tier.calm : filterNeutralQuotes(tier.calm);
       heroQuote = formatQuote(pickQuote(tPool, quoteIndex), plan);
     } else {
-      heroQuote = pickQuote(quotes && quotes.prospect, quoteIndex);
+      var sPool = envRow === 'check' ? (quotes && quotes.scan_only_check) : (quotes && quotes.scan_only_steady);
+      heroQuote = pickQuote(sPool, quoteIndex);
     }
     var quadrant = banned ? 'check_under' : (bill && bill.quadrant ? bill.quadrant : null);
     if (banned) {
@@ -665,7 +594,7 @@
       banned: banned,
       isFree: isFree,
       bannedUsd: bannedUsd,
-      appleTax: !!(info.appleTax),
+      appleTax: isFree ? false : !!(info.appleTax),
       heroQuote: heroQuote,
       holder: who.holder,
       regionGreeting: who.regionGreeting,
@@ -781,8 +710,6 @@
     return out.join('\n');
   }
 
-  // ---------------------------------------------------------------- canvas
-
   var CARD_WIDTH = 720;
   var CARD_PAD = 36;
   var CARD_LINE = 24;
@@ -857,8 +784,8 @@
       tone: model.envRow === 'check' ? 'check' : model.envRow === 'steady' ? 'steady' : 'unknown',
       envChip: model.envStatus,
       costChip: model.banned ? (model.isFree ? '免费号 $0' : '实付 $' + formatMoney(model.bannedUsd || 0))
-        : model.bill ? model.bill.detail : '本机脱敏',
-      extraChip: model.appleTax ? '含苹果税' : '',
+        : model.bill ? model.bill.detail : (model.profileLabel || '本机实测'),
+      extraChip: !model.isFree && model.appleTax ? '含苹果税' : '',
       heroEyebrow: model.banned ? (model.isFree ? '零成本撞风控' : '封号战损（通常不退月费）')
         : model.bill ? '近 30 天月费回本倍率' : '本机风控体检',
       heroValue: model.banned ? (model.isFree ? '$0 秒封' : model.bannedUsd > 0 ? '血亏 $' + formatMoney(model.bannedUsd) : '已封号')
@@ -867,9 +794,10 @@
       rankLabel: model.banned ? (model.isFree ? '零元体验风控' : 'Dario 天使投资人')
         : model.bill && model.bill.tierName ? model.bill.tierName : '核查 ' + model.doneCount + ' 项',
       subLine: model.banned ? (model.isFree ? '先查清环境再重开' : (model.bannedUsd > 0 ? '月付 $' + formatMoney(model.bannedUsd) + ' · ' : '') + '血本无归')
-        : model.bill ? '实付 $' + formatMoney(model.bill.plan) + ' · 估用 $' + model.bill.usd.toFixed(2)
-        : '完成核查 ' + model.doneCount + ' 项 · 本机脱敏',
-      cardFoot: model.bill && model.quadrant ? model.quadrants[model.quadrant] : model.profileLabel,
+        : model.bill ? '实付 $' + formatMoney(model.bill.plan) + ' · 估用 $' + model.bill.usd.toFixed(2) + (model.bill.partial ? '（仅已计价部分）' : '')
+        : (model.verified ? '本机实测 · 未开账单' : '离线导入 · 未开账单'),
+      cardFoot: (model.profileLabel ? model.profileLabel + ' · ' : '') + (model.bill && model.quadrant ? model.quadrants[model.quadrant]
+        : (model.bill && model.bill.partial ? '仅按已计价部分估算' : model.envHint)),
       quote: model.heroQuote || MINIMAL_FALLBACK_QUOTE,
       quadrants: model.quadrants,
       stampedKey: model.quadrant,
@@ -932,8 +860,6 @@
     return canvas.toDataURL('image/png');
   }
 
-  // ---------------------------------------------------------------- DOM
-
   function el(doc, tag, attrs, children) {
     var node = doc.createElement(tag);
     Object.keys(attrs || {}).forEach(function (key) {
@@ -952,7 +878,7 @@
     return node;
   }
 
-  // Renders the `**bold**` / `` `code` `` subset used by the rule pack with DOM text nodes.
+  // Renders `**bold**` / `` `code` `` via DOM text nodes.
   function rich(doc, text) {
     var fragment = doc.createDocumentFragment();
     var pattern = /\*\*(.+?)\*\*|`([^`]+)`/g;
@@ -1086,7 +1012,7 @@
             el(doc, 'h3', { text: '方式二：拖入本地 JSON（纯内存解析，0 上传）' }),
             el(doc, 'p', { className: 'muted', text: '先在终端生成报告，再把文件拖到下方虚线框，或点击选择文件（上限 2 MB）。' }),
             el(doc, 'pre', { className: 'cli' }, [
-              el(doc, 'code', { text: 'python3 scripts/client_check.py --scan > scan.json\npython3 scripts/client_check.py --scan --profile intrusive > scan.json\npython3 scripts/client_check.py --snapshot before.json\npython3 scripts/client_check.py --diff before.json > diff.json' }),
+              el(doc, 'code', { text: 'python3 scripts/client_check.py --scan --offline --no-star-prompt > scan.json\npython3 scripts/client_check.py --scan --offline --no-star-prompt --profile intrusive > scan.json\npython3 scripts/client_check.py --snapshot before.json --no-star-prompt\npython3 scripts/client_check.py --diff before.json --no-star-prompt > diff.json' }),
             ]),
           ]),
         ]),
@@ -1109,7 +1035,7 @@
     const shareStatus = el(doc, 'p', { role: 'status', className: 'copy-feedback' });
     const usd = (value) => '$' + value.toFixed(2);
     const bill = clean.tokenBill;
-    const STANDARD_BASE = { 20: 'Pro', 100: 'Max', 200: 'Ultra' };
+    const STANDARD_BASE = { 20: 'Pro', 25: 'TeamStd', 100: 'Max', 125: 'TeamPrem', 200: 'Ultra' };
     const OFFLINE_PLANS = [
       { key: 'Pro', text: 'Pro $20', base: 20, personal: true },
       { key: 'Max', text: 'Max $100', base: 100, personal: true },
@@ -1121,24 +1047,21 @@
       OFFLINE_PLANS.unshift({ key: 'custom', text: '自填 $' + formatMoney(bill.plan), base: bill.plan, personal: false, custom: true });
     }
     let planKey = bill ? (STANDARD_BASE[bill.plan] || 'custom') : 'Ultra';
-    let appleOn = false;
-    let extraRaw = '0';
-    let quoteIndex = Math.floor(Math.random() * 1000);
-    let bannedOn = false;
-    let freeOn = false;
-    let detailed = false;
-    let holder = '';
-    let regionOn = true;
-    let model;
+    let appleOn = false, extraRaw = '0', quoteIndex = Math.floor(Math.random() * 1000);
+    let bannedOn = false, freeOn = false, detailed = false, holder = '', regionOn = true;
+    let safeModel, viewModel, paintSeq = 0;
     const planButtons = el(doc, 'div', { className: 'plan-pills', role: 'group', 'aria-label': '月费档位' });
     const ratioText = el(doc, 'strong', { className: 'bill-ratio', 'aria-live': 'polite' });
     const appleInput = el(doc, 'input', { id: 'offline-apple', type: 'checkbox', 'aria-label': 'Apple App Store 苹果税（×1.25）' });
     const extraInput = el(doc, 'input', { id: 'offline-extra', type: 'number', min: '0', max: '5000', step: '1', value: '0', 'aria-label': '额外配套月成本' });
     const bannedInput = el(doc, 'input', { id: 'local-banned', type: 'checkbox' });
     const freeInput = el(doc, 'input', { id: 'local-free', type: 'checkbox' });
+    const costPanel = el(doc, 'section', { className: 'panel bill-panel' });
+    const posterImg = el(doc, 'img', { className: 'local-receipt-img', alt: 'CLAUDE 风控体检小票 · 本机实测版' });
+    posterImg.style.cssText = 'display:block;width:100%;height:auto;border:1px solid #b5a48b;background:#f9f0dc';
     function offlineCost() {
       const row = OFFLINE_PLANS.find((item) => item.key === planKey) || OFFLINE_PLANS[0];
-      const cost = computeMonthlyCost(row.key, row.base, appleOn, extraRaw);
+      const cost = computeMonthlyCost(row.key, row.base, freeOn ? false : appleOn, extraRaw);
       const name = row.text.split(' ')[0];
       const detail = row.custom
         ? (cost.extraUsd ? '自填月成本 $' + formatMoney(row.base) + ' + 配套 $' + cost.extraUsd + ' = 实付 $' + formatMoney(cost.totalUsd) : '自填月成本 $' + formatMoney(row.base))
@@ -1148,57 +1071,68 @@
         : '月费 $' + formatMoney(cost.totalUsd);
       return { row: row, cost: cost, detail: detail };
     }
+    function paintPoster(snap) {
+      const seq = ++paintSeq;
+      actions.renderPng(snap).then((url) => {
+        if (seq !== paintSeq || !posterImg.isConnected) return;
+        posterImg.src = url;
+      });
+    }
     function updateCard() {
-      const picked = bill || bannedOn ? offlineCost() : null;
+      const showCost = !!(bill || (bannedOn && !freeOn));
+      const picked = showCost ? offlineCost() : null;
       const pay = freeOn ? 0 : (picked ? picked.cost.totalUsd : 0);
       const metrics = bill && !bannedOn && !freeOn ? billView(clean, pay) : null;
       const allowRegion = regionOn && !!(clean.networkQuality && clean.networkQuality.egress_country);
+      if (freeOn && appleOn) { appleOn = false; appleInput.checked = false; }
       const passInfo = {
         quoteIndex: quoteIndex,
         detail: freeOn ? '免费号 $0' : (picked ? picked.detail : '未附账单'),
         banned: bannedOn,
         isFree: freeOn,
-        appleTax: !!(picked && picked.cost.appleTax),
+        appleTax: !freeOn && !!(picked && picked.cost.appleTax),
         receiptQuotes: anthro.receipt_quotes,
       };
-      model = detailed ? reportShareModel(clean, rules) : safePass(clean, anthro, pay, verified, holder, allowRegion, passInfo);
-      if (detailed) model.holder = holder;
-      if (bill) ratioText.textContent = bannedOn ? (freeOn ? '免费号 $0 · 刚被封号' : picked.detail + ' · 刚被封号') : freeOn ? '免费号 $0' : picked.detail + ' · ' + (metrics ? metrics.ratio + (metrics.partial ? '（已计价部分）' : '') : '');
-      if (appleInput) appleInput.disabled = picked ? !picked.row.personal : false;
-      const grid = model.quadrants && el(doc, 'div', { className: 'quadrant-grid' }, [
-        el(doc, 'div', { className: 'axis', text: '← 左：纯纯送钱' }),
-        el(doc, 'div', { className: 'axis axis-end', text: '机房干冒烟 →' }),
-        ...QUADRANT_ORDER.map((key) => el(doc, 'div', {
-          className: key === model.quadrant ? 'stamped' : null, text: (key === model.quadrant ? '✓ ' : '') + model.quadrants[key],
-        })),
-        el(doc, 'div', { className: 'axis axis-row', text: '上：环境清爽　下：环境显眼' }),
-      ]);
-      const memeSrc = !detailed && model.isReceipt && actions.memeSrc(selectMemeKey(model));
-      const sectionNodes = model.sections.map((section) => {
-        const lines = !detailed && model.heroQuote
-          ? section.lines.filter((line) => line !== '「' + model.heroQuote + '」')
-          : section.lines;
-        const node = el(doc, 'div', { className: 'share-section' + (section.role ? ' is-' + section.role : '') }, [
-          el(doc, 'strong', { text: section.heading }), ...lines.map((line) => el(doc, 'p', { text: line })),
-        ]);
-        return section.role === 'risk' && memeSrc ? el(doc, 'div', { className: 'share-visual' }, [
-          el(doc, 'div', { className: 'share-meme-wrap' }, [
-            el(doc, 'img', { className: 'share-meme', src: memeSrc, alt: 'Dario 漫画配图' }),
-            !model.quadrant ? el(doc, 'span', { className: 'share-meme-note', text: '示例配图 · 非账号判定' }) : null,
-          ]), node]) : node;
-      });
-      shareCard.replaceChildren(...[
-        el(doc, 'div', { className: 'share-card-head' }, [el(doc, 'strong', { text: model.title }), el(doc, 'span', { className: 'stamp-text' + (model.verified ? ' is-verified' : ''), text: model.subtitle })]),
-        (model.displayHolder || model.holder) ? el(doc, 'p', {
-          className: 'holder-line' + (model.regionHot ? ' is-hot' : ''),
-          text: model.displayHolder || ('持票人：' + model.holder),
-        }) : null,
-        model.warning ? el(doc, 'p', { className: 'share-warning', text: model.warning }) : null,
-        ...sectionNodes,
-        !detailed && model.heroQuote ? el(doc, 'p', { className: 'local-quote-hero', text: '「' + model.heroQuote + '」' }) : null,
-        grid,
-        el(doc, 'div', { className: 'share-footer' }, model.footer.map((line) => el(doc, 'p', { text: line }))),
-      ].filter(Boolean));
+      safeModel = Object.freeze(safePass(clean, anthro, pay, verified, holder, allowRegion, passInfo));
+      viewModel = detailed ? reportShareModel(clean, rules) : safeModel;
+      if (detailed) {
+        viewModel.holder = holder;
+        viewModel.warning = '自留明细（勿直接发群） · ' + (viewModel.warning || '含环境信息');
+      }
+      costPanel.hidden = !showCost;
+      ratioText.textContent = bannedOn
+        ? (freeOn ? '免费号 $0 · 刚被封号' : (picked ? picked.detail + ' · 刚被封号' : ''))
+        : freeOn ? '免费号 $0'
+        : bill && picked ? picked.detail + ' · ' + (metrics ? metrics.ratio + (metrics.partial ? '（仅已计价部分）' : '') : '') : '';
+      if (appleInput) appleInput.disabled = freeOn || (picked ? !picked.row.personal : false);
+      if (!detailed) {
+        shareCard.replaceChildren(
+          posterImg,
+          el(doc, 'p', { className: 'small muted', text: '电脑右键图片即可复制粘贴到微信 / X（手机长按保存）' }),
+          el(doc, 'div', { className: 'sr-only' }, [
+            el(doc, 'strong', { text: safeModel.title }),
+            el(doc, 'span', { className: 'stamp-text' + (safeModel.verified ? ' is-verified' : ''), text: safeModel.subtitle }),
+            (safeModel.displayHolder || safeModel.holder) ? el(doc, 'p', {
+              className: 'holder-line' + (safeModel.regionHot ? ' is-hot' : ''),
+              text: safeModel.displayHolder || ('持票人：' + safeModel.holder),
+            }) : null,
+            el(doc, 'strong', { text: '风控环境状态：' + safeModel.envStatus + (safeModel.banned && safeModel.isFree ? ' · 免费号 $0' : '') }),
+            safeModel.bill ? el(doc, 'span', { text: '实测估算 $' + safeModel.bill.usd.toFixed(2) + ' · ' + safeModel.bill.detail + ' · 回本 ' + safeModel.bill.ratio + (safeModel.bill.tierName ? ' · ' + safeModel.bill.tierName : '') }) : null,
+            safeModel.heroQuote ? el(doc, 'p', { className: 'local-quote-hero', text: '「' + safeModel.heroQuote + '」' }) : null,
+            safeModel.quadrant && safeModel.quadrants ? el(doc, 'span', { className: 'stamped', text: '✓ ' + safeModel.quadrants[safeModel.quadrant] }) : null,
+            el(doc, 'p', { text: safeModel.shareLine }),
+          ]),
+        );
+        paintPoster(safeModel);
+      } else {
+        shareCard.replaceChildren(...[
+          el(doc, 'div', { className: 'share-card-head' }, [el(doc, 'strong', { text: viewModel.title }), el(doc, 'span', { className: 'stamp-text', text: viewModel.subtitle })]),
+          viewModel.holder ? el(doc, 'p', { className: 'holder-line', text: '持票人：' + viewModel.holder }) : null,
+          viewModel.warning ? el(doc, 'p', { className: 'share-warning', text: viewModel.warning }) : null,
+          ...viewModel.sections.map((s) => el(doc, 'div', { className: 'share-section' }, [el(doc, 'strong', { text: s.heading }), ...s.lines.map((l) => el(doc, 'p', { text: l }))])),
+          el(doc, 'div', { className: 'share-footer' }, viewModel.footer.map((l) => el(doc, 'p', { text: l }))),
+        ].filter(Boolean));
+      }
       shareStatus.textContent = '';
       shareText.hidden = true;
       shareText.value = '';
@@ -1213,44 +1147,32 @@
         updateCard();
       },
     })));
-    appleInput.addEventListener('change', () => { appleOn = appleInput.checked; updateCard(); });
+    appleInput.addEventListener('change', () => { appleOn = freeOn ? false : appleInput.checked; updateCard(); });
     extraInput.addEventListener('input', () => { extraRaw = extraInput.value; updateCard(); });
     bannedInput.addEventListener('change', () => { bannedOn = bannedInput.checked; updateCard(); });
-    freeInput.addEventListener('change', () => { freeOn = freeInput.checked; updateCard(); });
+    freeInput.addEventListener('change', () => {
+      freeOn = freeInput.checked;
+      if (freeOn) { appleOn = false; appleInput.checked = false; }
+      updateCard();
+    });
     const quoteButton = el(doc, 'button', { id: 'local-quote-shuffle', type: 'button', className: 'btn', text: '🎲 换一句吐槽', onClick: () => { quoteIndex += 1; updateCard(); } });
     const exportButton = (label, handler, cls) => el(doc, 'button', { type: 'button', className: cls || 'btn', text: label, onClick: handler });
-    const copyTextFallback = async (text, msg) => {
-      const snapshot = model;
-      let copied = false;
-      if (global.navigator.clipboard?.writeText) {
-        try { await global.navigator.clipboard.writeText(text); copied = true; } catch (error) { /* Permission rejected. */ }
-      }
-      if (model !== snapshot || !shareText.isConnected) return;
-      if (!copied) {
-        shareText.value = text;
-        shareText.hidden = false;
-        shareText.focus();
-        shareText.select();
-        try { copied = doc.execCommand('copy') === true; } catch (error) { /* Clipboard unavailable. */ }
-      }
-      if (copied) shareText.hidden = true;
-      shareStatus.textContent = copied ? (msg || '已复制') : '复制受限，请长按/Ctrl+C 手动复制';
-    };
+    const copyTextFallback = (text, msg) => copyText(doc, global.navigator, text, shareText, shareStatus, msg, true);
     const copySafeImage = async () => {
-      const snapshot = model;
+      const snapshot = safeModel;
       const ok = await actions.copyPng(snapshot);
-      if (model !== snapshot) return;
+      if (safeModel !== snapshot) return;
       if (ok) {
         shareStatus.textContent = '已复制小票图片，可直接粘贴到微信 / 飞书 / X';
       } else {
         await actions.previewPng(snapshot);
-        shareStatus.textContent = '当前环境受限，已弹出大图：电脑右键复制 / 手机长按保存';
+        shareStatus.textContent = '高清小票已就绪：电脑右键复制图片 / 手机长按保存';
       }
     };
     shareActions.append(
       exportButton('📋 复制小票图片', copySafeImage, 'btn btn-primary'),
-      exportButton('⬇ 下载 PNG', () => actions.downloadPng(model, receiptFilename(model.generatedAtMs))),
-      exportButton('💬 复制配文', () => copyTextFallback(receiptCaption(model), '已复制配文')),
+      exportButton('⬇ 下载 PNG', () => actions.downloadPng(safeModel, receiptFilename(safeModel.generatedAtMs))),
+      exportButton('💬 复制配文', () => copyTextFallback(receiptCaption(safeModel), '已复制配文')),
     );
 
     body.appendChild(el(doc, 'div', { className: 'report-head' }, [
@@ -1272,8 +1194,8 @@
       regionInput.addEventListener('change', () => { regionOn = regionInput.checked; updateCard(); });
       return el(doc, 'label', { className: 'region-toggle' }, [
         regionInput, el(doc, 'span', {}, [
-          '小票印上出口地区称呼（如“你好，我的新加坡朋友”，不含 IP）',
-          el(doc, 'small', { className: 'region-hint-inline', text: '公开发 X 或介意暴露地区玩梗可取消勾选' }),
+          '小票印上出口地区称呼（不含 IP）',
+          el(doc, 'small', { className: 'region-hint-inline', text: '公开发群/X 可一键隐藏' }),
         ]),
       ]);
     })() : null;
@@ -1289,25 +1211,27 @@
       el(doc, 'p', { className: 'muted small', text: '此处只生成脱敏安全版小票，放心发微信群 / 飞书 / X。自留明细已收进下方折叠区，防止误发。' }),
       localFlags, holderLabel, regionToggle, shareActions, shareStatus, shareText,
     ])]));
-    if (bill) body.appendChild(el(doc, 'section', { className: 'panel bill-panel' }, [
-      el(doc, 'p', { className: 'kicker', text: `锦上添花 · 近 ${bill.window} 天 · 本地 Claude Code` }),
-      el(doc, 'h3', { text: '等值 API 费用 ' + usd(bill.usd) }), ratioText, planButtons,
+    costPanel.append(
+      el(doc, 'p', { className: 'kicker', text: bill ? `锦上添花 · 近 ${bill.window} 天 · 本地 Claude Code` : '封号战损套餐（用来算亏了多少）' }),
+      bill ? el(doc, 'h3', { text: '等值 API 费用 ' + usd(bill.usd) }) : null,
+      ratioText, planButtons,
       el(doc, 'div', { className: 'cost-extra' }, [
         el(doc, 'label', {}, [appleInput, 'Apple 税 ×1.25']),
         el(doc, 'label', {}, ['额外配套 +$', extraInput, '/月']),
       ]),
-      el(doc, 'p', { className: 'muted small', text: `参考价估算，不是订阅实扣｜${bill.responses} 条去重响应 · ${bill.tokens.toFixed(2)} M token · ${bill.unpriced} 条未计价 · ${bill.errors} 个读取异常或超限文件。` }),
-      bill.responses === 0 ? el(doc, 'p', { className: 'small', text: '没有可用响应，不代表实际用量为零。' }) : null,
-    ]));
+      bill ? el(doc, 'p', { className: 'muted small', text: `参考价估算，不是订阅实扣｜${bill.responses} 条去重响应 · ${bill.tokens.toFixed(2)} M token · ${bill.unpriced} 条未计价 · ${bill.errors} 个读取异常或超限文件。` }) : null,
+      bill && bill.responses === 0 ? el(doc, 'p', { className: 'small', text: '没有可用响应，不代表实际用量为零。' }) : null,
+    );
+    body.appendChild(costPanel);
     updateCard();
     const techStatus = el(doc, 'span', { className: 'small copy-feedback', role: 'status' });
-    const detailsToggle = exportButton('切到自留明细版（勿发群）', () => {
+    const detailsToggle = exportButton('切到自留明细版（勿直接发群）', () => {
       detailed = !detailed;
-      detailsToggle.textContent = detailed ? '切回发群安全版' : '切到自留明细版（勿发群）';
+      detailsToggle.textContent = detailed ? '切回发群安全版' : '切到自留明细版（勿直接发群）';
       updateCard();
     });
-    const copyMdBtn = exportButton('复制 Markdown', async () => {
-      await copyTextFallback(renderShareMarkdown(model), '已复制 Markdown');
+    const copyMdBtn = exportButton('复制明细 Markdown', async () => {
+      await copyTextFallback(renderShareMarkdown(reportShareModel(clean, rules)), '已复制明细 Markdown');
       techStatus.textContent = shareStatus.textContent;
     });
     const downloadDetailBtn = exportButton('下载明细 PNG', () => actions.downloadPng(reportShareModel(clean, rules), 'cloudmirror-detail.png'));
@@ -1342,7 +1266,9 @@
       return el(doc, 'li', { className: 'hit' + (hit ? ' is-hit' : '') }, [
         el(doc, 'span', { className: 'hit-name', text: rule.id + ' ' + rule.title }),
         hit ? badge(doc, 'badge-state state-changed', (hit.category ? hit.category + ' · ' : '') + '×' + hit.count)
-          : badge(doc, 'badge-state', rule.id === 'R1' && clean.kind === 'scan' ? PROCESS_SUMMARY[clean.processState].split('：')[0] : '本报告无结论'),
+          : badge(doc, 'badge-state', rule.id === 'R1' && clean.kind === 'scan' ? PROCESS_SUMMARY[clean.processState].split('：')[0]
+            : ['R2', 'R3', 'R4'].indexOf(rule.id) !== -1 ? '见上方锚点/网络明细'
+            : rule.id === 'R6' && clean.networkQuality ? '见上方锚点/网络明细' : '当前脱敏版不展开此项'),
         evidenceBadge(doc, hit && hit.evidenceLevel ? hit.evidenceLevel : rule.evidence_level),
         statusBadge(doc, probeStatusOf(rule.probe_status)),
       ]);
@@ -1399,6 +1325,7 @@
       renderReport(doc, reportView, result, rules, reportActions, verified);
     }
     const memeSrcs = parseEmbeddedMemes(doc.getElementById('cloudmirror-memes')?.textContent.trim());
+    if (!Object.keys(memeSrcs).length) QUADRANT_ORDER.forEach((k) => { memeSrcs[k] = './memes/' + k + '.webp'; });
     const memeImgs = {};
     if (typeof global.Image === 'function') Object.entries(memeSrcs).forEach(([k, src]) => {
       const img = new global.Image(); img.src = src; memeImgs[k] = img;
@@ -1418,6 +1345,7 @@
         file.text().then((text) => showReport(validateReportInput(text)),
           () => showError(invalid('read_failed', '无法读取此文件。').error));
       },
+      renderPng: async (model) => drawShareCard(model, await readyMeme(model)),
       downloadPng: async function (model, filename) {
         const meme = await readyMeme(model);
         var link = el(doc, 'a', { href: drawShareCard(model, meme), download: filename });
@@ -1430,10 +1358,7 @@
         const meme = await readyMeme(model);
         const url = drawShareCard(model, meme);
         try {
-          const bin = global.atob(url.split(',')[1]);
-          const bytes = new Uint8Array(bin.length);
-          for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
-          await global.navigator.clipboard.write([new global.ClipboardItem({ 'image/png': new global.Blob([bytes], { type: 'image/png' }) })]);
+          await global.navigator.clipboard.write([new global.ClipboardItem({ 'image/png': dataUrlToBlob(url) })]);
           return true;
         } catch (error) {
           return false;
@@ -1453,6 +1378,7 @@
       notices.appendChild(el(doc, 'div', { className: 'notice notice-error', role: 'alert' }, [
         el(doc, 'strong', { text: '无法载入这份文件' }),
         el(doc, 'p', { text: error.message }),
+        el(doc, 'p', { className: 'small', text: '遇到报错或有建议？直接对 Agent 说『帮我脱敏提 Issue / 提功能建议』。' }),
         el(doc, 'code', { className: 'muted small', text: error.code + ' · ' + error.reason }),
       ]));
     }

@@ -436,8 +436,10 @@ runpy.run_path(sys.argv[0], run_name='__main__')
         for mutate in (
             lambda d: d.pop('receipt_quotes'),
             lambda d: d['receipt_quotes'].pop('prospect'),
+            lambda d: d['receipt_quotes'].pop('scan_only_steady'),
             lambda d: d['receipt_quotes']['lv2_steady'].pop(),
             lambda d: d['receipt_quotes']['lv0'].__setitem__(0, '  '),
+            lambda d: d['semantic_audit']['categories'][0]['patterns'].append('a{99999999999999999999}'),
         ):
             copy_dir = self.root / 'bad-rules'
             if copy_dir.exists():
@@ -448,7 +450,7 @@ runpy.run_path(sys.argv[0], run_name='__main__')
             (copy_dir / 'anthropic.json').write_text(json.dumps(bad, ensure_ascii=False), encoding='utf-8')
             with self.assertRaises(SystemExit) as ctx:
                 sync_docs_data.load_rules(copy_dir)
-            self.assertIn('RULES-SYNC-DRIFT', str(ctx.exception))
+            self.assertIn('RULES-INVALID', str(ctx.exception))
 
     def test_real_cli_network_payloads_redact_injected_fields(self):
         canaries = ('198.51.100.42', '2001:db8::42', 'http://canaryuser:canarypass@proxy.example:8080',
