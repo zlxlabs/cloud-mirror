@@ -2,35 +2,38 @@
 
 ## 🚀 一行现成命令，复制贴给你的 AI 助手（Claude Code / Codex / Cursor）
 
-> **先选档，再自查。** 去 [CloudMirror 云镜](https://cloudmirror.dev/) 做 10 秒 Claude 风控环境快测，或复制指令给自己的 Agent。
+> **推荐去 [CloudMirror 官网 03 区一键复制](https://cloudmirror.dev/#agent-copy)**，或把下面 4 行精简指令贴给你的 AI 助手（完整交付与隐私规范统一以仓库内 `SKILL.md` 为准）。
 >
 > [深度长文：全网都在传 Claude 的 185 个监控字段，到底哪一条会让你封号？](https://zj1123581321.com/posts/270102-claude-risk-panorama-and-cloudmirror/)
 
 ```text
-请先阅读 https://github.com/zlxlabs/cloud-mirror 的 SKILL.md（CloudMirror 云镜），按我指定的档位把仓库克隆到独立目录后直接运行（macOS/Linux 用 ~/cloud-mirror 与 python3，Windows PowerShell 用 $env:USERPROFILE\cloud-mirror 与 py -3；不要放进当前工作项目）：用当前本地时间戳替换 YYYYMMDD-HHMMSS 后执行 python3 scripts/client_check.py --scan --profile intrusive --no-star-prompt --report-html cloudmirror-local-YYYYMMDD-HHMMSS.html（只想基础体检改 --profile friendly，想加会话统计改 --profile shameless，不想联网加 --offline）。从 stderr 读 REPORT-HTML-PATH，用 4 段大白话汇报结论和打开命令，绝不复述任何对话原文，最后礼貌邀请我给仓库点 Star。
+请用 CloudMirror（https://github.com/zlxlabs/cloud-mirror）帮我做只读本机风控体检，并直接交付我的实测小票。
+仓库目录：若 ~/cloud-mirror（Windows 为 %USERPROFILE%\cloud-mirror）不存在则浅克隆，已存在且联网时可 git pull --ff-only；严禁放进当前工作目录。
+执行命令：在该目录运行 python3 scripts/client_check.py --agent --scan --profile intrusive --report-html auto（Windows 无 python3 用 py -3；基础体检改 friendly，含会话统计改 shameless，0 联网加 --offline）。
+请先阅读仓库内 SKILL.md，严格按其中「交付与交互规范」完成回复。
 ```
 
-没有 Agent 也能直接跑（仅 Python 3.10+ 标准库）：
+没有 Agent 也能直接跑（仅 Python 3.10+ 标准库；`--report-html auto` 自动写到仓外私密缓存目录并避免重名冲突）：
 
 ```bash
 # macOS / Linux
-git clone https://github.com/zlxlabs/cloud-mirror.git ~/cloud-mirror && cd ~/cloud-mirror && python3 scripts/client_check.py --scan --report-html "cloudmirror-local-$(date +%Y%m%d-%H%M%S).html"
+git clone https://github.com/zlxlabs/cloud-mirror.git ~/cloud-mirror && cd ~/cloud-mirror && python3 scripts/client_check.py --agent --scan --profile intrusive --report-html auto
 ```
 
 ```powershell
 # Windows PowerShell
-git clone https://github.com/zlxlabs/cloud-mirror.git "$env:USERPROFILE\cloud-mirror"; cd "$env:USERPROFILE\cloud-mirror"; $stamp = Get-Date -Format yyyyMMdd-HHmmss; py -3 scripts/client_check.py --scan --report-html "cloudmirror-local-$stamp.html"
+git clone https://github.com/zlxlabs/cloud-mirror.git "$env:USERPROFILE\cloud-mirror"; cd "$env:USERPROFILE\cloud-mirror"; py -3 scripts/client_check.py --agent --scan --profile intrusive --report-html auto
 ```
 
 ### 三档对照表（大白话主名 + 梗名副标）
 
-> 每次重跑请把 `YYYYMMDD-HHMMSS` 换成新的时间戳（防撞 `OUTPUT-EXISTS`）；Windows 无 `python3` 时用 `py -3`。
+> `--agent` 模式配合 `--report-html auto` 自动落盘到仓外私密缓存目录并自动在桌面浏览器打开；Windows 无 `python3` 时用 `py -3`。
 
 | 档位 | 命令 | 看什么 | 隐私边界 |
 | --- | --- | --- | --- |
-| **基础体检（隐私友好型 · 默认）** | `python3 scripts/client_check.py --scan --report-html cloudmirror-local-YYYYMMDD-HHMMSS.html` | 时区语言、官方遥测开关；出口 IP 归属与健康度（默认联网，`--offline` 可 0 联网）；本地会话文件的修改时间节奏 | 不碰进程、端口、`hosts`、MAC、硬件机器码，绝不打开对话正文 |
-| **深度体检（隐私侵入型 · 推荐）** | `python3 scripts/client_check.py --scan --profile intrusive --report-html cloudmirror-local-YYYYMMDD-HHMMSS.html` | 上一档全部 + 完整端侧探针：进程、监听端口、`hosts`、网卡与网关 MAC、硬件机器码、电池、客户端残留；完整支持 `--snapshot` / `--diff` 前后比对 | 仍然绝不打开对话正文 |
-| **深度+会话统计（臭不要脸型）** | `python3 scripts/client_check.py --scan --profile shameless --report-html cloudmirror-local-YYYYMMDD-HHMMSS.html` | 上一档全部 + 本地历史对话的**脱敏语义暴露面**：默认脱敏计数（6 个白名单类别命中、中文占比档位与浓度提示）+ 二次同意后可选 Agent 4 维语义研判 | 只有显式选本档才读 `.jsonl` 用户消息；脚本输出里绝无原句、匹配词、文件名或项目名 |
+| **基础体检（隐私友好型 · 默认）** | `python3 scripts/client_check.py --agent --scan --profile friendly --report-html auto` | 时区语言、官方遥测开关；出口 IP 归属与健康度（默认联网，`--offline` 可 0 联网）；本地会话文件的修改时间节奏 | 不碰进程、端口、`hosts`、MAC、硬件机器码，绝不打开对话正文 |
+| **深度体检（隐私侵入型 · 推荐）** | `python3 scripts/client_check.py --agent --scan --profile intrusive --report-html auto` | 上一档全部 + 完整端侧探针：进程、监听端口、`hosts`、网卡与网关 MAC、硬件机器码、电池、客户端残留；完整支持 `--snapshot` / `--diff` 前后比对 | 仍然绝不打开对话正文 |
+| **深度+会话统计（臭不要脸型）** | `python3 scripts/client_check.py --agent --scan --profile shameless --report-html auto` | 上一档全部 + 本地历史对话的**脱敏语义暴露面**：默认脱敏计数（6 个白名单类别命中、中文占比档位与浓度提示）+ 二次同意后可选 Agent 4 维语义研判 | 只有显式选本档才读 `.jsonl` 用户消息；脚本输出里绝无原句、匹配词、文件名或项目名 |
 
 ---
 
@@ -105,7 +108,7 @@ Windows 如未提供 `python3`，可用 `py -3`，并将示例 `/tmp/…` 改成
 
 [公网互动](https://cloudmirror.dev/)是科普与自测梗图，不查账号或设备，也不接收本机报告。公开页带 A7s 无 Cookie 匿名统计。本机报告请直接用 `file://` 打开 CLI 导出的单文件，或双击仓库的 `docs/report.html` 再拖入脱敏 JSON。群聊用默认「发群安全版」通行证；「自留明细版」含环境信息，不发群。
 
-想看 Claude Code 近 30 天 API 等值，可在本机执行 `python3 scripts/client_check.py --scan --offline --token-bill --plan-usd 20 --report-html cloudmirror-local.html`。访问范围最广的 `shameless` 档自动估算；价格与档位依据见 [规则库](rules/anthropic.json)，不把不完整样本当完整账单，也不把账单当订阅实扣。
+想看 Claude Code 近 30 天 API 等值，可在本机执行 `python3 scripts/client_check.py --agent --scan --offline --token-bill --plan-usd 20 --report-html auto`。访问范围最广的 `shameless` 档自动估算；价格与档位依据见 [规则库](rules/anthropic.json)，不把不完整样本当完整账单，也不把账单当订阅实扣。
 
 ### 安装为全局 Skill 与版本更新
 
@@ -134,7 +137,7 @@ cloud-mirror/
 │   ├── sync_docs_data.py       # 从规则源生成并校验网页数据
 │   └── cloudmirror/            # 采集、比对、白名单输出与文件权限
 ├── rules/                      # 结构化规则、版本清单与报告契约示例
-├── references/                 # A/B/C/D 分级证据与锚点解读
+├── references/                 # A/B/C/D 分级证据、锚点解读与 Agent 剧本
 ├── docs/                       # 公网 index.html、离线 report.html 与各自脚本
 ├── tests/                      # Python、Node 与真实浏览器验收
 └── .github/                    # CI、Pages 与规则更新模板

@@ -54,31 +54,24 @@
     separate_gateway: { resolvers: true, processes: ['tunnel'] },
   };
 
-  function reportTimestamp() {
-    const d = new Date();
-    const p = (n) => String(n).padStart(2, '0');
-    return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
-  }
-
   function agentPrompt(id, options) {
     const opts = options || {};
     const network = opts.network !== false, bill = !!opts.bill, planUsd = opts.planUsd;
-    const stamp = opts.timestamp || 'YYYYMMDD-HHMMSS';
-    const reportName = `cloudmirror-local-${stamp}.html`;
-    const flags = ['--scan', network ? null : '--offline', '--no-star-prompt', `--profile ${id}`,
-      bill ? `--token-bill --plan-usd ${planUsd}` : null, `--report-html ${reportName}`].filter(Boolean).join(' ');
+    const flags = ['--agent', '--scan', `--profile ${id}`, network ? null : '--offline',
+      bill ? `--token-bill --plan-usd ${planUsd}` : null, '--report-html auto'].filter(Boolean).join(' ');
+    const scope = [];
+    if (network) scope.push('匿名出口体检（远端可见 IP）');
+    if (bill) scope.push(`只读本机用量数字（$${planUsd} 月费，不碰聊天正文）`);
+    if (id === 'shameless') scope.push('本地脱敏会话计数（语义研判须二次同意）');
+    const auth = network
+      ? `${scope.join('、')}；云端 Agent 可见脱敏汇总；其他需同意项先问我。`
+      : `全程 0 联网，仅复用已有本地副本；缺失先问我${scope.length ? `；${scope.join('、')}` : ''}。`;
     return [
-      `请先阅读仓库里的 SKILL.md，再使用 CloudMirror（${repo}）的 ${id} 档直接执行只读本机自查（我已选定档位，跳过三档选档反问；也不要让 --check-update 阻塞主流程）。`,
-      `仓库落点：请克隆或拉取到独立目录（如 ~/cloud-mirror，Windows 为 %USERPROFILE%\\cloud-mirror），严禁克隆进我当前工作项目目录。`,
-      `执行命令：在 CloudMirror 目录运行 python3 scripts/client_check.py ${flags}（Windows 若无 python3 请用 py -3）。`,
-      `网络：${network ? '授权中立边缘直连测速（cloudflare.com）、4 个 Claude 域名与 ipinfo.io 匿名出口体检，无 Cookie/Token，远端可见出口 IP。' : '复用本机已有脚本全程离线（0 联网）；首次拉取仓库需先经我联网授权。'}`,
-      `账单：${bill ? `仅读本机 .jsonl 用量元数据，按 $${planUsd} 月费估近 30 天回本，不含网页/手机。` : '不加账单开关。'}`,
-      id === 'shameless'
-        ? '两步法：① 默认只跑脚本出脱敏计数，不要自行打开聊天记录；② 汇报后经我再次同意，才可调 --semantic-sample 做 4 维研判（短句进 Agent 上下文，不入小票不上传）。不要把原始快照或 --include-digests 发云端。'
-        : '不要打开对话记录原句；不要把原始快照或 --include-digests 明细发给云端模型。',
-      '不要上传、改系统或覆盖旧报告。执行后从 stderr 读 REPORT-HTML-PATH 拿绝对路径。',
-      '请按 4 段大白话汇报：① 最明显 1–3 个线索（直连/非支持区顺带提醒这是终端出口）；② 清缓存只清软标 vs --snapshot / --diff 边界；③ 未知项；④ 报告绝对路径 + 打开命令（open / Start-Process / xdg-open）。不要推断封号概率。',
-      network ? '隐私：远端可见出口 IP；云端 Agent 会读到这份脱敏汇总。' : '隐私：--offline 全程 0 联网；云端 Agent 会读到这份脱敏汇总。',
+      `请用 CloudMirror（${repo}）帮我做只读本机风控体检，并直接交付我的实测小票。`,
+      '仓库目录：若 ~/cloud-mirror（Windows 为 %USERPROFILE%\\cloud-mirror）不存在则浅克隆，已存在且联网时可 git pull --ff-only；严禁放进当前工作目录。',
+      `执行命令：在该目录运行 python3 scripts/client_check.py ${flags}（Windows 无 python3 用 py -3）。`,
+      `已授权范围：${auth}`,
+      '请先阅读仓库内 SKILL.md，严格按其中「交付与交互规范」完成回复。',
     ].join('\n');
   }
 
@@ -828,7 +821,7 @@
         copyStatus.setAttribute('role', 'status');
         const copyFallback = Object.assign(mk('textarea', 'copy-text'), { readOnly: true, hidden: true });
         copyFallback.setAttribute('aria-label', 'Agent 指令');
-        copyBtn.addEventListener('click', async () => { if (await copy(agentPrompt('friendly', { network: true, bill: false, timestamp: reportTimestamp() }), copyFallback, copyStatus, true)) track('agent_prompt_copied', { profile: 'friendly', network: 'on', bill: 'off' }); });
+        copyBtn.addEventListener('click', async () => { if (await copy(agentPrompt('friendly', { network: true, bill: false }), copyFallback, copyStatus, true)) track('agent_prompt_copied', { profile: 'friendly', network: 'on', bill: 'off' }); });
         const jump = Object.assign(mk('a', 'btn', '去 03 细选档位 ↓'), { href: '#agent-copy' });
         barActions.append(copyBtn, jump, copyStatus);
         bar.append(mk('p', '', '不用懂术语：点右侧复制轻量基础体检指令给 Agent，不预设 $200 账单。'), barActions, copyFallback);
@@ -949,11 +942,11 @@
       const picked = PLAN_MENU.find((item) => item.key === planSelect.value) || PLAN_MENU[2];
       apple.disabled = !picked.personal;
       const cost = computeMonthlyCost(picked.key, picked.base, apple.checked, extra.value);
-      const flags = { network: network.checked, bill: bill.checked, planUsd: cost.totalUsd, timestamp: reportTimestamp() };
+      const flags = { network: network.checked, bill: bill.checked, planUsd: cost.totalUsd };
       prompt.value = agentPrompt(id, flags);
       byId('agent-boundaries').replaceChildren(...profileLines[id].map((line) => el('li', line)));
       byId('opt-network-note').textContent = flags.network ? '默认已勾：去掉 --offline，访问 4 个 Claude 核心域名与 ipinfo.io；远端会看到你的出口 IP' : '已取消：指令带 --offline，全程 0 联网';
-      byId('opt-bill-note').textContent = flags.bill ? `可选加餐，已勾：追加 --token-bill --plan-usd ${flags.planUsd}；只读本机 .jsonl 用量数字，不含网页/手机` : '已取消：不加账单开关（可随时再勾）';
+      byId('opt-bill-note').textContent = flags.bill ? `可选加餐，已勾：追加 --token-bill --plan-usd ${flags.planUsd}；只读本机用量数字，不碰聊天正文（不含网页/手机）` : '已取消：不加账单开关（可随时再勾）';
       byId('bill-plan-note').textContent = locked ? `第三档固定开加餐 · 合计 $${cost.totalUsd}` : `合计 $${cost.totalUsd}；Team 不计苹果税`;
       byId('bill-apple-note').textContent = picked.personal ? '个人 ×1.25：$20→$25，$100→$125，$200→$250。退款找 Apple。' : 'Team 不计苹果税。';
       status.textContent = '';

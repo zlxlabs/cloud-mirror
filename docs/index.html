@@ -89,7 +89,7 @@
     <span id="report" class="anchor-alias"></span>
     <p class="scene-index">03 / 本机风控实测</p>
     <h2 id="agent-title">一键发给 Agent，拿到你的真实风控体检小票</h2>
-    <p>选好档位，复制给你的 Agent（如 Claude Code、Codex、Antigravity、Grok、Cursor、Kimi Code、WorkBuddy 等）。不上传报告、不改系统，结果留在你电脑上带时间戳的 <code>cloudmirror-local-YYYYMMDD-HHMMSS.html</code>。</p>
+    <p>选好档位，复制给你的 Agent（如 Claude Code、Codex、Antigravity、Grok、Cursor、Kimi Code、WorkBuddy 等）。不上传报告、不改系统，结果保存在仓库外的私密缓存目录，桌面端自动打开小票 HTML。</p>
     <div class="run-panel is-active paper agent-paper" id="run-agent">
       <p class="callout trust-warning"><strong>隐私说明：</strong>脚本只在本机运行不上传；联网测出口时远端会看到你的出口 IP，和平时打开网站一样；用云端 Agent 帮你看结果时，它能读到这份脱敏汇总。不想联网请取消下方「出口网络」勾选，指令会带回 <code>--offline</code>。</p>
       <p class="mobile-relay-tip">📱 正在用手机？点下方复制发给「微信文件传输助手」，回到电脑贴给你的 Agent 跑真机体检。</p>
@@ -105,7 +105,7 @@
           <fieldset class="choices opt-choices">
             <legend class="sr-only">可选项</legend>
             <label><input type="checkbox" id="opt-network" checked><span><b>顺便查 5 项匿名出口网络（排查地区/时区冲突与代理分流）</b><small id="opt-network-note">默认已勾：去掉 --offline，访问 4 个 Claude 核心域名与 ipinfo.io；远端会看到你的出口 IP</small></span></label>
-            <label><input type="checkbox" id="opt-bill" checked><span><b>锦上添花：顺便算近 30 天 Claude Code 回本账单</b><small id="opt-bill-note">可选加餐，默认已勾：追加 --token-bill --plan-usd 200；只读本机 .jsonl 用量数字，不含网页/手机</small></span></label>
+            <label><input type="checkbox" id="opt-bill" checked><span><b>锦上添花：顺便算近 30 天 Claude Code 回本账单</b><small id="opt-bill-note">可选加餐，默认已勾：追加 --token-bill --plan-usd 200；只读本机用量数字，不碰聊天正文（不含网页/手机）</small></span></label>
             <label class="plan-select"><span><b>加餐账单按哪档月费算</b><small id="bill-plan-note">仅在开启回本账单加餐时生效</small><select id="bill-plan" aria-label="账单月费档位"></select></span></label>
             <label class="apple-tax"><input type="checkbox" id="bill-apple"><span><b>Apple 税 ×1.25</b><small id="bill-apple-note">$20→$25，$100→$125，$200→$250。Team 不计。</small></span></label>
             <label class="extra-cost"><span><b>额外配套（+$/月）</b><small>家宽 / 独享住宅 IP / 云主机 / 代充手续费</small><input id="bill-extra" type="number" min="0" max="5000" step="1" value="0" inputmode="numeric" aria-label="额外配套月成本"></span></label>
@@ -114,7 +114,7 @@
         <div class="agent-prompt-col">
           <ul id="agent-boundaries" class="boundaries"></ul>
           <label class="sr-only" for="agent-prompt">完整 Agent 指令</label>
-          <textarea id="agent-prompt" class="copy-text" readonly rows="10"></textarea>
+          <textarea id="agent-prompt" class="copy-text" readonly rows="8"></textarea>
           <button id="copy-agent" class="btn ticket-button" type="button">一键复制，发给你的 Agent</button>
           <p id="agent-feedback" class="small copy-feedback" role="status"></p>
           <p class="small muted phone-tip">手机上可先发给微信文件传输助手，回电脑丢给 Agent。</p>
