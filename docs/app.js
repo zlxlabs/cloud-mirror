@@ -666,6 +666,7 @@
       banned: banned,
       isFree: isFree,
       bannedUsd: bannedUsd,
+      appleTax: !!(info.appleTax),
       heroQuote: heroQuote,
       holder: who.holder,
       regionGreeting: who.regionGreeting,
@@ -868,165 +869,103 @@
   }
 
   function drawLocalReceipt(model, meme) {
-    var W = 1080, H = 1440, ink = '#25221c', red = '#a52e1c', muted = '#5c5244', paper = '#f9f0dc';
-    var canvas = document.createElement('canvas');
-    canvas.width = W;
-    canvas.height = H;
+    var ink = '#25221c', red = '#a52e1c', green = '#1f6f43', muted = '#5c5244', paper = '#f9f0dc', cardBg = '#fff9ed';
+    var canvas = document.createElement('canvas'); canvas.width = 1080; canvas.height = 1440;
     var ctx = canvas.getContext('2d');
-    var fontStack = '"Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", sans-serif';
-    var setFont = function (size, weight) { ctx.font = (weight || 700) + ' ' + size + 'px ' + fontStack; };
-    var fitText = function (text, size, maxWidth, weight, minSize) {
-      var cur = size;
-      setFont(cur, weight);
-      while (cur > (minSize || 18) && ctx.measureText(text).width > maxWidth) {
-        cur -= 2;
-        setFont(cur, weight);
-      }
-      return cur;
+    var font = '"Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", sans-serif';
+    var setF = function (s, w) { ctx.font = (w || 700) + ' ' + s + 'px ' + font; };
+    var fit = function (v, s, max, w, min) {
+      setF(s, w);
+      while (s > (min || 16) && ctx.measureText(v).width > max) setF(s -= 2, w);
+      return s;
     };
-    var put = function (text, size, x, y, color, weight, maxWidth) {
-      setFont(size, weight);
-      if (maxWidth) fitText(text, size, maxWidth, weight, 18);
-      ctx.fillStyle = color || ink;
+    var put = function (v, s, x, y, c, max, w) {
+      fit(v, s, max || 900, w || 700); ctx.fillStyle = c || ink; ctx.textBaseline = 'alphabetic'; ctx.fillText(v, x, y);
+    };
+    var pill = function (lbl, x, y, bg, bd, fg, s) {
+      setF(s || 20, 700);
+      var w = Math.ceil(ctx.measureText(lbl).width) + 26, h = 40;
+      ctx.fillStyle = bg; ctx.fillRect(x, y, w, h);
+      if (bd) { ctx.strokeStyle = bd; ctx.lineWidth = 2; ctx.strokeRect(x, y, w, h); }
+      ctx.fillStyle = fg; ctx.textBaseline = 'middle'; ctx.fillText(lbl, x + 13, y + h / 2 + 1);
       ctx.textBaseline = 'alphabetic';
-      ctx.fillText(text, x, y);
+      return x + w + 10;
     };
-    var putWrapped = function (text, size, x, y, color, weight, maxWidth, lineGap) {
-      setFont(size, weight);
-      ctx.fillStyle = color || ink;
-      ctx.textBaseline = 'alphabetic';
-      var lines = wrapText(ctx, text, maxWidth);
-      var step = size * (lineGap || 1.42);
-      lines.forEach(function (line, i) { ctx.fillText(line, x, y + i * step); });
-      return y + lines.length * step;
-    };
-    var dashRule = function (y) {
-      ctx.strokeStyle = '#9b8d78';
-      ctx.lineWidth = 2;
-      ctx.setLineDash([10, 8]);
-      ctx.beginPath(); ctx.moveTo(90, y); ctx.lineTo(990, y); ctx.stroke();
-      ctx.setLineDash([]);
-    };
-
-    ctx.fillStyle = paper;
-    ctx.fillRect(0, 0, W, H);
-    ctx.strokeStyle = ink;
-    ctx.lineWidth = 3;
-    ctx.strokeRect(48, 48, W - 96, H - 96);
-
-    // Header
-    put('CLOUDMIRROR 云镜 · RISK CHECK' + (model.monthTag ? ' · ' + model.monthTag : ''), 24, 90, 118, red, 700, 610);
-    put('CLAUDE 风控体检小票', 52, 90, 186, ink, 700, 610);
-    put(model.kindLabel + ' · ' + model.profileLabel, 20, 90, 224, muted, 500, 610);
+    ctx.fillStyle = paper; ctx.fillRect(0, 0, 1080, 1440);
+    ctx.strokeStyle = ink; ctx.lineWidth = 3; ctx.strokeRect(48, 48, 984, 1344);
+    // 1. Header (y=88..258)
+    put('CLOUDMIRROR 云镜 · RISK CHECK' + (model.monthTag ? ' · ' + model.monthTag : ''), 24, 90, 114, red, 596, 800);
+    put('CLAUDE 风控体检小票', 48, 90, 176, ink, 596, 800);
     if (model.displayHolder) {
-      var holderText = model.displayHolder;
-      var holderSize = 21;
-      setFont(holderSize, 700);
-      while (holderSize > 16 && ctx.measureText(holderText).width > 610) setFont(--holderSize, 700);
-      if (ctx.measureText(holderText).width > 610) {
-        while (holderText && ctx.measureText(holderText + '…').width > 610) holderText = Array.from(holderText).slice(0, -1).join('');
-        holderText += '…';
-      }
-      put(holderText, holderSize, 90, 256, model.regionHot || !model.regionGreeting ? red : ink, 700, 610);
+      var hs = fit(model.displayHolder, 21, 566, 700, 15);
+      pill(model.displayHolder, 90, 202, model.regionHot ? red : 'rgba(165,46,28,.08)', red, model.regionHot ? cardBg : red, hs);
     }
-
-    // Steel seal stamp
-    var stampText = model.verified ? 'LOCAL VERIFIED' : 'UNVERIFIED';
-    var stampSub = model.verified ? '本机实测钢印' : '离线载入 · 未核验';
-    ctx.save();
-    ctx.strokeStyle = model.verified ? red : muted;
-    ctx.fillStyle = model.verified ? 'rgba(165, 46, 28, 0.08)' : 'rgba(92, 82, 68, 0.08)';
-    ctx.lineWidth = 3;
-    ctx.fillRect(722, 96, 268, 128);
-    ctx.strokeRect(722, 96, 268, 128);
-    ctx.lineWidth = 1.5;
-    ctx.strokeRect(732, 106, 248, 108);
+    ctx.fillStyle = model.verified ? 'rgba(165,46,28,.08)' : 'rgba(92,82,68,.08)';
+    ctx.fillRect(712, 94, 278, 130);
+    ctx.strokeStyle = model.verified ? red : muted; ctx.lineWidth = 3; ctx.strokeRect(712, 94, 278, 130);
+    ctx.lineWidth = 1.5; ctx.strokeRect(722, 104, 258, 110);
     ctx.textAlign = 'center';
-    put(stampText, 24, 856, 152, model.verified ? red : muted, 800, 232);
-    put(stampSub, 22, 856, 194, model.verified ? red : muted, 700, 232);
+    put(model.verified ? 'LOCAL VERIFIED' : 'UNVERIFIED', 24, 851, 146, model.verified ? red : muted, 240, 800);
+    put(model.verified ? '本机实测钢印' : '离线载入 · 未核验', 22, 851, 192, model.verified ? red : muted, 240, 700);
     ctx.textAlign = 'left';
-    ctx.restore();
-
-    dashRule(274);
-
-    var accent = model.envRow === 'check' ? red : model.envRow === 'steady' ? '#1f6f43' : '#7b6f5e';
-    var hasMeme = !!(meme && meme.complete && meme.naturalWidth > 0);
-    var box = function (x, y, w, h, f, s, lw) {
-      if (f) { ctx.fillStyle = f; ctx.fillRect(x, y, w, h); }
-      if (s) { ctx.strokeStyle = s; ctx.lineWidth = lw || 2; ctx.strokeRect(x, y, w, h); }
-    };
-    var eyebrowText = model.kind === 'diff' ? '本机快照前后对比摘要 · 粗粒度脱敏' : '本机风控体检结论 · 粗粒度脱敏摘要';
-    var noDetail = model.regionGreeting ? '不含 IP/城市/机房/进程/路径/对话明细' : '不含国家/机房/进程/IP/路径/对话明细';
-    var bx = hasMeme ? 418 : 90, by = 286, bw = hasMeme ? 572 : 900, bh = 296, tx = bx + 28;
-    if (hasMeme) {
-      ctx.drawImage(meme, 90, 286, 296, 296); box(90, 286, 296, 296, 0, ink, 2.5);
-      if (!model.quadrant) { box(90, 538, 296, 44, 'rgba(37,34,28,.82)'); ctx.textAlign = 'center'; put('示例配图 · 非账号判定', 19, 238, 567, paper, 700, 280); ctx.textAlign = 'left'; }
+    // 2. Upper section (y=276..636): meme + equal-height main data card
+    if (meme && meme.complete && meme.naturalWidth > 0) {
+      ctx.drawImage(meme, 90, 276, 360, 360);
+      if (!model.quadrant) {
+        ctx.fillStyle = 'rgba(37,34,28,.82)'; ctx.fillRect(90, 592, 360, 44);
+        ctx.textAlign = 'center'; put('示例配图 · 非账号判定', 19, 270, 621, paper, 330, 700); ctx.textAlign = 'left';
+      }
     }
-    box(bx, by, bw, bh, '#fff9ed', '#b5a48b'); box(bx, by, 8, bh, accent);
-    put(eyebrowText, hasMeme ? 19 : 23, tx, 326, muted, 600, hasMeme ? 518 : 830);
-    put(model.envStatus, hasMeme ? 58 : 66, tx, 398, accent, 800, 500);
-    put('完成核查 ' + model.doneCount + ' 项 · ' + model.profileLabel, 24, tx, 446, ink, 700, hasMeme ? 518 : 830);
-    putWrapped(model.envHint, 19, tx, 486, ink, 500, hasMeme ? 518 : 830, 1.35);
-    put(noDetail, 17, tx, 560, muted, 500, hasMeme ? 518 : 830);
-
-    // Bill / status strip (large ROI & real paid cost, 1-line note)
-    var stripY = 598, stripH = 112;
-    box(90, stripY, 900, stripH, '#f2e8d4');
-    ctx.save(); ctx.setLineDash([7, 5]); box(90, stripY, 900, stripH, 0, '#b5a48b', 1.5); ctx.restore();
-    if (model.banned) {
-      put(model.isFree ? '免费号被封 · $0' : '实付血亏 $' + formatMoney(model.bannedUsd || 0), 40, 114, stripY + 52, red, 800, 560);
-      put('天使投资人 · 血本无归', 22, 114, stripY + 90, muted, 700, 560);
-      ctx.textAlign = 'right';
-      put('已封号', 38, 966, stripY + 60, red, 800, 260);
-      ctx.textAlign = 'left';
-    } else if (model.bill) {
-      var b = model.bill;
-      put('$' + b.usd.toFixed(2) + ' · ' + (b.detail || ('月费 $' + b.plan)), 32, 114, stripY + 46, ink, 800, 620);
-      put((b.tierName ? b.tierName + ' · ' : '') + b.honesty + (b.partial ? '（含未计价）' : ''), 17, 114, stripY + 86, muted, 600, 650);
-      ctx.textAlign = 'right';
-      put(b.ratio, 46, 966, stripY + 68, red, 800, 230);
-      ctx.textAlign = 'left';
-    } else {
-      put('本机风控体检 · 未附回本账单', 28, 114, stripY + 48, ink, 700, 850);
-      put('加 --token-bill 可顺便估算近 30 天 Claude Code API 等值（不含网页/手机）', 18, 114, stripY + 84, muted, 500, 850);
-    }
-
-    // Hero quote: prominent 36px bold with auto-wrap, never overlaps meme or grid
-    var quoteY = 768;
-    var quoteEnd = putWrapped('「' + (model.heroQuote || MINIMAL_FALLBACK_QUOTE) + '」', 36, 90, quoteY, red, 800, 900, 1.38);
-    if (model.courageHeading && quoteEnd < 884) {
-      put(model.courageQuote ? model.courageHeading + ' · ' + model.courageQuote : model.courageHeading, 18, 90, Math.min(888, quoteEnd + 6), muted, 700, 900);
-    }
-
-    dashRule(906);
-    var gridY = 978, cellH = 82;
-    put(model.quadrant ? '象限印章 · ' + model.quadrants[model.quadrant] : '象限印章 · 仅作环境自查，未附用量不强行盖章', 23, 90, 938, model.quadrant ? red : muted, 700, 900);
-    put('← 左：纯纯送钱', 18, 90, 966, muted, 600, 440);
-    ctx.textAlign = 'right'; put('机房干冒烟 →', 18, 990, 966, muted, 600, 440); ctx.textAlign = 'left';
+    ctx.strokeStyle = ink; ctx.lineWidth = 2.5; ctx.strokeRect(90, 276, 360, 360);
+    var accent = model.envRow === 'check' ? red : model.envRow === 'steady' ? green : '#7b6f5e';
+    ctx.fillStyle = cardBg; ctx.fillRect(476, 276, 514, 360);
+    ctx.strokeStyle = '#b5a48b'; ctx.lineWidth = 1.5; ctx.strokeRect(476, 276, 514, 360);
+    ctx.fillStyle = accent; ctx.fillRect(476, 276, 10, 360);
+    var costChip = model.banned ? (model.isFree ? '免费号 $0' : '实付 $' + formatMoney(model.bannedUsd || 0))
+      : model.bill ? model.bill.detail : '本机脱敏';
+    var px = pill(model.envStatus, 508, 304, accent === red ? 'rgba(165,46,28,.10)' : accent === green ? 'rgba(31,111,67,.10)' : 'rgba(123,111,94,.12)', accent, accent, 20);
+    px = pill(costChip, px, 304, paper, '#b5a48b', ink, fit(costChip, 19, 250, 700, 14));
+    if (model.appleTax && px < 870) pill('含苹果税', px, 304, paper, red, red, 17);
+    var heroVal = model.banned ? (model.isFree ? '$0 秒封' : '血亏 $' + formatMoney(model.bannedUsd || 0))
+      : model.bill ? (model.bill.ratio === '尚无可计价样本' ? '待计价' : model.bill.ratio) : '核查 ' + model.doneCount + ' 项';
+    var rankTitle = model.banned ? 'Dario 天使投资人'
+      : model.bill && model.bill.tierName ? model.bill.tierName : model.envStatus;
+    var subText = model.banned ? (model.isFree ? '零成本体验风控' : '血本无归 · 先查环境')
+      : model.bill ? '近 ' + model.bill.window + ' 天估值 $' + model.bill.usd.toFixed(2) + ' · 核查 ' + model.doneCount + ' 项'
+      : '完成核查 ' + model.doneCount + ' 项 · ' + model.profileLabel;
+    put(heroVal, 80, 508, 440, accent, 456, 900);
+    put(rankTitle, 36, 508, 504, red, 456, 800);
+    put(subText, 24, 508, 566, ink, 456, 700);
+    put(model.bill && model.quadrant ? model.quadrants[model.quadrant] : model.profileLabel, 19, 508, 608, muted, 456, 500);
+    // 3. Center quote box (y=660..892) — zero refund/terms clutter
+    ctx.fillStyle = cardBg; ctx.fillRect(90, 660, 900, 232);
+    ctx.strokeStyle = '#d5c6ae'; ctx.lineWidth = 1.5; ctx.strokeRect(90, 660, 900, 232);
+    ctx.fillStyle = red; ctx.fillRect(90, 660, 10, 232);
+    var qText = '“' + (model.heroQuote || MINIMAL_FALLBACK_QUOTE) + '”', qs = 40, qLines = [];
+    [40, 38, 36, 34].some(function (t) { qs = t; setF(t, 800); qLines = wrapText(ctx, qText, 836); return qLines.length <= 2; });
+    qLines = qLines.slice(0, 3);
+    var lh = qs * 1.38, qy = 776 - (qLines.length - 1) * lh / 2 + qs * 0.32;
+    ctx.fillStyle = red;
+    qLines.forEach(function (line) { ctx.fillText(line, 126, qy); qy += lh; });
+    // 4. Bottom 2x2 grid + QR (y=916..1382)
+    put('上：环境清爽  下：环境显眼  ｜  ← 纯纯送钱   机房干冒烟 →', 20, 90, 942, muted, 900, 600);
     QUADRANT_ORDER.forEach(function (key, i) {
-      var x = 90 + (i % 2) * 450, y = gridY + Math.floor(i / 2) * cellH, hit = key === model.quadrant;
-      box(x, y, 450, cellH, hit ? red : '#fff9ed', '#9b8d78');
-      put((hit ? '✓ ' : '') + model.quadrants[key], 28, x + 22, y + 52, hit ? paper : ink, 700, 406);
+      var x = 90 + (i % 2) * 450, y = 960 + Math.floor(i / 2) * 92, hit = key === model.quadrant;
+      ctx.fillStyle = hit ? red : cardBg; ctx.fillRect(x, y, 450, 92);
+      ctx.strokeStyle = '#9b8d78'; ctx.lineWidth = 1.5; ctx.strokeRect(x, y, 450, 92);
+      put((hit ? '✓ ' : '') + model.quadrants[key], 27, x + 22, y + 56, hit ? paper : ink, 406, 700);
     });
-    put('上：环境清爽　下：环境显眼', 18, 90, 1168, muted, 500, 900);
-
-    dashRule(1188);
-
-    // Footer + QR
-    put('Dario = Claude 母公司 Anthropic CEO', 24, 90, 1236, ink, 600, 700);
-    put(REPO_LABEL, 34, 90, 1284, red, 800, 700);
-    putWrapped('只证明这份本地报告做过哪些核查，不代表账号安全、封禁或退款判定。', 20, 90, 1322, muted, 500, 700, 1.38);
-    put(model.shareLine, 20, 90, 1370, model.regionHot ? red : muted, 500, 700);
-
+    ctx.strokeStyle = '#9b8d78'; ctx.lineWidth = 2; ctx.setLineDash([10, 7]);
+    ctx.beginPath(); ctx.moveTo(90, 1174); ctx.lineTo(990, 1174); ctx.stroke(); ctx.setLineDash([]);
+    put('扫码测测你在哪一格 →', 25, 90, 1230, ink, 700, 800);
+    put(REPO_LABEL, 38, 90, 1284, red, 700, 900);
+    put('Dario = Claude 母公司 Anthropic CEO', 20, 90, 1326, muted, 700, 600);
+    put('本机单设备估算，非官方安全或封禁判定', 18, 90, 1362, muted, 700, 500);
     if (model.qr) {
-      var side = 168, qx = 822, qy = 1210, mod = side / (model.qr.size + 4);
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(qx, qy, side, side);
-      ctx.fillStyle = ink;
+      var side = 168, mod = side / (model.qr.size + 4);
+      ctx.fillStyle = '#ffffff'; ctx.fillRect(822, 1200, side, side); ctx.fillStyle = ink;
       model.qr.rows.forEach(function (row, r) {
-        for (var c = 0; c < row.length; c += 1) {
-          if (row[c] === '1') ctx.fillRect(qx + (c + 2) * mod, qy + (r + 2) * mod, Math.ceil(mod), Math.ceil(mod));
-        }
+        for (var c = 0; c < row.length; c += 1) if (row[c] === '1') ctx.fillRect(822 + (c + 2) * mod, 1200 + (r + 2) * mod, Math.ceil(mod), Math.ceil(mod));
       });
     }
     return canvas.toDataURL('image/png');
@@ -1318,6 +1257,7 @@
         detail: freeOn ? '免费号 $0' : (picked ? picked.detail : '未附账单'),
         banned: bannedOn,
         isFree: freeOn,
+        appleTax: !!(picked && picked.cost.appleTax),
         receiptQuotes: anthro.receipt_quotes,
       };
       model = detailed ? reportShareModel(clean, rules) : safePass(clean, anthro, pay, verified, holder, allowRegion, passInfo);

@@ -301,7 +301,7 @@ runpy.run_path(sys.argv[0], run_name='__main__')
       document.querySelectorAll('.share-actions button')[0].click();
       const image = await (${waitPreview})();
       const overlayHint = document.querySelector('#wechat-overlay p').textContent;
-      const heroFont = window.cardFonts.find(([txt]) => txt.startsWith('「'))?.[1] || '';
+      const heroFont = window.cardFonts.find(([txt]) => txt.startsWith('“'))?.[1] || '';
       return { width: image.naturalWidth, height: image.naturalHeight, alt: image.alt, images: window.drawnImages.slice(),
         memeSrcOk: document.querySelector('.share-meme')?.getAttribute('src')?.startsWith('data:image/webp;base64,'),
         memeNote: document.querySelector('.share-meme-note')?.textContent,
@@ -321,9 +321,11 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     assert.ok(heroFontPx >= 32, `offline hero quote font ${heroFontPx}px should be >= 32px`);
     assert.equal(preview.memeSrcOk, true, 'offline share card renders embedded WebP meme thumbnail');
     assert.equal(preview.memeNote, '示例配图 · 非账号判定', 'unstamped offline receipt shows honest caption on meme');
-    assert.ok(preview.images.some(([src, w, x, y, dw, dh]) => src.startsWith('data:image/webp;base64,') && w > 0 && [x, y, dw, dh].join() === '90,286,296,296'), 'offline canvas draws decoded meme at 90,286,296,296');
+    assert.ok(preview.images.some(([src, w, x, y, dw, dh]) => src.startsWith('data:image/webp;base64,') && w > 0 && [x, y, dw, dh].join() === '90,276,360,360'), 'offline canvas draws decoded meme at 90,276,360,360');
     assert.equal(await js(`cardText.join(' ').includes('持票人')`), false, 'offline default receipt omits holder');
     assert.equal(await js(`cardText.join(' ').includes('示例配图 · 非账号判定')`), true, 'unstamped offline canvas paints honest caption');
+    assert.equal(await js(`cardText.join(' ').includes('扫码测测你在哪一格')`), true, 'offline canvas includes scan lure');
+    assert.equal(await js(`cardText.join(' ').includes('退款找 Apple')`), false, 'offline canvas excludes refund wording');
     assert.deepEqual(await js(`(async () => {
       document.querySelector('#wechat-close').click();
       // Test offline banned toggle + free account toggle
@@ -405,15 +407,15 @@ runpy.run_path(sys.argv[0], run_name='__main__')
       return { width: image.naturalWidth, height: image.naturalHeight, caption: window.copiedMarkdown, drawn: cardText.join(' '), images: window.drawnImages.slice(), body: document.body.innerText };
     })()`);
     assert.deepEqual([shamelessShare.width, shamelessShare.height], [1080, 1440], 'bill safePass PNG is 1080x1440');
-    assert.ok(shamelessShare.images.some(([src, w, x, y, dw, dh]) => src.startsWith('data:image/webp;base64,') && w > 0 && [x, y, dw, dh].join() === '90,286,296,296'), 'shameless offline receipt paints meme');
+    assert.ok(shamelessShare.images.some(([src, w, x, y, dw, dh]) => src.startsWith('data:image/webp;base64,') && w > 0 && [x, y, dw, dh].join() === '90,276,360,360'), 'shameless offline receipt paints meme');
     assert.equal(shamelessShare.caption.split('\n').length, 3, 'social caption is 3 clean lines');
     assert.doesNotMatch(shamelessShare.caption, /[#*]/, 'social caption has no Markdown markers');
-    for (const marker of ['臭不要脸型', 'LOCAL VERIFIED', '风控体检小票', '0.9×', '我查完了。Dario，轮到你了', 'Dario = Claude 母公司 Anthropic CEO']) assert.ok(shamelessShare.drawn.includes(marker), marker);
+    for (const marker of ['臭不要脸型', 'LOCAL VERIFIED', '风控体检小票', '0.9×', '扫码测测你在哪一格', 'Dario = Claude 母公司 Anthropic CEO']) assert.ok(shamelessShare.drawn.includes(marker), marker);
     assert.match(shamelessShare.drawn, /环境显眼|环境清爽|资料不足/);
-    assert.doesNotMatch(shamelessShare.drawn, /本地会话时间节奏|脱敏语义暴露面|本土云\/开发生态/);
+    assert.doesNotMatch(shamelessShare.drawn, /本地会话时间节奏|脱敏语义暴露面|本土云\/开发生态|退款找 Apple|reportaproblem/);
     noCanaries(shamelessShare.drawn);
     assert.ok(shamelessShare.drawn.includes('$180.00'), 'local receipt PNG prints real dollar amount');
-    assert.ok(shamelessShare.drawn.indexOf('本机风控体检结论') < shamelessShare.drawn.indexOf('$180.00'), 'risk box draws above bill strip');
+    assert.ok(shamelessShare.drawn.indexOf('0.9×') < shamelessShare.drawn.indexOf('扫码测测你在哪一格'), 'hero metric draws above footer lure');
     noCanaries(shamelessShare.body);
     assert.deepEqual(await js('cspViolations'), []);
     noUnexpectedRequests(fileUrl(shamelessPath));
@@ -439,11 +441,11 @@ runpy.run_path(sys.argv[0], run_name='__main__')
       document.querySelector('#wechat-close').click();
       return result;
     })()`);
-    assert.ok(stampedPreview[0].some(([src, w, x, y, dw, dh]) => src.startsWith('data:image/webp;base64,') && w > 0 && [x, y, dw, dh].join() === '90,286,296,296'));
+    assert.ok(stampedPreview[0].some(([src, w, x, y, dw, dh]) => src.startsWith('data:image/webp;base64,') && w > 0 && [x, y, dw, dh].join() === '90,276,360,360'));
     assert.equal(stampedPreview[1].includes('示例配图 · 非账号判定'), false, 'stamped offline canvas omits pending-check caption');
     assert.match(stampedPreview[1], /你好，我的中国朋友/);
-    assert.match(stampedPreview[1], /不含 IP \/ 城市 \/ 机房 \/ 进程 \/ 路径 \/ 对话明细，可安全分享。/);
-    assert.doesNotMatch(stampedPreview[1], /198\.51\.100|HKG|RAW_CANARY/);
+    assert.match(stampedPreview[1], /扫码测测你在哪一格/);
+    assert.doesNotMatch(stampedPreview[1], /198\.51\.100|HKG|RAW_CANARY|退款找 Apple/);
     assert.equal(await js(`document.querySelector('.holder-line').classList.contains('is-hot')`), true);
     assert.equal(await js(`getComputedStyle(document.querySelector('.holder-line')).color`), 'rgb(180, 35, 24)');
     const offlineCost = await js(`(() => {
@@ -490,7 +492,7 @@ runpy.run_path(sys.argv[0], run_name='__main__')
       document.querySelector('#wechat-close').click();
       box.click();
       const restored = document.querySelector('.share-card').textContent.includes('你好，我的中国朋友') && box.checked;
-      return [before, box.checked === false ? 'unchecked-stuck' : 'rechecked', hiddenCard.includes('你好，我的'), hiddenDrawn.includes('你好，我的中国朋友'), hiddenDrawn.includes('不含国家 / IP / 机房'), restored];
+      return [before, box.checked === false ? 'unchecked-stuck' : 'rechecked', hiddenCard.includes('你好，我的'), hiddenDrawn.includes('你好，我的中国朋友'), hiddenDrawn.includes('扫码测测你在哪一格'), restored];
     })()`), [[true, true], 'rechecked', false, false, true, true], '#local-show-region hides and restores the CN greeting on the card and PNG');
     await js(`document.querySelector('.technical').open = true`);
     const networkText = await js(`document.querySelector('.network-qc').innerText`);
@@ -529,8 +531,8 @@ runpy.run_path(sys.argv[0], run_name='__main__')
       return text;
     })()`);
     assert.match(sgDrawn, /你好，我的新加坡朋友/);
-    assert.match(sgDrawn, /不含 IP \/ 城市 \/ 机房/);
-    assert.doesNotMatch(sgDrawn, /198\.51\.100|HKG|RAW_CANARY/);
+    assert.match(sgDrawn, /扫码测测你在哪一格/);
+    assert.doesNotMatch(sgDrawn, /198\.51\.100|HKG|RAW_CANARY|退款找 Apple/);
 
     const taintedNetwork = { ...networkReport, network_quality: {
       ...networkReport.network_quality, egress_country: canaries[6], ipv6_country: canaries[7], organization: canaries[11],
@@ -656,7 +658,7 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     assert.doesNotMatch(await js('document.title'), /月费吃回本了吗/);
     assert.match(await js('document.querySelector("h1").innerText'), /容易触发风控吗？/);
     assert.deepEqual(await js(`[document.querySelector('link[rel="icon"]')?.getAttribute('href'), document.querySelectorAll('.landing-brand svg.brand-icon').length, (() => { const img = document.querySelector('.hero-sample img.sample-meme'); return [img?.getAttribute('src'), img?.complete && img?.naturalWidth > 0]; })()]`), ['favicon.svg', 1, ['memes/check_under.webp', true]], 'public landing loads favicon, brand SVG, and hero sample meme');
-    assert.match(await js('document.querySelector(".hero-sample").innerText'), /示例小票[\s\S]*CLAUDE 风控体检小票[\s\S]*你好，我的中国朋友[\s\S]*环境显眼（示例）[\s\S]*完成核查 9 项[\s\S]*4 层标识换机对比[\s\S]*顺手算账（加餐）[\s\S]*\$180\.00[\s\S]*0\.9×[\s\S]*Dario 天使投资人[\s\S]*去 02 拿你的梗图小票/);
+    assert.match(await js('document.querySelector(".hero-sample").innerText'), /CLOUDMIRROR 云镜[\s\S]*CLAUDE 风控体检小票[\s\S]*你好，我的中国朋友[\s\S]*LOCAL VERIFIED[\s\S]*环境显眼[\s\S]*核查 9 项[\s\S]*0\.9×[\s\S]*Lv\.1 续费股东[\s\S]*扣款短信跟封号邮件[\s\S]*Dario 天使投资人[\s\S]*去 02 拿同款小票/);
     assert.match(await js('document.querySelector(".hero-copy").innerText'), /不是玄学猜封号[\s\S]*有据可查[\s\S]*两条用法[\s\S]*只读开源/);
     assert.equal(await js('document.querySelectorAll(".hero .faq, .hero-lead").length'), 0, 'hero drops the dense lead and the three FAQ cards');
     const heroBox = async (width) => {
@@ -882,19 +884,21 @@ runpy.run_path(sys.argv[0], run_name='__main__')
       assert.ok(advice.length >= 2 && advice.length <= 3, `${key} emits 2-3 advice tips`);
       assert.equal([dialogOpen, dialogImage].every(Boolean), true, 'fallback dialog shows the same PNG');
       const drawn = await js(`cardText.splice(0).join(' | ')`);
-      assert.ok(drawn.includes(title) && drawn.includes(ticket), 'receipt prints title and ticket');
+      assert.ok(drawn.includes(title), 'receipt prints title');
       assert.match(drawn, /CLOUDMIRROR 云镜 · RISK CHECK · \d{4}-\d{2}/, 'receipt merges month into red eyebrow line');
       assert.ok(drawn.includes('CLAUDE 风控体检小票') && drawn.includes('Dario = Claude 母公司 Anthropic CEO') && drawn.includes('cloudmirror.dev'));
+      assert.ok(drawn.includes('扫码测测你在哪一格'), 'public receipt includes scan lure');
+      assert.equal(drawn.includes('退款找 Apple') || drawn.includes('reportaproblem'), false, 'public receipt excludes refund text');
       assert.equal(drawn.includes('环境：环境'), false, 'receipt must not duplicate 环境： prefix');
       assert.equal(drawn.includes('印 · '), false, 'receipt must use ✓ instead of 印 · ');
-      assert.ok(drawn.indexOf('环境') < drawn.indexOf('套餐：') && drawn.indexOf('套餐：') < drawn.indexOf('战力段位：'), 'receipt lists environment before account and tier');
+      if (key === 'banned') assert.ok(drawn.includes('血亏 $20'), 'banned receipt prints giant loss value');
       if (stamped) {
         assert.ok(drawn.includes(`✓ ${title}`), 'receipt canvas stamps the hit quadrant');
       } else {
         assert.equal(drawn.includes('✓ '), false, 'unstamped receipt omits ✓ stamp');
       }
       const images = await js(`drawnImages.splice(0)`);
-      assert.ok(images.some(([src, w, x, y, dw, dh]) => src.endsWith(`${memeKey}.webp`) && w === 420 && [x, y, dw, dh].join() === '90,290,360,360'), `meme ${memeKey} painted at 360×360`);
+      assert.ok(images.some(([src, w, x, y, dw, dh]) => src.endsWith(`${memeKey}.webp`) && w === 420 && [x, y, dw, dh].join() === '90,276,360,360'), `meme ${memeKey} painted at 90,276,360,360`);
     }
     assert.equal(pngs.size, QUADRANTS.length, 'every plan/quadrant combination paints its own receipt');
     const uxPolish = await js(`(async () => {

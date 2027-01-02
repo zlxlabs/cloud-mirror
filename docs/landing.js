@@ -32,7 +32,7 @@
   const REGION_PICKS = [['SG', '新加坡'], ['US', '美国'], ['JP', '日本'], ['GB', '英国'], ['TW', '台湾'], ['HK', '香港']];
   const APPLE_NOTE = '另含 25% 苹果税，退款直接找 Apple（reportaproblem.apple.com）。';
   const TEAM_TIP = 'Team 明确排除在去年 12 月旧版桌面测试外，仍须遵守账号与地区政策。';
-  const AXIS_LINE = '上：环境清爽　下：环境显眼　｜　← 左：纯纯送钱　机房干冒烟 →';
+  const AXIS_LINE = '上：环境清爽  下：环境显眼  ｜  ← 纯纯送钱   机房干冒烟 →';
   const ENV_CLEAN_CLAIM = /干净|一尘不染|拖过地|刚拆封|像圣人/;
   const MINIMAL_FALLBACK_QUOTE = '钱还在自己兜里，先看清楚再决定。';
   const UNSURE_ID = 'unsure';
@@ -388,7 +388,13 @@
     const envChip = freeAccount && !banned && !opt.touched && known.length === 0 && !hasUnsure
       ? '示例预览'
       : row === 'unknown' ? '环境未知' : `环境${row === 'steady' ? '清爽' : '显眼'}`;
-    return { key, memeKey, stampedKey, title, quote, note, ticket, usd, tierName, envChip, environment, paid, advice, shares, isExample: !!(opt.isExample) };
+    const heroMap = { lv0: '< 0.3×', lv1: '0.3–1×', lv2: '1–3×', lv3: '3–6×', lv4: '6–12×', lv5: '12–25×', lv6: '25–50×', lv7: '≥ 50×' };
+    const uKey = USAGE_ALIAS[usage] || usage;
+    const costChip = freeAccount ? '$0 观望' : cost.totalUsd > 0 ? `月付 $${money(cost.totalUsd)}` : '免费号 $0';
+    const heroValue = banned ? (freeAccount ? '$0 秒封' : (cost.totalUsd > 0 ? `血亏 $${money(cost.totalUsd)}` : '已封号'))
+      : freeAccount ? '$0 观望' : (heroMap[uKey] || '1–3×');
+    return { key, memeKey, stampedKey, title, quote, note, ticket, usd, tierName, envChip, environment, paid, advice, shares,
+      isExample: !!(opt.isExample), appleTax: cost.appleTax, costChip, heroValue, banned, freeAccount };
   }
 
   function drawQr(ctx, spec, x, y, size) {
@@ -432,76 +438,101 @@
     canvas.width = 1080;
     canvas.height = 1440;
     const ctx = canvas.getContext('2d');
-    const ink = '#25221c', red = '#a52e1c', paper = '#f9f0dc';
+    const ink = '#25221c', red = '#a52e1c', green = '#1f6f43', muted = '#5c5244', paper = '#f9f0dc', cardBg = '#fff9ed';
     const font = `"Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", sans-serif`;
-    const text = (value, size, x, y, color = ink, max = 900, weight = 700) => {
-      ctx.fillStyle = color;
-      ctx.font = `${weight} ${size}px ${font}`;
-      for (const line of wrapTokens(ctx, value, max)) { ctx.fillText(line, x, y); y += size * 1.4; }
-      return y;
+    const setF = (size, weight = 700) => { ctx.font = `${weight} ${size}px ${font}`; };
+    const fit = (val, size, max, weight = 700, min = 16) => {
+      let s = size; setF(s, weight);
+      while (s > min && ctx.measureText(val).width > max) setF(s -= 2, weight);
+      return s;
     };
-    ctx.fillStyle = paper;
-    ctx.fillRect(0, 0, 1080, 1440);
-    ctx.strokeStyle = ink;
-    ctx.lineWidth = 3;
-    ctx.strokeRect(48, 48, 984, 1344);
+    const put = (val, size, x, y, color = ink, max = 900, weight = 700) => {
+      fit(val, size, max, weight); ctx.fillStyle = color; ctx.textBaseline = 'alphabetic'; ctx.fillText(val, x, y);
+    };
+    const box = (x, y, w, h, fill, stroke, lw = 1.5) => {
+      if (fill) { ctx.fillStyle = fill; ctx.fillRect(x, y, w, h); }
+      if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lw; ctx.strokeRect(x, y, w, h); }
+    };
+    const pill = (label, x, y, bg, bd, fg, size = 21) => {
+      setF(size, 700);
+      const w = Math.ceil(ctx.measureText(label).width) + 26;
+      box(x, y, w, 40, bg, bd, 2);
+      ctx.fillStyle = fg; ctx.textBaseline = 'middle'; ctx.fillText(label, x + 13, y + 21);
+      ctx.textBaseline = 'alphabetic';
+      return x + w + 10;
+    };
     const rule = (y) => {
-      ctx.setLineDash([10, 7]);
-      ctx.beginPath(); ctx.moveTo(90, y); ctx.lineTo(990, y); ctx.stroke();
-      ctx.setLineDash([]);
+      ctx.strokeStyle = '#9b8d78'; ctx.lineWidth = 2; ctx.setLineDash([10, 7]);
+      ctx.beginPath(); ctx.moveTo(90, y); ctx.lineTo(990, y); ctx.stroke(); ctx.setLineDash([]);
     };
+
+    box(0, 0, 1080, 1440, paper);
+    box(48, 48, 984, 1344, null, ink, 3);
+
+    // 1. Header (y=88..258)
     const now = new Date();
     const ym = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    put(`CLOUDMIRROR 云镜 · RISK CHECK · ${ym}`, 24, 90, 114, red, 596, 800);
+    put(model.isExample ? 'CLAUDE 风控体检小票 · 示例' : 'CLAUDE 风控体检小票', 48, 90, 176, ink, 596, 800);
     const greet = model.regionGreeting || '';
-    text(`CLOUDMIRROR 云镜 · RISK CHECK · ${ym}`, 25, 90, 118, red, model.holder ? 590 : 900);
-    text(model.isExample ? 'CLAUDE 风控体检小票 · 示例' : 'CLAUDE 风控体检小票', model.holder ? 44 : (greet ? 48 : 54), 90, model.holder ? 186 : 196);
-    if (model.holder) {
-      ctx.fillStyle = 'rgba(165, 46, 28, 0.06)';
-      ctx.fillRect(706, 94, 284, 130);
-      ctx.strokeStyle = red;
-      ctx.strokeRect(706, 94, 284, 130);
-      ctx.fillStyle = red;
-      ctx.textAlign = 'center';
-      ctx.font = `700 22px ${font}`;
-      ctx.fillText('持票人 · HOLDER', 848, 132);
-      let size = 34;
-      ctx.font = `700 ${size}px ${font}`;
-      while (size > 18 && ctx.measureText(model.holder).width > 256) ctx.font = `700 ${--size}px ${font}`;
-      ctx.fillText(model.holder, 848, 186);
-      ctx.textAlign = 'left';
-      ctx.strokeStyle = ink;
-      if (greet) text(greet, 21, 90, 236, red, 590);
-    } else if (greet) text(greet, 26, 90, 244, red, 900);
-    rule(model.holder || greet ? 272 : 250);
-    if (meme?.complete && meme.naturalWidth) ctx.drawImage(meme, 90, 290, 360, 360);
-    else { ctx.strokeRect(90, 290, 360, 360); text('梗图加载中', 30, 270, 478, ink, 200, 400); }
-    let ry = 338;
-    const putLine = (value, size, color = ink, weight = 700, gap = 14) => {
-      ctx.fillStyle = color;
-      ctx.font = `${weight} ${size}px ${font}`;
-      for (const line of wrapTokens(ctx, value, 500)) { ctx.fillText(line, 490, ry); ry += size * 1.32; }
-      ry += gap;
-    };
-    putLine(model.environment, 28, ink, 700, 8);
-    putLine(`套餐：${model.ticket}`, 24, ink, 600, 8);
-    putLine(model.paid, 26, red, 700, 10);
-    putLine(model.title, model.title.length > 8 ? 36 : 46, red, 800, 0);
-    rule(700);
-    const quoteEndY = text(`「${model.quote}」`, 34, 90, 748, red, 900, 700);
-    text(model.note, 24, 90, Math.max(812, quoteEndY + 8), ink, 900, 500);
-    text(AXIS_LINE, 22, 90, 932, ink, 900, 500);
+    if (greet) {
+      const gs = fit(greet, 21, 566, 700, 15);
+      pill(greet, 90, 202, model.regionHot ? red : 'rgba(165,46,28,.08)', red, model.regionHot ? cardBg : red, gs);
+    }
+    box(712, 94, 278, 130, model.holder ? 'rgba(165,46,28,.06)' : 'rgba(92,82,68,.05)', model.holder ? red : '#9b8d78', 2.5);
+    ctx.textAlign = 'center';
+    put(model.holder ? '持票人 · HOLDER' : 'SELF CHECK', 22, 851, 138, model.holder ? red : muted, 246, 800);
+    put(model.holder || '公网自测小票', model.holder ? 32 : 22, 851, 188, model.holder ? red : muted, 246, 700);
+    ctx.textAlign = 'left';
+
+    // 2. Upper section (y=276..636): meme + equal-height main data card
+    if (meme?.complete && meme.naturalWidth) ctx.drawImage(meme, 90, 276, 360, 360);
+    else put('梗图加载中', 28, 196, 466, muted, 200, 500);
+    box(90, 276, 360, 360, null, ink, 2.5);
+
+    const accent = model.banned || model.key.startsWith('check_') ? red : model.key.startsWith('steady_') ? green : '#7b6f5e';
+    box(476, 276, 514, 360, cardBg, '#b5a48b');
+    box(476, 276, 10, 360, accent);
+    let px = pill(model.envChip, 508, 304, accent === red ? 'rgba(165,46,28,.10)' : accent === green ? 'rgba(31,111,67,.10)' : 'rgba(123,111,94,.12)', accent, accent, 20);
+    px = pill(model.costChip, px, 304, paper, '#b5a48b', ink, 20);
+    if (model.appleTax && px < 870) pill('含苹果税', px, 304, paper, red, red, 18);
+    put(model.heroValue, 82, 508, 440, accent, 456, 900);
+    put(model.tierName, 36, 508, 504, red, 456, 800);
+    const subLine = model.banned
+      ? (model.freeAccount ? '零成本体验风控' : '血本无归 · 先查环境')
+      : model.freeAccount ? '钱还在兜里 · 先看清楚' : model.title;
+    put(subLine, 26, 508, 568, ink, 456, 700);
+    put(model.environment, 19, 508, 608, muted, 456, 500);
+
+    // 3. Center quote box (y=660..892) — zero refund/terms clutter
+    box(90, 660, 900, 232, cardBg, '#d5c6ae');
+    box(90, 660, 10, 232, red);
+    const quoteText = `“${model.quote}”`;
+    let qs = 40, qLines = [];
+    for (const trySize of [40, 38, 36, 34]) {
+      qs = trySize; setF(qs, 800);
+      qLines = wrapTokens(ctx, quoteText, 836);
+      if (qLines.length <= 2 || trySize === 34) break;
+    }
+    qLines = qLines.slice(0, 3);
+    const lh = qs * 1.38;
+    let qy = 776 - (qLines.length - 1) * lh / 2 + qs * 0.32;
+    ctx.fillStyle = red;
+    for (const line of qLines) { ctx.fillText(line, 126, qy); qy += lh; }
+
+    // 4. Bottom 2x2 grid + QR (y=916..1382)
+    put(AXIS_LINE, 20, 90, 942, muted, 900, 600);
     QUADRANT_ORDER.forEach((key, i) => {
-      const x = 90 + i % 2 * 450, y = 955 + Math.floor(i / 2) * 112, hit = key === model.stampedKey;
-      if (hit) { ctx.fillStyle = red; ctx.fillRect(x, y, 450, 112); }
-      ctx.strokeRect(x, y, 450, 112);
-      text((hit ? '✓ ' : '') + quadrants[key], 24, x + 18, y + 68, hit ? paper : ink, 410);
+      const x = 90 + (i % 2) * 450, y = 960 + Math.floor(i / 2) * 92, hit = key === model.stampedKey;
+      box(x, y, 450, 92, hit ? red : cardBg, '#9b8d78');
+      put((hit ? '✓ ' : '') + quadrants[key], 27, x + 22, y + 56, hit ? paper : ink, 406, 700);
     });
-    rule(1196);
-    text('Dario = Claude 母公司 Anthropic CEO', 24, 90, 1246, ink, 700, 500);
-    text(host, 34, 90, 1292, red, 700);
-    text(DISCLAIMER, 21, 90, 1332, ink, 700, 500);
-    text('不代表账号安全、封禁或退款判定。', 21, 90, 1362, ink, 700, 500);
-    drawQr(ctx, qr, 822, 1212, 168);
+    rule(1174);
+    put('扫码测测你在哪一格 →', 25, 90, 1230, ink, 700, 800);
+    put(host, 38, 90, 1284, red, 700, 900);
+    put('Dario = Claude 母公司 Anthropic CEO', 20, 90, 1326, muted, 700, 600);
+    put('自测娱乐，非官方安全或封禁判定', 18, 90, 1362, muted, 700, 500);
+    drawQr(ctx, qr, 822, 1200, 168);
     return canvas.toDataURL('image/png');
   }
 
