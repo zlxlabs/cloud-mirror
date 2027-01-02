@@ -1016,23 +1016,31 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     assert.equal(pubCapLines[1], '');
     assert.doesNotMatch(uxPolish.captionCopied, /[#*]/);
     const blogCheck = await js(`(() => {
+      const navGuide = document.querySelector('header nav a[href="./guide/"]');
       const firstCard = document.querySelector('#articles .article-grid a');
-      const heroLink = document.querySelector('.hero-sources a[href*="270102-claude-risk-panorama-and-cloudmirror"]');
+      const heroLink = document.querySelector('.hero-sources a[href="./guide/"]');
       const allExt = [...document.querySelectorAll('a[href^="https://"]')];
       return {
-        firstHref: firstCard?.href,
-        firstRel: firstCard?.rel,
-        firstTarget: firstCard?.target,
-        heroHref: heroLink?.href,
-        heroRel: heroLink?.rel,
-        heroTarget: heroLink?.target,
+        navText: navGuide?.textContent,
+        navHref: navGuide?.getAttribute('href'),
+        navTarget: navGuide?.getAttribute('target'),
+        firstHref: firstCard?.getAttribute('href'),
+        firstTarget: firstCard?.getAttribute('target'),
+        firstTitle: firstCard?.querySelector('strong')?.textContent,
+        firstSub: firstCard?.querySelector('span')?.textContent,
+        heroHref: heroLink?.getAttribute('href'),
+        heroTarget: heroLink?.getAttribute('target'),
+        extCount: allExt.length,
         badExt: allExt.filter(a => a.target !== '_blank' || a.rel !== 'noopener noreferrer').map(a => a.href),
       };
     })()`);
-    const blogUrl = 'https://zj1123581321.com/posts/270102-claude-risk-panorama-and-cloudmirror/';
     assert.deepEqual(blogCheck, {
-      firstHref: blogUrl, firstRel: 'noopener noreferrer', firstTarget: '_blank',
-      heroHref: blogUrl, heroRel: 'noopener noreferrer', heroTarget: '_blank',
+      navText: '深度长文', navHref: './guide/', navTarget: null,
+      firstHref: './guide/', firstTarget: null,
+      firstTitle: '全景长文 · 185 个监控字段，到底哪一条会让你封号？',
+      firstSub: '站内图文完整版（11 张图解 · 不跳出站外）',
+      heroHref: './guide/', heroTarget: null,
+      extCount: 11,
       badExt: [],
     });
     assert.ok(uxPolish.drawn220.some(line => line.includes('$220')), '$220 stays intact in a single canvas line');
@@ -1193,6 +1201,53 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     assert.match(mobileAudit.relayTipText, /微信文件传输助手/);
     assert.ok(mobileAudit.statusRowSpread <= 4, `mobile status picks stay in 1 row (spread ${mobileAudit.statusRowSpread}px)`);
     assert.equal(mobileAudit.posterAboveAdvice, true, 'mobile 02 puts poster image above advice box');
+    const holderRect = await js(`(() => {
+      const r = document.querySelector('.holder-field input').getBoundingClientRect();
+      return { w: Math.round(r.width), h: Math.round(r.height) };
+    })()`);
+    assert.ok(holderRect.h >= 32 && holderRect.h <= 56, `mobile holder input height ${holderRect.h}px must be 32..56px`);
+    assert.ok(holderRect.w >= 300, `mobile holder input width ${holderRect.w}px must be >= 300px`);
+    // Verify A7s anonymous events fire on real interactions and never leak holder nickname.
+    const a7sAudit = await js(`(async () => {
+      window.a7s.q = [];
+      const nick = document.querySelector('#receipt-holder');
+      nick.value = 'CANARY_NICK_99';
+      nick.dispatchEvent(new Event('input', { bubbles: true }));
+      // Trigger failure paths first: failed clipboard copy must NOT fire copy events.
+      navigator.clipboard.writeText = () => Promise.reject(new Error('denied'));
+      document.execCommand = () => false;
+      document.querySelector('#copy-agent').click();
+      await Promise.resolve();
+      const afterFail = (window.a7s.q || []).map((a) => a[0]);
+      // Trigger success paths across 02 / 03 / 04.
+      navigator.clipboard.writeText = () => Promise.resolve();
+      document.querySelector('[data-quiz-block="status"] .quiz-options').children[2].click();
+      const banTeam = [...document.querySelectorAll('.appeal-card a')].find((a) => a.textContent === '查雷点');
+      banTeam.addEventListener('click', (e) => e.preventDefault(), { capture: true });
+      banTeam.click();
+      document.querySelector('[data-quiz-block="status"] .quiz-options').children[1].click();
+      [...document.querySelectorAll('.holder-row button')].find((b) => b.textContent.includes('换一句吐槽')).click();
+      document.querySelectorAll('.quiz-actions button')[1].click();
+      document.querySelector('#copy-agent').click();
+      await new Promise((r) => setTimeout(r, 30));
+      document.querySelector('[data-tab="dict"]').click();
+      const raw = JSON.stringify(window.a7s.q || []);
+      const events = (window.a7s.q || []).map((a) => [a[0], a[1]]);
+      return { afterFail, raw, events };
+    })()`);
+    assert.deepEqual(a7sAudit.afterFail, [], 'failed copy must not emit agent_prompt_copied');
+    assert.equal(a7sAudit.raw.includes('CANARY_NICK_99'), false, 'a7s queue must never contain holder nickname');
+    const eventMap = new Map();
+    for (const [name, props] of a7sAudit.events) {
+      if (!eventMap.has(name)) eventMap.set(name, []);
+      eventMap.get(name).push(props);
+    }
+    assert.deepEqual(eventMap.get('quiz_started'), [{ account_status: 'banned' }], 'quiz_started fires only once on first click');
+    assert.deepEqual(eventMap.get('ban_help_clicked'), [{ channel: 'team' }]);
+    assert.ok(eventMap.get('receipt_quote_rerolled')?.length === 1 && eventMap.get('receipt_quote_rerolled')[0].quadrant);
+    assert.ok(eventMap.get('receipt_shared')?.some((p) => p.method === 'copy_caption' && typeof p.has_region === 'boolean'));
+    assert.ok(eventMap.get('agent_prompt_copied')?.some((p) => p.profile && (p.network === 'on' || p.network === 'off') && (p.bill === 'on' || p.bill === 'off')));
+    assert.deepEqual(eventMap.get('lab_tab_switched'), [{ tab: 'dict' }]);
     await play(1, 2, 2, [0, 1, 2]);
     assert.equal(await js(`document.querySelector('#quiz-stage').dataset.quadrant`), 'check_over');
     await lab('clients');

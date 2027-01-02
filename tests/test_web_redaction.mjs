@@ -204,22 +204,27 @@ test('public and offline templates have separate active assets', () => {
     assert.ok(read('docs/landing.js').includes('memes/${key}.webp'), 'every meme is addressed by the landing script');
   }
   const mainBlogUrl = 'https://zj1123581321.com/posts/270102-claude-risk-panorama-and-cloudmirror/';
-  for (const article of ['', 'posts/270102-claude-risk-panorama-and-cloudmirror/', 'posts/260328-claude-code-risk-model-philosophy/', 'posts/260331-claude-code-telemetry-dont-disable/', 'posts/261008-claude-code-high-cost-maintenance/']) {
+  for (const article of ['', 'posts/260328-claude-code-risk-model-philosophy/', 'posts/260331-claude-code-telemetry-dont-disable/', 'posts/261008-claude-code-high-cost-maintenance/']) {
     assert.ok(landing.includes(`href="https://zj1123581321.com/${article}"`), article);
   }
+  assert.match(landing, /<a class="nav-desktop-only" href="\.\/guide\/">深度长文<\/a>/);
   const articleGrid = landing.match(/<div class="door-grid article-grid">([\s\S]*?)<\/div>/)[1];
-  assert.match(articleGrid, /^\s*<a class="paper" href="https:\/\/zj1123581321\.com\/posts\/270102-claude-risk-panorama-and-cloudmirror\/" target="_blank" rel="noopener noreferrer"><strong>全景主文 · 185 个监控字段，到底哪一条会让你封号？ ↗<\/strong>/);
+  assert.match(articleGrid, /^\s*<a class="paper" href="\.\/guide\/"><strong>全景长文 · 185 个监控字段，到底哪一条会让你封号？<\/strong><span>站内图文完整版（11 张图解 · 不跳出站外）<\/span><\/a>/);
   const heroSources = landing.match(/<p class="small muted hero-sources">([\s\S]*?)<\/p>/)[1];
-  assert.ok(heroSources.includes(`href="${mainBlogUrl}" target="_blank" rel="noopener noreferrer"`), 'hero-sources includes main blog post link');
+  assert.ok(heroSources.includes('href="./guide/">185 个监控字段拆解</a>'), 'hero-sources links locally to ./guide/');
   assert.ok(read('README.md').includes(mainBlogUrl), 'README includes main blog post link');
   const externalAnchors = landing.match(/<a\b[^>]*href="https:\/\/[^"]+"[^>]*>/g) || [];
-  assert.equal(externalAnchors.length, 12, `expected 12 external anchors in index.html, got ${externalAnchors.length}`);
+  assert.equal(externalAnchors.length, 10, `expected 10 external anchors in index.html, got ${externalAnchors.length}`);
   for (const tag of externalAnchors) {
     assert.match(tag, /\btarget="_blank"/, `external link missing target="_blank": ${tag}`);
     assert.match(tag, /\brel="noopener noreferrer"/, `external link missing rel="noopener noreferrer": ${tag}`);
   }
-  assert.match(read('docs/landing.js'), /refLink\.target\s*=\s*'_blank'/);
-  assert.match(read('docs/landing.js'), /refLink\.rel\s*=\s*'noopener noreferrer'/);
+  const landingJs = read('docs/landing.js');
+  for (const evt of ['quiz_started', 'receipt_shared', 'receipt_quote_rerolled', 'agent_prompt_copied', 'ban_help_clicked', 'lab_tab_switched']) {
+    assert.ok(landingJs.includes(`'${evt}'`), `landing.js missing A7s event ${evt}`);
+  }
+  assert.match(landingJs, /refLink\.target\s*=\s*'_blank'/);
+  assert.match(landingJs, /refLink\.rel\s*=\s*'noopener noreferrer'/);
   const html = read('docs/report.html');
   const css = read('docs/styles.css');
   const receiptJs = read('docs/receipt.js');

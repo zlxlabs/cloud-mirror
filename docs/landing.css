@@ -179,6 +179,8 @@
 .quiz-actions{order:-2;width:100%}
 .region-quick-hide-wrap{order:-1;width:100%}
 .quiz-result-side>:not(.quiz-actions):not(.region-quick-hide-wrap){order:1}
+.quiz-result-side>.holder-field{flex:0 0 auto;width:100%;max-width:none}
+.quiz-result-side>.holder-field input{width:100%;min-height:42px;height:auto}
 }
 @media (max-width: 680px) {
   .sample-visual { grid-template-columns: 104px minmax(0, 1fr); gap: 10px; }
