@@ -1071,7 +1071,7 @@ test('dual-mode risk grid, pure-risk caption, and drawReceipt riskGrid branch st
     heroValue: '环境显眼', rankLabel: '4 类风控信号偏显眼', subLine: '重点关注：本机进程', cardFoot: '只读本机信号',
     quote: '先看风控', quadrants: rules.vendors.anthropic.buffet_quadrants, siteLabel: 'cloudmirror.dev', memeNote: '',
   };
-  const gridDraw = runDraw({ ...baseSpec, stampedKey: null, riskGrid: alertGrid });
+  const gridDraw = runDraw({ ...baseSpec, stampedKey: null, showQuadrants: false, riskGrid: alertGrid });
   assert.ok(gridDraw.texts.some(([t, , y]) => t === '本机 6 类风控因素红绿灯（0 隐私明细）' && y === 942));
   assert.equal(gridDraw.texts.some(([t]) => t === AXIS_LINE), false);
   assert.equal(gridDraw.texts.some(([t]) => t === '示例配图 · 非账号判定'), false);
@@ -1093,6 +1093,14 @@ test('dual-mode risk grid, pure-risk caption, and drawReceipt riskGrid branch st
   assert.equal(comboQuadBoxes.length, 4);
   assert.ok(comboQuadBoxes.every(([, , y, , h]) => y + h <= 1146));
   assert.ok(stampedDraw.texts.some(([t]) => t.startsWith('✓ ')));
+  const showQuadDraw = runDraw({ ...baseSpec, stampedKey: null, showQuadrants: true, riskGrid: alertGrid });
+  assert.ok(showQuadDraw.rects.some(([k, , y, w, h]) => k === 'fill' && y === 654 && w === 900 && h === 150), 'showQuadrants without stamp uses combo layout');
+  assert.equal(showQuadDraw.rects.filter(([k, , y, w, h]) => k === 'fill' && w === 292 && h === 50 && y >= 842).length, 6);
+  assert.equal(showQuadDraw.rects.filter(([k, , y, w, h]) => k === 'fill' && w === 450 && h === 76 && y >= 994).length, 4);
+  for (const name of Object.values(baseSpec.quadrants)) {
+    assert.ok(showQuadDraw.texts.some(([t]) => t === name), `showQuadrants draws ${name} without a stamp`);
+  }
+  assert.equal(showQuadDraw.texts.some(([t]) => t.startsWith('✓ ')), false, 'unstamped showQuadrants marks no quadrant hit');
   const stampedOnly = runDraw({ ...baseSpec, stampedKey: 'check_under', riskGrid: null });
   assert.ok(stampedOnly.rects.some(([k, , y, w, h]) => k === 'fill' && y === 660 && w === 900 && h === 232), 'stamped-only keeps original quote box');
   assert.ok(stampedOnly.texts.some(([t, , y]) => t === AXIS_LINE && y === 942));
@@ -1101,8 +1109,12 @@ test('dual-mode risk grid, pure-risk caption, and drawReceipt riskGrid branch st
   const { model_pricing: { plans }, buffet_quadrants: quadrants } = rules.vendors.anthropic;
   const prospect = receiptModel(plans, quadrants, 'prospect', 'under', ['local_tools'], 'cli', '', { envAnswered: true });
   assert.equal(prospect.riskGrid.length, 6);
+  assert.equal(prospect.showQuadrants, false, 'pure prospect stays spacious 6-grid without quadrants');
   assert.deepEqual(prospect.riskGrid[0], { label: '① 本机进程', status: '已勾代理工具', state: 'alert' });
   assert.deepEqual(prospect.riskGrid[2], { label: '③ 设备指纹', status: '实测后留档 · 非告警', state: 'neutral' });
+  assert.equal(receiptModel(plans, quadrants, 'Pro', 'under', [], 'cli').showQuadrants, true, 'paid quiz keeps quadrants even before env answer');
+  assert.equal(receiptModel(plans, quadrants, 'banned', 'over', ['unsure'], 'cli').showQuadrants, true);
+  assert.equal(receiptModel(plans, quadrants, 'Ultra', 'lv2', [], 'cli', '', { envAnswered: false }).showQuadrants, true);
   assert.equal(receiptModel(plans, quadrants, 'Pro', 'under', [], 'cli').riskGrid.length, 6);
 
   // wrapTokens keeps closing CJK/ASCII punctuation attached so wrapped lines never start with it.
@@ -1125,6 +1137,9 @@ test('dual-mode risk grid, pure-risk caption, and drawReceipt riskGrid branch st
   // Manual self-reported modes: cumulative banned loss and manual ROI payback.
   const bFree = buildShareCardModel({ type: 'report', kind: 'scan', report: raw, costInfo: { mode: 'manual-banned', isFree: true, plan: 0, bannedCount: 3 } }, rules);
   assert.deepEqual([bFree.banned, bFree.manual, bFree.bannedUsd, bFree.banRank], [true, true, 0, '零元体验风控']);
+  assert.equal(bFree.showQuadrants, true, 'manual modes keep quadrants');
+  assert.equal(buildShareCardModel({ type: 'report', kind: 'scan', report: raw, costInfo: { mode: 'risk', showBill: false } }, rules).showQuadrants, false, 'pure risk mode hides quadrants');
+  assert.equal(buildShareCardModel({ type: 'report', kind: 'scan', report: raw, costInfo: { mode: 'bill', plan: 200 } }, rules).showQuadrants, true, 'bill mode keeps quadrants');
   assert.match(bFree.subtitle, /LOCAL \+ SELF-REPORT · 风控实测 · 战绩自填/);
 
   const b1 = buildShareCardModel({ type: 'report', kind: 'scan', report: raw, costInfo: { mode: 'manual-banned', plan: 200, bannedCount: 1 } }, rules);

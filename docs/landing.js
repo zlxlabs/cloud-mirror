@@ -342,7 +342,7 @@
       cell('⑤ 系统与地区', ...(has('device_context') ? ['地区/时区偏离', 'alert'] : idle ? [hasUnsure ? '待实测' : '待自查', 'neutral'] : ['未勾选', 'ok'])),
       cell('⑥ 使用节律', '实测后统计', 'neutral'),
     ];
-    return { key, memeKey, stampedKey, riskGrid, title, quote, note, ticket, usd, tierName, envChip, envRow: row, envPending, environment, paid, advice, shares,
+    return { key, memeKey, stampedKey, riskGrid, showQuadrants: key !== 'prospect', title, quote, note, ticket, usd, tierName, envChip, envRow: row, envPending, environment, paid, advice, shares,
       isExample: !!(opt.isExample), appleTax: !freeAccount && cost.appleTax, costChip, heroValue, banned, freeAccount, legacyBanned };
   }
 
@@ -372,6 +372,7 @@
       quote: model.quote,
       quadrants,
       stampedKey: model.stampedKey,
+      showQuadrants: model.showQuadrants,
       riskGrid: model.riskGrid,
       gridHeading: '10 秒快测 6 类风控因素预览（实测见真值）',
       memeNote: '',

@@ -194,7 +194,7 @@
     put(spec.cardFoot, 19, 508, 608, MUTED, 456, 500);
 
     var hasGrid = Array.isArray(spec.riskGrid) && spec.riskGrid.length === 6;
-    var combo = hasGrid && !!spec.stampedKey;
+    var combo = hasGrid && (spec.showQuadrants === true || !!spec.stampedKey);
     var toneMap = {
       alert: ['rgba(165,46,28,.10)', RED, RED],
       ok: ['rgba(31,111,67,.09)', GREEN, GREEN],

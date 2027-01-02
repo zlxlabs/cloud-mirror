@@ -579,6 +579,7 @@
     const allowBill = mode !== 'risk' && !banned && !manualRoi && !isFree && info.showBill !== false && plan > 0;
     const bill = allowBill ? billView(clean, plan) : null;
     const usage = bill ? clean.tokenBill : null;
+    const showQuadrants = mode === 'bill' || mode === 'manual-banned' || mode === 'manual-roi' || (mode === 'auto' && (!!bill || manual));
     const riskGrid = buildRiskGrid(clean);
     const alertItems = riskGrid.filter((item) => item.state === 'alert');
     const riskSummary = alertItems.length ? alertItems.length + ' 类风控信号偏显眼' : '';
@@ -648,7 +649,7 @@
       holder: who.holder, regionGreeting: who.regionGreeting, displayHolder: who.displayHolder,
       regionHot: who.regionHot, shareLine: who.shareLine, verified: !!verified, kind: clean.kind,
       kindLabel: KIND_LABEL[clean.kind], profileLabel, doneCount: done.length, envRow: banned ? 'check' : envRow,
-      envStatus, envHint, riskGrid, riskSummary,
+      envStatus, envHint, riskGrid, riskSummary, showQuadrants,
       hiddenBillUsd: !banned && !bill && !manualRoi && clean.tokenBill && clean.tokenBill.usd > 0 ? clean.tokenBill.usd : 0,
       riskRankLabel: riskSummary || (envRow === 'steady' ? '已查项未见踩雷信号' : '建议联网或第二档复测'),
       riskSubLine: alertItems.length
@@ -857,6 +858,7 @@
       quote: model.heroQuote || MINIMAL_FALLBACK_QUOTE,
       quadrants: model.quadrants,
       stampedKey: model.quadrant,
+      showQuadrants: !!model.showQuadrants,
       riskGrid: model.riskGrid,
       siteLabel: REPO_LABEL,
       disclaimer: '本机单设备估算，非官方安全或封禁判定',

@@ -219,6 +219,7 @@ li { margin: 0 0 6px; }
 .bill-panel { margin-top: 18px; margin-bottom: 18px; }
 .bill-hint { margin: 0; font-size: 13px; color: var(--muted); }
 .mode-switch, .manual-tabs, .ban-count-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 10px 0; }
+.manual-tabs[hidden] { display: none; }
 .mode-switch .btn, .manual-tabs .btn, .ban-count-row .btn { min-height: 36px; padding: 4px 10px; border-radius: 6px; font-size: 13px; }
 .mode-switch .btn[aria-checked="true"], .manual-tabs .btn[aria-selected="true"], .ban-count-row .btn[aria-pressed="true"] { border-color: var(--rust); background: #f5e2d2; color: #762314; }
 .ban-count-row input[type=number] { width: 4.5em; padding: 5px 8px; font: inherit; }

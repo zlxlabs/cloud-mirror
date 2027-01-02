@@ -550,6 +550,7 @@ runpy.run_path(sys.argv[0], run_name='__main__')
       return [document.querySelector('.bill-ratio').textContent, document.querySelector('.stamped').textContent];
     })`), [['月费 $200 · 0.9×', '✓ Dario 天使投资人'], ['月费 $20 · 9.0×', '✓ 在 Dario 红线上蹦迪'], ['月费 $100 · 1.8×', '✓ 在 Dario 红线上蹦迪']]);
     assert.deepEqual(await js(`[...document.querySelectorAll('.mode-switch [role=radio]')].map(b => [b.dataset.mode, b.getAttribute('aria-checked')])`), [['risk', 'false'], ['bill', 'true'], ['manual', 'false']], 'complete high-usage bill offers all 3 modes and defaults to bill');
+    assert.deepEqual(await js(`(() => { const vis = (el) => getComputedStyle(el).display !== 'none' && el.getBoundingClientRect().height > 0; const tabs = document.querySelector('.manual-tabs'); const inBill = vis(tabs); document.querySelector('.mode-switch [data-mode="manual"]').click(); const inManual = vis(tabs); document.querySelector('.mode-switch [data-mode="bill"]').click(); return [inBill, inManual]; })()`), [false, true], 'bill mode hides manual tabs; manual mode shows them');
     const netToggleCheck = await js(`(async () => {
       const drawCurrent = async () => {
         cardText.length = 0; window.drawnImages.length = 0;
