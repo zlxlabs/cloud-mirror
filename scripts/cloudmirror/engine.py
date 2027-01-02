@@ -882,8 +882,8 @@ def _network_metadata(proxy_for, country, spec):
         for kind in ('cdn_or_tunnel', 'hosting_datacenter'):
             if asn in spec['asn'][kind] or any(re.search(r'(?<!\w)' + re.escape(word) + r'(?!\w)', org.casefold())
                                                for word in spec['keywords'][kind]):
-                return code, timezone, kind, host != 'ipinfo.io'
-        return code, timezone, 'isp_or_residential_unverified', host != 'ipinfo.io'
+                return code, timezone, kind, False
+        return code, timezone, 'isp_or_residential_unverified', False
     return None, None, 'unknown', True
 
 
@@ -911,7 +911,7 @@ def _network(spec, system, diagnostics):
     def proxy_for(host):
         return None if urllib.request.proxy_bypass_environment(host, proxies) else proxy
 
-    domains, degraded = {}, []
+    domains, degraded, domain_failures = {}, [], []
     for host in spec['domains']:
         start = time.monotonic()
         status, _ = _network_request(host, '/', proxy_for(host), body=False)
@@ -919,7 +919,9 @@ def _network(spec, system, diagnostics):
         trace, country, colo = _edge_trace(host, proxy_for(host))
         domains[host] = dict(http_state=_http_state(status), country=country, colo=colo,
                              latency='lt_500ms' if elapsed < .5 else '500ms_to_2s' if elapsed < 2 else 'gte_2s')
-        degraded.extend(state for state in (status, trace) if isinstance(state, str) and state != 'observed')
+        domain_failures.append([state for state in (status, trace) if isinstance(state, str) and state != 'observed'])
+    if all(domain_failures):
+        degraded.extend(state for failures in domain_failures for state in failures)
     countries = [item['country'] for item in domains.values() if item['country']]
     mismatch = len(set(countries)) > 1
     edge_country = countries[0] if countries and not mismatch else None
@@ -931,11 +933,14 @@ def _network(spec, system, diagnostics):
     v4, c4, _ = _edge_trace(host, family=socket.AF_INET)
     v6, c6, _ = _edge_trace(host, family=socket.AF_INET6)
     proxied_state, proxied_country, _ = _edge_trace(host, proxy_for(host))
-    degraded.extend(state for state in (v4, v6, proxied_state) if state != 'observed')
+    if v4 != 'observed' and v6 != 'observed':
+        degraded.extend((v4, v6))
     dual = ('country_mismatch' if c6 and (c4 not in (None, c6) or proxied_country not in (None, c6))
             else 'consistent' if c4 and c6 else 'ipv4_only' if c4 else 'ipv6_only' if c6 else 'unknown')
     split, direct = 'direct_only', None
     if proxy_for(host):
+        if proxied_state != 'observed':
+            degraded.append(proxied_state)
         state, direct, _ = _edge_trace(host)
         if state != 'observed':
             degraded.append(state)

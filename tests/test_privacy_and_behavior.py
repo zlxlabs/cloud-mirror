@@ -792,7 +792,7 @@ class StarPromptTests(unittest.TestCase):
 
         def read():
             self.assertEqual(json.loads(stdout.getvalue()), payload, 'stdout must be complete before asking')
-            self.assertIn('[Y/n]', stderr.getvalue())
+            self.assertIn('[y/N]', stderr.getvalue())
             run.assert_not_called()
             browser.assert_not_called()
             if isinstance(answer, BaseException):
@@ -832,8 +832,8 @@ class StarPromptTests(unittest.TestCase):
                 self.assertEqual(run.call_args.kwargs, dict(profile=profile, offline=offline, claude_dir=None,
                                                             token_bill=False, plan_usd=None))
 
-    def test_star_confirm_enter_exact_gh_command_and_no_browser(self):
-        text, read, which, run, browser, _ = self.cli()
+    def test_star_confirm_yes_exact_gh_command_and_no_browser(self):
+        text, read, which, run, browser, _ = self.cli('y\n')
         self.assertIn('感谢', text)
         read.assert_called_once_with()
         which.assert_called_once_with('gh')
@@ -850,10 +850,10 @@ class StarPromptTests(unittest.TestCase):
                 self.assertEqual(run.call_count, int('gh' not in case))
 
     def test_star_no_eof_or_interrupt_never_calls_external_tools(self):
-        for answer in ('n\n', '', KeyboardInterrupt()):
+        for answer in ('n\n', '\n', '', KeyboardInterrupt()):
             with self.subTest(answer=answer):
                 text, read, _, run, browser, _ = self.cli(answer)
-                self.assertTrue(text.endswith('[Y/n] '))
+                self.assertTrue(text.endswith('[y/N] '))
                 read.assert_called_once_with()
                 run.assert_not_called()
                 browser.assert_not_called()

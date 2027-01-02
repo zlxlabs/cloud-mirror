@@ -535,7 +535,7 @@ class NetworkTests(unittest.TestCase):
         self.assertTrue(all(request.args[2] == proxy for request in requests if request.args[0] in self.hosts))
         self.assertEqual([request.args[0] for request in requests if request.args[2] is None and request.args[0] not in self.hosts],
                          [self.edge, self.edge, self.edge])
-        self.assertEqual(diagnostics, [engine._diag('NETWORK-QC-DEGRADED', 'read_error', 'io_error')])
+        self.assertEqual(diagnostics, [])
         bypassed, _, requests = self.scan(reply, {'HTTPS_PROXY': proxy, 'NO_PROXY': '*'})
         self.assertEqual(bypassed['proxy_route_consistency'], 'direct_only')
         self.assertTrue(bypassed['proxy_env_set'])
@@ -567,6 +567,23 @@ class NetworkTests(unittest.TestCase):
         self.assertEqual(offline['dual_stack_consistency'], 'unknown')
         self.assertEqual(offline['region_support'], 'unknown')
         self.assertEqual(diagnostics, [engine._diag('NETWORK-QC-DEGRADED', 'read_error', 'io_error')])
+
+    def test_partial_domain_failure_is_not_a_network_degradation(self):
+        def reply(host, path, proxy=None, family=self.socket.AF_UNSPEC, **_):
+            if host == 'ipinfo.io':
+                return 200, b'{"country":"JP","org":"AS64500 Example Broadband"}'
+            if host in unavailable:
+                return 'timeout', b''
+            return 200, b'loc=JP\n'
+
+        unavailable = {self.hosts[0]}
+        quality, diagnostics, _ = self.scan(reply)
+        self.assertEqual(quality['domain_route_consistent'], 'partial')
+        self.assertEqual(diagnostics, [])
+        unavailable.update(self.hosts)
+        quality, diagnostics, _ = self.scan(reply)
+        self.assertEqual(quality['domain_route_consistent'], 'unavailable')
+        self.assertEqual(diagnostics, [engine._diag('NETWORK-QC-DEGRADED', 'read_error', 'timeout')])
 
     def test_ipv6_only_same_country_proxy_and_restricted_subregions_stay_unknown(self):
         def reply(host, path, _via=None, family=self.socket.AF_UNSPEC, **_):
