@@ -48,7 +48,7 @@ _META_BLOCKS = (
     re.compile(r'<local-command-([a-zA-Z0-9_-]+)\b[^>]*>.*?</local-command-\1>', re.DOTALL | re.IGNORECASE),
 )
 
-_FENCE_RE = re.compile(r'(?m)^[ \t]*(```|~~~)[^\n]*\n(.*?)^[ \t]*\1[ \t]*$', re.DOTALL)
+_OPEN_FENCE_RE = re.compile(r'^[ \t]*(```+|~~~+)[^\n]*$')
 
 _LOG_LINE_RE = re.compile(
     r'^(?:'
@@ -78,23 +78,33 @@ _BEARER_RE = re.compile(r'(?i)\bBearer\s+[A-Za-z0-9._~+/=-]{8,}')
 _SECRET_TOKEN_RE = re.compile(
     r'\b(?:'
     r'sk-[A-Za-z0-9_-]{8,}'
+    r'|github_pat_[A-Za-z0-9_]{8,}'
     r'|gh[pousr]_[A-Za-z0-9_]{8,}'
     r'|AKIA[0-9A-Z]{8,}'
     r'|AIza[0-9A-Za-z_-]{8,}'
     r'|xox[bpas]-[A-Za-z0-9-]{8,}'
     r')'
 )
-_EMAIL_RE = re.compile(r'\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b')
-_WIN_PATH_RE = re.compile(
-    r'(?<![A-Za-z0-9_])[A-Za-z]:\\[^\s"\'<>|;,)，。；：！？（）【】「」]+'
+_KV_SECRET_RE = re.compile(
+    r'(?i)(?<![A-Za-z0-9])(password|passwd|pwd|secret|token|api_key)\s*=\s*'
+    r'(?:"[^"\r\n]*"|\'[^\'\r\n]*\'|[^\s"\'&,;)}\]\r\n]+)'
 )
-_WIN_SLASH_PATH_RE = re.compile(
-    r'(?<![A-Za-z0-9_])[A-Za-z]:/(?:Users|Documents)/[^\s"\'<>|;,)，。；：！？（）【】「」]+',
-    re.IGNORECASE,
+_EMAIL_RE = re.compile(r'\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b')
+_QUOTED_PATH_RE = re.compile(
+    r'(["\'])(?:[A-Za-z]:[\\/]|/(?:home|Users|root|tmp|var|etc|opt|srv|mnt|Volumes|private|usr|data|workspace|projects)/)'
+    r'[^"\'\r\n]+?\1'
+)
+_WIN_PATH_RE = re.compile(
+    r'(?<![A-Za-z0-9_])[A-Za-z]:[\\/]'
+    r'(?:[^\s"\'<>|;,)，。；：！？（）【】「」\\/]+[ \t]+[^\s"\'<>|;,)，。；：！？（）【】「」\\/]+(?:[ \t]+\([^)\s]+\))?[\\/]'
+    r'|[^\s"\'<>|;,)，。；：！？（）【】「」\\/]+[\\/])*'
+    r'[^\s"\'<>|;,)，。；：！？（）【】「」]+'
 )
 _POSIX_PATH_RE = re.compile(
-    r'(?<![A-Za-z0-9_.:/-])/(?:home|Users|root|tmp|var|etc|opt|srv|mnt|Volumes|private|usr|data|workspace|projects)'
-    r'/[^\s"\'<>|;,)，。；：！？（）【】「」]+'
+    r'(?<![A-Za-z0-9_.:/-])/(?:home|Users|root|tmp|var|etc|opt|srv|mnt|Volumes|private|usr|data|workspace|projects)/'
+    r'(?:[^\s"\'<>|;,)，。；：！？（）【】「」/]+[ \t]+[^\s"\'<>|;,)，。；：！？（）【】「」/]+/'
+    r'|[^\s"\'<>|;,)，。；：！？（）【】「」/]+/)*'
+    r'[^\s"\'<>|;,)，。；：！？（）【】「」]+'
 )
 _IPV6_RE = re.compile(
     r'(?<![0-9a-zA-Z_:])(?:'
@@ -111,7 +121,7 @@ _IPV6_RE = re.compile(
     r')(?![0-9a-zA-Z_:])'
 )
 _IPV4_RE = re.compile(r'(?<!\d)(?:\d{1,3}\.){3}\d{1,3}(?!\d)')
-_CN_PHONE_RE = re.compile(r'(?<!\d)(?:\+?86[- ]?)?1[3-9]\d{9}(?!\d)')
+_CN_PHONE_RE = re.compile(r'(?<!\d)(?:\+?86[- ]?)?1[3-9]\d[- ]?\d{4}[- ]?\d{4}(?!\d)')
 
 
 def _replace_ipv6(match):
@@ -138,24 +148,47 @@ def _strip_meta_blocks(text):
     return text
 
 
-def _has_cjk_code_comment(text_without_meta):
-    if any(pattern.search(text_without_meta) for pattern in _CJK_CODE_COMMENTS):
-        return True
-    for match in _FENCE_RE.finditer(text_without_meta):
-        if _CJK_FENCED_COMMENT.search(match.group(2)):
-            return True
-    return False
+def _process_fences(text):
+    """Replace closed fenced blocks with placeholders and drop unclosed fences to EOF.
 
-
-def _replace_fenced_blocks(text):
-    def repl(match):
-        body = match.group(2)
-        stripped = body.rstrip('\n')
-        line_count = len(stripped.splitlines()) if stripped else 0
+    Returns ``(processed_text, has_cjk_comment_in_fence)``.
+    """
+    lines = text.split('\n')
+    out = []
+    has_cjk_comment = False
+    i = 0
+    total = len(lines)
+    while i < total:
+        line = lines[i]
+        match = _OPEN_FENCE_RE.match(line)
+        if not match:
+            out.append(line)
+            i += 1
+            continue
+        fence = match.group(1)
+        close_re = re.compile(r'^[ \t]*' + re.escape(fence[0]) + '{' + str(len(fence)) + r',}[ \t]*$')
+        j = i + 1
+        closed = False
+        while j < total:
+            if close_re.match(lines[j]):
+                closed = True
+                break
+            j += 1
+        if not closed:
+            # Drop everything from the opening fence line to the end of the message.
+            break
+        body_lines = lines[i + 1:j]
+        body = '\n'.join(body_lines)
+        if _CJK_FENCED_COMMENT.search(body):
+            has_cjk_comment = True
         has_cjk = 1 if _CJK.search(body) else 0
-        return f'[CODE_BLOCK lines={line_count} has_cjk={has_cjk}]'
+        out.append(f'[CODE_BLOCK lines={len(body_lines)} has_cjk={has_cjk}]')
+        i = j + 1
+    return '\n'.join(out), has_cjk_comment
 
-    return _FENCE_RE.sub(repl, text)
+
+def _has_cjk_code_comment(text_without_fences, fenced_cjk_comment):
+    return fenced_cjk_comment or any(pattern.search(text_without_fences) for pattern in _CJK_CODE_COMMENTS)
 
 
 def _collapse_log_runs(text):
@@ -192,9 +225,10 @@ def scrub_text(raw):
 
     Returns ``(scrubbed_text_or_none, has_cjk, has_code_cjk)``.
     """
-    text = _strip_meta_blocks(raw)
-    has_code_cjk = _has_cjk_code_comment(text)
-    text = _replace_fenced_blocks(text)
+    text = raw.replace('\r\n', '\n').replace('\r', '\n')
+    text = _strip_meta_blocks(text)
+    text, fenced_cjk_comment = _process_fences(text)
+    has_code_cjk = _has_cjk_code_comment(text, fenced_cjk_comment)
     text = _collapse_log_runs(text)
     # Secrets and URL credentials run before email/path rules so compound tokens are fully wiped.
     text = _PRIVATE_KEY_RE.sub('[SECRET]', text)
@@ -202,9 +236,10 @@ def scrub_text(raw):
     text = _JWT_RE.sub('[SECRET]', text)
     text = _BEARER_RE.sub('[SECRET]', text)
     text = _SECRET_TOKEN_RE.sub('[SECRET]', text)
+    text = _KV_SECRET_RE.sub(r'\1=[SECRET]', text)
     text = _EMAIL_RE.sub('[EMAIL]', text)
+    text = _QUOTED_PATH_RE.sub(lambda m: f'{m.group(1)}[PATH]{m.group(1)}', text)
     text = _WIN_PATH_RE.sub('[PATH]', text)
-    text = _WIN_SLASH_PATH_RE.sub('[PATH]', text)
     text = _POSIX_PATH_RE.sub('[PATH]', text)
     text = _IPV6_RE.sub(_replace_ipv6, text)
     text = _IPV4_RE.sub(_replace_ipv4, text)
@@ -218,7 +253,7 @@ def scrub_text(raw):
 
 
 def _user_texts(record):
-    """Yield user text blocks only; exclude assistant, tool_result, and isMeta records."""
+    """Yield one merged logical user message per JSONL record; exclude assistant, tool_result, and isMeta."""
     if not isinstance(record, dict) or record.get('type') != 'user' or record.get('isMeta'):
         return
     message = record.get('message')
@@ -228,9 +263,30 @@ def _user_texts(record):
     if isinstance(content, str):
         yield content
     elif isinstance(content, list):
-        for block in content:
-            if isinstance(block, dict) and block.get('type') == 'text' and isinstance(block.get('text'), str):
-                yield block['text']
+        parts = [
+            block['text']
+            for block in content
+            if isinstance(block, dict) and block.get('type') == 'text' and isinstance(block.get('text'), str)
+        ]
+        if parts:
+            yield '\n'.join(parts)
+
+
+def _parse_record_timestamp(record):
+    """Parse an ISO-8601 record timestamp into epoch seconds, or return None if missing/invalid."""
+    raw = record.get('timestamp') if isinstance(record, dict) else None
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    text = raw.strip()
+    if text.endswith('Z'):
+        text = text[:-1] + '+00:00'
+    try:
+        parsed = dt.datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=dt.timezone.utc)
+    return parsed.timestamp()
 
 
 def _read_head_tail_lines(path):
@@ -255,10 +311,17 @@ def _read_head_tail_lines(path):
         head = stream.read(HALF_FILE_BYTES)
         last_nl = head.rfind(b'\n')
         head = head[:last_nl] if last_nl != -1 else b''
-        stream.seek(size - HALF_FILE_BYTES, os.SEEK_SET)
-        tail = stream.read(HALF_FILE_BYTES)
-        first_nl = tail.find(b'\n')
-        tail = tail[first_nl + 1:] if first_nl != -1 else b''
+        offset = size - HALF_FILE_BYTES
+        if offset > 0:
+            stream.seek(offset - 1, os.SEEK_SET)
+            prev_byte = stream.read(1)
+            tail = stream.read(HALF_FILE_BYTES)
+            if prev_byte != b'\n':
+                first_nl = tail.find(b'\n')
+                tail = tail[first_nl + 1:] if first_nl != -1 else b''
+        else:
+            stream.seek(0, os.SEEK_SET)
+            tail = stream.read(HALF_FILE_BYTES)
         return (
             head.decode('utf-8', errors='replace').splitlines()
             + tail.decode('utf-8', errors='replace').splitlines()
@@ -282,14 +345,16 @@ def _select_stratified(files):
 
 
 def _scan_recent_projects(projects_dir, cutoff):
-    """Group top-level recent .jsonl files by project directory, skipping symlinks."""
+    """Group top-level recent .jsonl files by project directory, distinguishing missing/denied/errors."""
     projects = []
+    dir_missing = False
+    permission_denied = 0
     read_errors = 0
     total_files = 0
     root = Path(projects_dir)
-    if root.is_symlink():
-        return [], 0, 0
     try:
+        if root.is_symlink():
+            return [], 0, False, 0, 1
         with os.scandir(root) as entries:
             for entry in entries:
                 if not entry.is_dir(follow_symlinks=False):
@@ -303,6 +368,9 @@ def _scan_recent_projects(projects_dir, cutoff):
                             mtime = item.stat(follow_symlinks=False).st_mtime
                             if mtime >= cutoff:
                                 files.append((mtime, item.path))
+                except PermissionError:
+                    permission_denied += 1
+                    continue
                 except OSError:
                     read_errors += 1
                     continue
@@ -310,16 +378,22 @@ def _scan_recent_projects(projects_dir, cutoff):
                     files.sort(reverse=True)
                     total_files += len(files)
                     projects.append((files[0][0], files))
+    except FileNotFoundError:
+        return [], 0, True, 0, 0
+    except PermissionError:
+        return [], 0, False, 1, 0
     except OSError:
-        return [], 0, 0
+        return [], 0, False, 0, 1
     projects.sort(key=lambda pair: pair[0], reverse=True)
-    return projects, total_files, read_errors
+    return projects, total_files, dir_missing, permission_denied, read_errors
 
 
 def collect_semantic_samples(projects_dir, *, window_days=WINDOW_DAYS):
     """Collect balanced, scrubbed, anonymous excerpts strictly for local Agent review."""
     cutoff = (dt.datetime.now().astimezone() - dt.timedelta(days=window_days)).timestamp()
-    recent_projects, total_recent_files, read_errors = _scan_recent_projects(projects_dir, cutoff)
+    recent_projects, total_recent_files, dir_missing, permission_denied, read_errors = _scan_recent_projects(
+        projects_dir, cutoff
+    )
     selected_projects = recent_projects[:MAX_PROJECTS]
 
     coverage = {
@@ -332,6 +406,10 @@ def collect_semantic_samples(projects_dir, *, window_days=WINDOW_DAYS):
         'returned_chars': 0,
         'dropped_short_or_meta': 0,
         'dropped_duplicate': 0,
+        'skipped_old_messages': 0,
+        'unknown_timestamp_messages': 0,
+        'dir_missing': dir_missing,
+        'permission_denied': permission_denied,
         'read_errors': read_errors,
         'truncated_by_budget': False,
     }
@@ -346,6 +424,9 @@ def collect_semantic_samples(projects_dir, *, window_days=WINDOW_DAYS):
             coverage['sampled_files'] += 1
             try:
                 lines = _read_head_tail_lines(path)
+            except PermissionError:
+                coverage['permission_denied'] += 1
+                continue
             except OSError:
                 coverage['read_errors'] += 1
                 continue
@@ -360,6 +441,12 @@ def collect_semantic_samples(projects_dir, *, window_days=WINDOW_DAYS):
                     broken = True
                     continue
                 for raw in _user_texts(record):
+                    ts = _parse_record_timestamp(record)
+                    if ts is None:
+                        coverage['unknown_timestamp_messages'] += 1
+                    elif ts < cutoff:
+                        coverage['skipped_old_messages'] += 1
+                        continue
                     coverage['candidate_messages'] += 1
                     cleaned, has_cjk, has_code_cjk = scrub_text(raw)
                     if cleaned is None:
