@@ -96,8 +96,9 @@
     }
   }
 
+  var CLOSE_PUNCT = /[，。！？；：、」”’）》】,.!?;:]/;
   function wrapTokens(ctx, value, max) {
-    var tokens = String(value).match(/\$[\d.,]+(?:\/月)?|[A-Za-z0-9._%+-]+|\s|\S/g) || [''];
+    var tokens = String(value).match(/\s|(?:\$[\d.,]+(?:\/月)?|[A-Za-z0-9._%+-]+|\S)[，。！？；：、」”’）》】,.!?;:]*/g) || [''];
     var lines = [], cur = '';
     for (var i = 0; i < tokens.length; i += 1) {
       var t = tokens[i];
@@ -109,7 +110,7 @@
         var chunk = '';
         for (var j = 0; j < cur.length; j += 1) {
           var ch = cur[j];
-          if (chunk && ctx.measureText(chunk + ch).width > max) { lines.push(chunk); chunk = ch; }
+          if (chunk && ctx.measureText(chunk + ch).width > max && !CLOSE_PUNCT.test(ch)) { lines.push(chunk); chunk = ch; }
           else chunk += ch;
         }
         cur = chunk;

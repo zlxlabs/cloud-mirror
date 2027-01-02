@@ -265,7 +265,8 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     assert.equal(await js(`document.querySelector('.technical').open`), false);
     assert.match(await js(`document.querySelector('.technical > summary').textContent`), /为什么这样判 & 设备指纹明细/);
     assert.equal(await js(`document.querySelector('.bill-panel').hidden`), true, 'no-bill scan hides cost panel');
-    assert.equal(await js(`document.querySelector('#local-show-bill')`), null, 'no-bill scan omits bill overlay toggle');
+    assert.deepEqual(await js(`[...document.querySelectorAll('.mode-switch [role=radio]')].map(b => b.dataset.mode)`), ['risk', 'manual'], 'no-bill scan hides local bill mode');
+    assert.equal(await js(`document.querySelector('#local-show-bill')`), null, 'no-bill scan drops legacy overlay checkbox');
     assert.equal(await js(`document.querySelector('.bill-panel').textContent.includes('null')`), false, 'bill panel never renders literal null');
     assert.deepEqual(await js(`Array.from(document.querySelectorAll('.technical .badge-version'), node => node.textContent)`),
       [`工具 ${scan.tool_version}`, `规则库 ${scan.rules_version}`]);
@@ -379,43 +380,57 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     assert.equal(await js(`cardText.join(' ').includes('退款找 Apple')`), false, 'offline canvas excludes refund wording');
     assert.deepEqual(await js(`(async () => {
       document.querySelector('#wechat-close').click();
-      // Test offline banned toggle + free account toggle
-      const bannedBox = document.querySelector('#local-banned');
-      bannedBox.click();
-      const bannedText = document.querySelector('.share-card').textContent;
-      const freeBox = document.querySelector('#local-free');
-      freeBox.click();
-      const freeBannedText = document.querySelector('.share-card').textContent;
-      freeBox.click();
-      bannedBox.click();
       const input = document.querySelector('#local-receipt-holder');
       const draw = async () => {
-        cardText.length = 0;
+        cardText.length = 0; window.drawnImages.length = 0;
         document.querySelectorAll('.share-actions button')[0].click();
         await (${waitPreview})();
         const text = cardText.join(' ');
+        const imgs = window.drawnImages.slice();
         document.querySelector('#wechat-close').click();
-        return text;
+        return { text, imgs };
       };
+      // Switch to manual mode: cumulative banned loss (free, 3x Ultra, 5x Ultra) & self-reported ROI (15x).
+      document.querySelector('.mode-switch [data-mode="manual"]').click();
+      document.querySelector('.plan-pills [data-plan="free"]').click();
+      const freeBanned = await draw();
+      document.querySelector('.plan-pills [data-plan="Ultra"]').click();
+      document.querySelector('[data-ban-count="3"]').click();
+      const threeUltra = await draw();
+      document.querySelectorAll('.share-actions button')[2].click();
+      await new Promise(resolve => setTimeout(resolve, 20));
+      const threeCap = window.copiedMarkdown;
+      document.querySelector('[data-ban-count="5"]').click();
+      const fiveUltra = await draw();
+      document.querySelector('[data-manual-tab="roi"]').click();
+      document.querySelector('[data-ratio="15"]').click();
+      const roi15 = await draw();
+      document.querySelector('.mode-switch [data-mode="risk"]').click();
       input.focus();
       input.value = '@zlx_测试';
       input.dispatchEvent(new Event('input', { bubbles: true }));
-      const signedDrawn = await draw();
+      const signedDrawn = (await draw()).text;
       const signedOk = document.activeElement === input
         && document.querySelector('.share-card').textContent.includes('持票人：@zlx_测试')
         && signedDrawn.includes('持票人：@zlx_测试');
       input.value = '<script>alert(1)</script>';
       input.dispatchEvent(new Event('input', { bubbles: true }));
-      const xssDrawn = await draw();
+      const xssDrawn = (await draw()).text;
       const xssOk = document.querySelector('.share-card').textContent.includes('持票人：<script>alert(1)</script')
         && xssDrawn.includes('持票人：<script>alert(1)</script');
       input.value = '';
       input.dispatchEvent(new Event('input', { bubbles: true }));
-      const clearedDrawn = await draw();
+      const clearedDrawn = (await draw()).text;
       const clearedOk = !document.querySelector('.share-card').textContent.includes('持票人')
         && !clearedDrawn.includes('持票人');
-      return [signedOk, xssOk, clearedOk, bannedText.includes('刚被封号'), freeBannedText.includes('免费号')];
-    })()`), [true, true, true, true, true], 'offline banned/free toggles and holder input work cleanly');
+      return [
+        signedOk, xssOk, clearedOk,
+        freeBanned.text.includes('免费号 $0 秒封') && freeBanned.text.includes('零元体验风控') && freeBanned.text.includes('风控实测 · 战绩自填'),
+        threeUltra.text.includes('血亏 $600') && threeUltra.text.includes('已封 3 个号 · 单号 $200') && threeUltra.text.includes('Dario 连续天使投资人') && threeUltra.text.includes('风控实测 · 战绩自填') && threeUltra.text.includes('✓ Dario 天使投资人') && threeCap.includes('血亏 $600（Dario 连续天使投资人）'),
+        fiveUltra.text.includes('血亏 $1000') && fiveUltra.text.includes('Dario 领投股东'),
+        roi15.text.includes('15×') && roi15.text.includes('Lv.5 显卡杀手') && roi15.text.includes('风控实测 · 战绩自填') && !roi15.text.includes('✓ '),
+      ];
+    })()`), [true, true, true, true, true, true, true], 'manual banned/ROI modes and holder input work cleanly');
     assert.deepEqual(await js('cspViolations'), []);
     assert.deepEqual(errors, []);
     noUnexpectedRequests(fileUrl(scanPath));
@@ -446,66 +461,38 @@ runpy.run_path(sys.argv[0], run_name='__main__')
       assert.ok(semanticText.includes(text), text);
     }
     assert.equal(await js(`document.querySelector('.rhythm').innerText.includes('有修改的会话文件 2 个')`), true);
-    // Low-ratio partial bill (lowP) defaults to pure-risk 6-grid mode with #local-show-bill unchecked.
-    assert.equal(await js(`document.querySelector('#local-show-bill')?.checked`), false, 'lowP partial bill leaves #local-show-bill unchecked by default');
+    // Low-ratio partial bill (lowP) hides local bill mode entirely and stays in pure-risk 6-grid mode.
+    assert.deepEqual(await js(`[...document.querySelectorAll('.mode-switch [role=radio]')].map(b => b.dataset.mode)`), ['risk', 'manual'], 'lowP partial bill hides local bill mode');
     assert.equal(await js(`document.querySelector('.bill-body').hidden`), true, 'lowP collapses plan pills and Apple tax body');
-    assert.match(await js(`document.querySelector('.bill-hint').textContent`), /\$180\.00[\s\S]*部分统计/);
+    assert.match(await js(`document.querySelector('.bill-hint').textContent`), /\$180\.00[\s\S]*部分统计[\s\S]*手动拼战绩/);
     const shamelessPure = await js(`(async () => {
-      cardText.length = 0;
-      document.querySelectorAll('.share-actions button')[2].click();
-      await new Promise(resolve => setTimeout(resolve, 30));
-      navigator.clipboard.write = () => Promise.reject(new Error('denied'));
-      document.querySelectorAll('.share-actions button')[0].click();
-      await (${waitPreview})();
-      const text = cardText.join(' ');
-      document.querySelector('#wechat-close').click();
-      return { drawn: text, caption: window.copiedMarkdown };
-    })()`);
-    assert.match(shamelessPure.drawn, /本机 6 类风控因素红绿灯（0 隐私明细）[\s\S]*另：本地已计价部分估用 \$180\.00（默认不入主位）/);
-    assert.doesNotMatch(shamelessPure.drawn, /部分统计|暂不判回本|含苹果税|示例配图 · 非账号判定/);
-    assert.doesNotMatch(shamelessPure.caption, /部分统计|月付 \$200/);
-    // Checking #local-show-bill switches back to overlay bill mode (honestly marking 部分统计 / 暂不判回本).
-    await js(`document.querySelector('#local-show-bill').click()`);
-    assert.equal(await js(`document.querySelector('.bill-body').hidden`), false, 'checking #local-show-bill expands bill body');
-    assert.match(await js(`document.querySelector('.bill-panel').textContent`), /锦上添花[\s\S]*费用 \$180\.00[\s\S]*月费 \$200 · 0\.9×/);
-    assert.equal(await js(`document.querySelector('.bill-panel').textContent.includes('null')`), false, 'shameless bill panel never renders literal null');
-    const shamelessTech = await js(`document.querySelector('.technical').innerText`);
-    assert.doesNotMatch(shamelessTech, /yetone\/magpie|opus: \$0\.00/);
-    assert.match(shamelessTech, /sonnet: \$180\.00/);
-    assertCleanBodyText(await js(`document.body.innerText`), 'scan (with usage)');
-    assert.ok(await js(`Boolean(document.querySelector('.share-grid').compareDocumentPosition(document.querySelector('.bill-panel')) & Node.DOCUMENT_POSITION_FOLLOWING)`), 'risk share card appears before bill bonus panel');
-    const shamelessShare = await js(`(async () => {
       window.drawnImages.length = 0; cardText.length = 0;
       document.querySelectorAll('.share-actions button')[2].click();
       await new Promise(resolve => setTimeout(resolve, 30));
       navigator.clipboard.write = () => Promise.reject(new Error('denied'));
       document.querySelectorAll('.share-actions button')[0].click();
       const image = await (${waitPreview})();
-      return { width: image.naturalWidth, height: image.naturalHeight, caption: window.copiedMarkdown, drawn: cardText.join(' '), images: window.drawnImages.slice(), body: document.body.innerText };
+      const dims = [image.naturalWidth, image.naturalHeight];
+      document.querySelector('#wechat-close').click();
+      return { width: dims[0], height: dims[1], drawn: cardText.join(' '), caption: window.copiedMarkdown, images: window.drawnImages.slice(), body: document.body.innerText };
     })()`);
-    assert.deepEqual([shamelessShare.width, shamelessShare.height], [1080, 1440], 'bill safePass PNG is 1080x1440');
-    assert.ok(shamelessShare.images.some(([src, w, x, y, dw, dh]) => src.startsWith('data:image/webp;base64,') && w > 0 && [x, y, dw, dh].join() === '90,276,360,360'), 'shameless offline receipt paints meme');
-    const shamelessLines = shamelessShare.caption.split('\n');
-    assert.equal(shamelessLines.length, 5, 'social caption has 4 lines + 1 blank line');
-    assert.ok(shamelessLines[0].startsWith('「') && shamelessLines[0].endsWith('」'));
-    assert.equal(shamelessLines[1], '');
-    assert.match(shamelessLines[2], /^实测战绩：/);
-    assert.match(shamelessLines[3], /^月付 \$200 吃回 \$180（仅已计价部分）｜(资料不足|环境清爽|环境显眼)$/);
-    assert.match(shamelessLines[4], /cloudmirror\.dev$/);
-    assert.doesNotMatch(shamelessShare.caption, /[#*]/, 'social caption has no Markdown markers');
-    noCanaries(shamelessShare.caption);
-    for (const marker of ['臭不要脸型', 'LOCAL VERIFIED', '风控体检小票', '近 30 天月费回本倍率', '部分统计', '暂不判回本', '0.9×', '北京时间', '扫码测测你在哪一格', 'Dario = Claude 母公司 Anthropic CEO']) assert.ok(shamelessShare.drawn.includes(marker), marker);
-    assert.doesNotMatch(shamelessShare.drawn, /Lv\.0|Lv\.1|慈善家|续费股东/, 'partial bill below plan must not award Lv.0/Lv.1 tiers');
-    assert.match(shamelessShare.drawn, /环境显眼|环境清爽|资料不足/);
-    assert.doesNotMatch(shamelessShare.drawn, /本地会话时间节奏|脱敏语义暴露面|本土云\/开发生态|退款找 Apple|reportaproblem/);
-    noCanaries(shamelessShare.drawn);
-    assert.ok(shamelessShare.drawn.includes('$180.00'), 'local receipt PNG prints real dollar amount');
-    assert.ok(shamelessShare.drawn.indexOf('0.9×') < shamelessShare.drawn.indexOf('扫码测测你在哪一格'), 'hero metric draws above footer lure');
-    noCanaries(shamelessShare.body);
+    assert.deepEqual([shamelessPure.width, shamelessPure.height], [1080, 1440], 'pure-risk PNG is 1080x1440');
+    assert.ok(shamelessPure.images.some(([src, w, x, y, dw, dh]) => src.startsWith('data:image/webp;base64,') && w > 0 && [x, y, dw, dh].join() === '90,276,360,360'), 'shameless offline receipt paints meme');
+    assert.match(shamelessPure.drawn, /本机 6 类风控因素红绿灯（0 隐私明细）[\s\S]*另：本地已计价部分估用 \$180\.00（默认不入主位）/);
+    assert.doesNotMatch(shamelessPure.drawn, /尚无可计价样本|部分统计|暂不判回本|含苹果税|示例配图 · 非账号判定|退款找 Apple|reportaproblem/);
+    assert.doesNotMatch(shamelessPure.caption, /尚无可计价样本|部分统计|月付 \$200|[#*]/);
+    noCanaries(shamelessPure.drawn);
+    noCanaries(shamelessPure.caption);
+    noCanaries(shamelessPure.body);
+    const shamelessTech = await js(`document.querySelector('.technical').innerText`);
+    assert.doesNotMatch(shamelessTech, /yetone\/magpie|opus: \$0\.00/);
+    assert.match(shamelessTech, /sonnet: \$180\.00/);
+    assertCleanBodyText(await js(`document.body.innerText`), 'scan (with partial usage)');
+    assert.ok(await js(`Boolean(document.querySelector('.share-grid').compareDocumentPosition(document.querySelector('.bill-panel')) & Node.DOCUMENT_POSITION_FOLLOWING)`), 'risk share card appears before bill hint panel');
     assert.deepEqual(await js('cspViolations'), []);
     noUnexpectedRequests(fileUrl(shamelessPath));
 
-    // Verify zero-usage bill in real Chrome never displays 吃回 $0 or awards Lv.0.
+    // Verify zero-usage bill hides local bill mode and never displays 尚无可计价样本 on receipt or caption.
     const shamelessObj = JSON.parse(shamelessStdout);
     const zeroReport = {
       ...shamelessObj,
@@ -520,23 +507,9 @@ runpy.run_path(sys.argv[0], run_name='__main__')
       document.querySelector('.dropzone').dispatchEvent(new DragEvent('drop', { dataTransfer: transfer, cancelable: true }));
       await rendered;
       document.querySelector('.technical').open = true;
-      const checked = document.querySelector('#local-show-bill')?.checked;
+      const modes = [...document.querySelectorAll('.mode-switch [role=radio]')].map(b => b.dataset.mode);
       const bodyHidden = document.querySelector('.bill-body').hidden;
       const hintText = document.querySelector('.bill-hint').textContent;
-      cardText.length = 0;
-      navigator.clipboard.write = () => Promise.reject(new Error('denied'));
-      document.querySelectorAll('.share-actions button')[0].click();
-      await (${waitPreview})();
-      const pureDrawn = cardText.join(' ');
-      document.querySelector('#wechat-close').click();
-      return { checked, bodyHidden, hintText, pureDrawn };
-    })()`);
-    assert.deepEqual([zeroPure.checked, zeroPure.bodyHidden], [false, true], 'zero-usage defaults to pure-risk mode with bill body collapsed');
-    assert.match(zeroPure.hintText, /尚无可计价样本/);
-    assert.match(zeroPure.pureDrawn, /本机 6 类风控因素红绿灯（0 隐私明细）/);
-    assert.doesNotMatch(zeroPure.pureDrawn, /尚无可计价样本|部分统计|含苹果税|示例配图 · 非账号判定/);
-    const zeroShare = await js(`(async () => {
-      document.querySelector('#local-show-bill').click();
       const techText = document.querySelector('.technical').innerText;
       const billText = document.querySelector('.bill-panel').textContent;
       const unsup = document.querySelector('.badge-state.state-unsupported');
@@ -549,19 +522,21 @@ runpy.run_path(sys.argv[0], run_name='__main__')
       navigator.clipboard.write = () => Promise.reject(new Error('denied'));
       document.querySelectorAll('.share-actions button')[0].click();
       await (${waitPreview})();
-      const drawn = cardText.join(' ');
+      const pureDrawn = cardText.join(' ');
       document.querySelector('#wechat-close').click();
-      return { caption: window.copiedMarkdown, drawn, techText, billText, unsupStyle, readErrColor };
+      return { modes, bodyHidden, hintText, techText, billText, unsupStyle, readErrColor, pureDrawn, caption: window.copiedMarkdown };
     })()`);
-    assert.match(zeroShare.caption, /尚无可计价样本/);
-    assert.match(zeroShare.drawn, /尚无可计价样本/);
-    assert.doesNotMatch(zeroShare.caption + ' ' + zeroShare.drawn, /吃回 \$0|Lv\.0|慈善家/);
-    assert.equal(zeroShare.billText.includes('null'), false, 'zero-usage bill panel never renders literal null');
-    assert.doesNotMatch(zeroShare.techText, /opus: \$0\.00|yetone\/magpie/);
-    assert.match(zeroShare.techText, /本机未发现近 30 天可计价的 Claude Code 用量记录/);
+    assert.deepEqual(zeroPure.modes, ['risk', 'manual'], 'zero-usage hides local bill mode');
+    assert.equal(zeroPure.bodyHidden, true, 'zero-usage keeps bill body collapsed');
+    assert.match(zeroPure.hintText, /尚无可计价样本[\s\S]*手动拼战绩/);
+    assert.match(zeroPure.pureDrawn, /本机 6 类风控因素红绿灯（0 隐私明细）/);
+    assert.doesNotMatch(zeroPure.pureDrawn + ' ' + zeroPure.caption, /尚无可计价样本|部分统计|吃回 \$0|Lv\.0|慈善家|含苹果税|示例配图 · 非账号判定/);
+    assert.equal(zeroPure.billText.includes('null'), false, 'zero-usage bill panel never renders literal null');
+    assert.doesNotMatch(zeroPure.techText, /opus: \$0\.00|yetone\/magpie/);
+    assert.match(zeroPure.techText, /本机未发现近 30 天可计价的 Claude Code 用量记录/);
     assertCleanBodyText(await js(`document.body.innerText`), 'scan (zero usage)');
-    assert.deepEqual(zeroShare.unsupStyle, { text: '当前系统无此项', color: 'rgb(95, 95, 92)', bg: 'rgb(241, 241, 238)' }, 'unsupported anchor uses friendly copy and neutral gray');
-    if (zeroShare.readErrColor) assert.equal(zeroShare.readErrColor, 'rgb(180, 35, 24)', 'read_error badge keeps warning red');
+    assert.deepEqual(zeroPure.unsupStyle, { text: '当前系统无此项', color: 'rgb(95, 95, 92)', bg: 'rgb(241, 241, 238)' }, 'unsupported anchor uses friendly copy and neutral gray');
+    if (zeroPure.readErrColor) assert.equal(zeroPure.readErrColor, 'rgb(180, 35, 24)', 'read_error badge keeps warning red');
 
     await open(fileUrl(networkPath));
     assert.equal(await activeView(), 'report');
@@ -574,25 +549,32 @@ runpy.run_path(sys.argv[0], run_name='__main__')
       [...document.querySelectorAll('.plan-pills button')].find(node => node.textContent.startsWith(name)).click();
       return [document.querySelector('.bill-ratio').textContent, document.querySelector('.stamped').textContent];
     })`), [['月费 $200 · 0.9×', '✓ Dario 天使投资人'], ['月费 $20 · 9.0×', '✓ 在 Dario 红线上蹦迪'], ['月费 $100 · 1.8×', '✓ 在 Dario 红线上蹦迪']]);
-    assert.equal(await js(`document.querySelector('#local-show-bill')?.checked`), true, 'complete high-usage bill checks #local-show-bill by default');
+    assert.deepEqual(await js(`[...document.querySelectorAll('.mode-switch [role=radio]')].map(b => [b.dataset.mode, b.getAttribute('aria-checked')])`), [['risk', 'false'], ['bill', 'true'], ['manual', 'false']], 'complete high-usage bill offers all 3 modes and defaults to bill');
     const netToggleCheck = await js(`(async () => {
-      const box = document.querySelector('#local-show-bill');
-      box.click();
-      cardText.length = 0;
-      navigator.clipboard.write = () => Promise.reject(new Error('denied'));
-      document.querySelectorAll('.share-actions button')[0].click();
-      await (${waitPreview})();
-      const pureDrawn = cardText.join(' ');
-      const bodyHidden = document.querySelector('.bill-body').hidden;
-      document.querySelector('#wechat-close').click();
-      box.click();
+      const drawCurrent = async () => {
+        cardText.length = 0; window.drawnImages.length = 0;
+        navigator.clipboard.write = () => Promise.reject(new Error('denied'));
+        document.querySelectorAll('.share-actions button')[0].click();
+        await (${waitPreview})();
+        const out = { text: cardText.join(' '), imgs: window.drawnImages.slice(), bodyHidden: document.querySelector('.bill-body').hidden };
+        document.querySelector('#wechat-close').click();
+        return out;
+      };
+      document.querySelector('.mode-switch [data-mode="risk"]').click();
+      const pure = await drawCurrent();
+      document.querySelector('.mode-switch [data-mode="manual"]').click();
+      document.querySelector('[data-manual-tab="roi"]').click();
+      document.querySelector('[data-ratio="15"]').click();
+      const roi = await drawCurrent();
+      document.querySelector('.mode-switch [data-mode="bill"]').click();
       const restoredStamped = document.querySelector('.stamped')?.textContent || '';
-      return { pureDrawn, bodyHidden, restoredStamped, rechecked: box.checked };
+      return { pure, roi, restoredStamped, billChecked: document.querySelector('.mode-switch [data-mode="bill"]').getAttribute('aria-checked') };
     })()`);
-    assert.equal(netToggleCheck.bodyHidden, true, 'unchecking #local-show-bill collapses bill body');
-    assert.match(netToggleCheck.pureDrawn, /本机 6 类风控因素红绿灯（0 隐私明细）[\s\S]*环境显眼/);
-    assert.doesNotMatch(netToggleCheck.pureDrawn, /0\.9×|含苹果税|示例配图 · 非账号判定/);
-    assert.equal(netToggleCheck.rechecked, true);
+    assert.equal(netToggleCheck.pure.bodyHidden, true, 'risk mode collapses bill body');
+    assert.match(netToggleCheck.pure.text, /本机 6 类风控因素红绿灯（0 隐私明细）[\s\S]*环境显眼/);
+    assert.doesNotMatch(netToggleCheck.pure.text, /0\.9×|含苹果税|示例配图 · 非账号判定/);
+    assert.match(netToggleCheck.roi.text, /15×[\s\S]*Lv\.5 显卡杀手[\s\S]*风控实测 · 战绩自填[\s\S]*✓ 在 Dario 红线上蹦迪/);
+    assert.equal(netToggleCheck.billChecked, 'true');
     assert.match(netToggleCheck.restoredStamped, /^✓ /);
     assert.equal(await js(`document.querySelector('.share-meme-note')`), null, 'stamped offline receipt omits example-only caption');
     const stampedPreview = await js(`(async () => {
@@ -698,6 +680,19 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     assert.match(sgDrawn, /你好，我的新加坡朋友/);
     assert.match(sgDrawn, /扫码测测你在哪一格/);
     assert.doesNotMatch(sgDrawn, /198\.51\.100|HKG|RAW_CANARY|退款找 Apple/);
+    const sgRoi = await js(`(async () => {
+      document.querySelector('.mode-switch [data-mode="manual"]').click();
+      document.querySelector('[data-manual-tab="roi"]').click();
+      document.querySelector('[data-ratio="15"]').click();
+      cardText.length = 0;
+      navigator.clipboard.write = () => Promise.reject(new Error('denied'));
+      document.querySelectorAll('.share-actions button')[0].click();
+      await (${waitPreview})();
+      const text = cardText.join(' ');
+      document.querySelector('#wechat-close').click();
+      return text;
+    })()`);
+    assert.match(sgRoi, /15×[\s\S]*Lv\.5 显卡杀手[\s\S]*风控实测 · 战绩自填[\s\S]*✓ 把 Dario 吃破产宗师/);
 
     const taintedNetwork = { ...networkReport, network_quality: {
       ...networkReport.network_quality, egress_country: canaries[6], ipv6_country: canaries[7], organization: canaries[11],

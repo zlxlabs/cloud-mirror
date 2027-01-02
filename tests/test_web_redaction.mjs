@@ -253,8 +253,8 @@ test('front-end assets stay within the size budget', () => {
     .reduce((sum, rel) => sum + readFileSync(path.join(ROOT, rel)).length, 0);
   const publicOnly = ['docs/index.html', 'docs/landing.js', 'docs/landing.css', 'docs/CNAME', 'docs/favicon.svg']
     .reduce((sum, rel) => sum + Buffer.byteLength(read(rel)), 0);
-  assert.ok(offline < 165_000, `offline assets total ${offline} bytes`);
-  assert.ok(offline + publicOnly <= 270_000, `public + offline assets total ${offline + publicOnly} bytes`);
+  assert.ok(offline < 172_000, `offline assets total ${offline} bytes`);
+  assert.ok(offline + publicOnly <= 276_000, `public + offline assets total ${offline + publicOnly} bytes`);
 });
 
 test('shared receipt module exposes pure UTC+8 Beijing time and core renderer API', () => {
@@ -1089,4 +1089,47 @@ test('dual-mode risk grid, pure-risk caption, and drawReceipt riskGrid branch st
   assert.deepEqual(prospect.riskGrid[0], { label: '① 本机进程', status: '已勾代理工具', state: 'alert' });
   assert.deepEqual(prospect.riskGrid[2], { label: '③ 设备指纹', status: '实测后留档 · 非告警', state: 'neutral' });
   assert.equal(receiptModel(plans, quadrants, 'Pro', 'under', [], 'cli').riskGrid, null);
+
+  // wrapTokens keeps closing CJK/ASCII punctuation attached so wrapped lines never start with it.
+  const { wrapTokens } = require(path.join(ROOT, 'docs/receipt.js'));
+  const measureCtx = { measureText: (s) => ({ width: Array.from(s).length * 10 }) };
+  const samples = [
+    ['“刚交完月费，账号就没了，这波算我给机房交学费。”', 80],
+    ['「你以为用了代理就行，其实还差远了！」', 60],
+    ['Ultra $200/月，结果两天就被封，真的无语。', 90],
+    ['Hello, world! Testing: wrapping; ok?', 70],
+  ];
+  for (const [text, max] of samples) {
+    const lines = wrapTokens(measureCtx, text, max);
+    assert.ok(lines.length >= 2, `expected wrapping for ${text}`);
+    for (const line of lines.slice(1)) {
+      assert.doesNotMatch(line, /^[，。！？；：、」”’）》】,.!?;:]/, `wrapped line starts with punctuation: ${line}`);
+    }
+  }
+
+  // Manual self-reported modes: cumulative banned loss and manual ROI payback.
+  const bFree = buildShareCardModel({ type: 'report', kind: 'scan', report: raw, costInfo: { mode: 'manual-banned', isFree: true, plan: 0, bannedCount: 3 } }, rules);
+  assert.deepEqual([bFree.banned, bFree.manual, bFree.bannedUsd, bFree.banRank], [true, true, 0, '零元体验风控']);
+  assert.match(bFree.subtitle, /LOCAL \+ SELF-REPORT · 风控实测 · 战绩自填/);
+
+  const b1 = buildShareCardModel({ type: 'report', kind: 'scan', report: raw, costInfo: { mode: 'manual-banned', plan: 200, bannedCount: 1 } }, rules);
+  assert.deepEqual([b1.bannedUsd, b1.banRank], [200, 'Dario 天使投资人']);
+  const b3 = buildShareCardModel({ type: 'report', kind: 'scan', report: raw, costInfo: { mode: 'manual-banned', plan: 200, bannedCount: 3, planLabel: 'Ultra' } }, rules);
+  assert.deepEqual([b3.bannedUsd, b3.banRank, b3.quadrant], [600, 'Dario 连续天使投资人', 'check_under']);
+  assert.match(receiptCaption(b3), /封号战损：血亏 \$600（Dario 连续天使投资人）/);
+  const b4 = buildShareCardModel({ type: 'report', kind: 'scan', report: raw, costInfo: { mode: 'manual-banned', plan: 20, bannedCount: 4 } }, rules);
+  assert.deepEqual([b4.bannedUsd, b4.banRank], [80, 'Dario 领投股东']);
+  assert.equal(buildShareCardModel({ type: 'report', kind: 'scan', report: raw, costInfo: { mode: 'manual-banned', plan: 200, bannedCount: 0 } }, rules).bannedCount, 1);
+  assert.equal(buildShareCardModel({ type: 'report', kind: 'scan', report: raw, costInfo: { mode: 'manual-banned', plan: 200, bannedCount: 120 } }, rules).bannedCount, 99);
+  assertNoCanary(JSON.stringify(b3) + receiptCaption(b3), 'manual-banned');
+
+  const roiCheck = buildShareCardModel({ type: 'report', kind: 'scan', report: raw, costInfo: { mode: 'manual-roi', plan: 200, manualRatio: 15 } }, rules);
+  assert.deepEqual([roiCheck.manual, roiCheck.manualRoi, roiCheck.quadrant, roiCheck.memeKey, roiCheck.manualTierName], [true, true, 'check_over', 'check_over', 'Lv.5 显卡杀手']);
+  assert.match(roiCheck.subtitle, /LOCAL \+ SELF-REPORT · 风控实测 · 战绩自填/);
+  assert.doesNotMatch(receiptCaption(roiCheck), /吃回 \$/);
+  const roiSteady = buildShareCardModel({ type: 'report', kind: 'scan', report: { ...examples.scan, observations: [], network_quality: makeNet({ network_type_hint: 'isp_or_residential_unverified', timezone_alignment: 'aligned' }) }, costInfo: { mode: 'manual-roi', plan: 200, manualRatio: 15 } }, rules);
+  assert.deepEqual([roiSteady.quadrant, roiSteady.memeKey], ['steady_over', 'steady_over']);
+  const roiUnknown = buildShareCardModel({ type: 'report', kind: 'scan', report: { ...examples.scan, observations: [], network_quality: null }, costInfo: { mode: 'manual-roi', plan: 200, manualRatio: 15 } }, rules);
+  assert.deepEqual([roiUnknown.quadrant, roiUnknown.memeKey, roiUnknown.manualTierName], [null, 'steady_over', 'Lv.5 显卡杀手']);
+  assertNoCanary(JSON.stringify(roiCheck) + receiptCaption(roiCheck), 'manual-roi');
 });

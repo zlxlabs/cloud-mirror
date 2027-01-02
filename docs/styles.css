@@ -218,6 +218,11 @@ li { margin: 0 0 6px; }
 .offline .report-head h2 { font-size: clamp(1.7rem, 4vw, 2.6rem); }
 .bill-panel { margin-top: 18px; margin-bottom: 18px; }
 .bill-hint { margin: 0; font-size: 13px; color: var(--muted); }
+.mode-switch, .manual-tabs, .ban-count-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 10px 0; }
+.mode-switch .btn, .manual-tabs .btn, .ban-count-row .btn { min-height: 36px; padding: 4px 10px; border-radius: 6px; font-size: 13px; }
+.mode-switch .btn[aria-checked="true"], .manual-tabs .btn[aria-selected="true"], .ban-count-row .btn[aria-pressed="true"] { border-color: var(--rust); background: #f5e2d2; color: #762314; }
+.ban-count-row input[type=number] { width: 4.5em; padding: 5px 8px; font: inherit; }
+.manual-sub-label { margin: 8px 0 4px; font-size: 12px; font-weight: 700; color: var(--muted); }
 .bill-ratio, .stamp-text { color: var(--rust); }
 .plan-pills { gap: 8px; margin: 10px 0; }
 .cost-extra { gap: 8px 12px; align-items: center; margin: 8px 0; }
