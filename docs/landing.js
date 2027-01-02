@@ -664,6 +664,8 @@
     notesEl.className = 'client-source-note';
     const refLink = doc.createElement('a');
     refLink.href = `${repo}/blob/main/references/01-claude-probes.md`;
+    refLink.target = '_blank';
+    refLink.rel = 'noopener noreferrer';
     refLink.textContent = 'GitHub 考据文档 (references/01-claude-probes.md)';
     notesEl.replaceChildren(doc.createTextNode('极客想查原始版本号、逆向文件名与抓包考据明细 → '), refLink);
   }

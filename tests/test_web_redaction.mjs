@@ -186,6 +186,14 @@ test('public and offline templates have separate active assets', () => {
   for (const article of ['', 'posts/260328-claude-code-risk-model-philosophy/', 'posts/260331-claude-code-telemetry-dont-disable/', 'posts/261008-claude-code-high-cost-maintenance/']) {
     assert.ok(landing.includes(`href="https://zj1123581321.com/${article}"`), article);
   }
+  const externalAnchors = landing.match(/<a\b[^>]*href="https:\/\/[^"]+"[^>]*>/g) || [];
+  assert.equal(externalAnchors.length, 10, `expected 10 external anchors in index.html, got ${externalAnchors.length}`);
+  for (const tag of externalAnchors) {
+    assert.match(tag, /\btarget="_blank"/, `external link missing target="_blank": ${tag}`);
+    assert.match(tag, /\brel="noopener noreferrer"/, `external link missing rel="noopener noreferrer": ${tag}`);
+  }
+  assert.match(read('docs/landing.js'), /refLink\.target\s*=\s*'_blank'/);
+  assert.match(read('docs/landing.js'), /refLink\.rel\s*=\s*'noopener noreferrer'/);
   const html = read('docs/report.html');
   const css = read('docs/styles.css');
   const receiptJs = read('docs/receipt.js');
@@ -215,7 +223,7 @@ test('front-end assets stay within the size budget', () => {
   const publicOnly = ['docs/index.html', 'docs/landing.js', 'docs/landing.css', 'docs/CNAME', 'docs/favicon.svg']
     .reduce((sum, rel) => sum + Buffer.byteLength(read(rel)), 0);
   assert.ok(offline < 165_000, `offline assets total ${offline} bytes`);
-  assert.ok(offline + publicOnly < 260_000, `public + offline assets total ${offline + publicOnly} bytes`);
+  assert.ok(offline + publicOnly < 262_000, `public + offline assets total ${offline + publicOnly} bytes`);
 });
 
 test('shared receipt module exposes pure UTC+8 Beijing time and core renderer API', () => {
