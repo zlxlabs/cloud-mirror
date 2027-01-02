@@ -54,6 +54,12 @@
     separate_gateway: { resolvers: true, processes: ['tunnel'] },
   };
 
+  function beijingTime(ms) {
+    const d = new Date((Number.isFinite(ms) ? ms : Date.now()) + 288e5), p = (n) => String(n).padStart(2, '0');
+    const ymd = `${d.getUTCFullYear()}-${p(d.getUTCMonth() + 1)}-${p(d.getUTCDate())}`, hm = `${p(d.getUTCHours())}:${p(d.getUTCMinutes())}`;
+    return { label: `${ymd} ${hm} 北京时间`, file: `${ymd.replace(/-/g, '')}-${hm.replace(':', '')}` };
+  }
+
   function reportTimestamp() {
     const d = new Date();
     const p = (n) => String(n).padStart(2, '0');
@@ -385,8 +391,8 @@
       `今天结账：${ticket}，拿到「${title}」。${quote}\n你是哪一象限？${host}（自测，不是账号体检）`,
       `${ticket} · ${title}\n${quote}\nSelf-check, not an account audit. ${host} #ClaudeCode`,
     ];
-    const envChip = freeAccount && !banned && !opt.touched && known.length === 0 && !hasUnsure
-      ? '示例预览'
+    const envChip = banned ? '刚被封号'
+      : freeAccount && !opt.touched && known.length === 0 && !hasUnsure ? '示例预览'
       : row === 'unknown' ? '环境未知' : `环境${row === 'steady' ? '清爽' : '显眼'}`;
     const heroMap = { lv0: '< 0.3×', lv1: '0.3–1×', lv2: '1–3×', lv3: '3–6×', lv4: '6–12×', lv5: '12–25×', lv6: '25–50×', lv7: '≥ 50×' };
     const uKey = USAGE_ALIAS[usage] || usage;
@@ -470,9 +476,7 @@
     box(48, 48, 984, 1344, null, ink, 3);
 
     // 1. Header (y=88..258)
-    const now = new Date();
-    const ym = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-    put(`CLOUDMIRROR 云镜 · RISK CHECK · ${ym}`, 24, 90, 114, red, 596, 800);
+    put(`CLOUDMIRROR 云镜 · ${beijingTime().label}`, 24, 90, 114, red, 596, 800);
     put(model.isExample ? 'CLAUDE 风控体检小票 · 示例' : 'CLAUDE 风控体检小票', 48, 90, 176, ink, 596, 800);
     const greet = model.regionGreeting || '';
     if (greet) {
@@ -493,15 +497,19 @@
     const accent = model.banned || model.key.startsWith('check_') ? red : model.key.startsWith('steady_') ? green : '#7b6f5e';
     box(476, 276, 514, 360, cardBg, '#b5a48b');
     box(476, 276, 10, 360, accent);
-    let px = pill(model.envChip, 508, 304, accent === red ? 'rgba(165,46,28,.10)' : accent === green ? 'rgba(31,111,67,.10)' : 'rgba(123,111,94,.12)', accent, accent, 20);
-    px = pill(model.costChip, px, 304, paper, '#b5a48b', ink, 20);
-    if (model.appleTax && px < 870) pill('含苹果税', px, 304, paper, red, red, 18);
-    put(model.heroValue, 82, 508, 440, accent, 456, 900);
-    put(model.tierName, 36, 508, 504, red, 456, 800);
+    let px = pill(model.envChip, 508, 298, accent === red ? 'rgba(165,46,28,.10)' : accent === green ? 'rgba(31,111,67,.10)' : 'rgba(123,111,94,.12)', accent, accent, 20);
+    px = pill(model.costChip, px, 298, paper, '#b5a48b', ink, 20);
+    if (model.appleTax && px < 870) pill('含苹果税', px, 298, paper, red, red, 18);
+    const heroEyebrow = model.banned ? (model.freeAccount ? '零成本撞风控' : '封号战损（通常不退月费）')
+      : model.freeAccount ? '还没买 · 先看避坑' : '月费回本倍率 · 自估';
+    const rankLabel = model.banned && model.freeAccount ? '零元体验风控' : model.tierName;
     const subLine = model.banned
-      ? (model.freeAccount ? '零成本体验风控' : '血本无归 · 先查环境')
-      : model.freeAccount ? '钱还在兜里 · 先看清楚' : model.title;
-    put(subLine, 26, 508, 568, ink, 456, 700);
+      ? (model.freeAccount ? '先查清环境再重开' : `${model.costChip} · 血本无归`)
+      : model.freeAccount ? '钱还在兜里 · 先看清楚' : `${model.costChip} · ${model.title}`;
+    put(heroEyebrow, 21, 508, 368, muted, 456, 700);
+    put(model.heroValue, 78, 508, 456, accent, 456, 900);
+    put(rankLabel, 36, 508, 516, red, 456, 800);
+    put(subLine, 24, 508, 568, ink, 456, 700);
     put(model.environment, 19, 508, 608, muted, 456, 500);
 
     // 3. Center quote box (y=660..892) — zero refund/terms clutter
@@ -792,10 +800,8 @@
     const dialog = doc.getElementById('receipt-dialog');
     const preview = doc.getElementById('receipt-image');
     let png = '';
-    const receiptFilename = () => {
-      const d = new Date();
-      return `cloudmirror-receipt-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.png`;
-    };
+    const receiptFilename = () => `cloudmirror-receipt-${beijingTime().file}.png`;
+    const mk = (tag, cls, txt) => Object.assign(doc.createElement(tag), cls ? { className: cls } : {}, txt != null ? { textContent: txt } : {});
     const group = (title, options) => {
       const wrap = doc.createElement('div');
       wrap.className = 'quiz-block';
@@ -848,50 +854,26 @@
       const side = doc.createElement('div');
       const headRow = doc.createElement('div');
       headRow.className = 'quiz-result-head';
-      const heading = doc.createElement('h3');
+      const heading = mk('h3', '', model.title);
       heading.tabIndex = -1;
-      heading.textContent = model.title;
       headRow.append(heading);
-      if (model.isExample) {
-        const badge = doc.createElement('span');
-        badge.className = 'quiz-example-badge';
-        badge.textContent = '示例小票 · 点左侧选完生成你的小票';
-        headRow.append(badge);
-      }
-      const chips = doc.createElement('div');
-      chips.className = 'status-chips';
-      const mkChip = (txt, accent) => Object.assign(doc.createElement('span'), { className: 'status-chip' + (accent ? ' is-accent' : ''), textContent: txt });
+      if (model.isExample) headRow.append(mk('span', 'quiz-example-badge', '示例小票 · 点左侧选完生成你的小票'));
+      const chips = mk('div', 'status-chips');
+      const mkChip = (txt, accent) => mk('span', 'status-chip' + (accent ? ' is-accent' : ''), txt);
       chips.append(mkChip(model.envChip), mkChip(model.ticket, true), mkChip(model.tierName));
-      const quote = doc.createElement('blockquote');
-      quote.className = 'receipt-quote';
-      quote.textContent = model.quote;
-      const note = doc.createElement('p');
-      note.className = 'receipt-note';
-      note.textContent = model.note;
-      const darioNote = doc.createElement('p');
-      darioNote.className = 'dario-note';
-      darioNote.textContent = 'Dario = Claude 母公司 Anthropic CEO。';
-      const adviceBox = doc.createElement('div');
-      adviceBox.className = 'advice-box';
-      const adviceTitle = doc.createElement('h4');
-      adviceTitle.textContent = state.status === 'banned' ? '封号避坑与退款指引' : '给你的避坑建议';
-      const adviceList = doc.createElement('ul');
-      for (const tip of model.advice) {
-        const li = doc.createElement('li');
-        li.textContent = tip;
-        adviceList.append(li);
-      }
+      const quote = mk('blockquote', 'receipt-quote', model.quote);
+      const note = mk('p', 'receipt-note', model.note);
+      const darioNote = mk('p', 'dario-note', 'Dario = Claude 母公司 Anthropic CEO。');
+      const adviceBox = mk('div', 'advice-box');
+      const adviceTitle = mk('h4', '', state.status === 'banned' ? '封号避坑与退款指引' : '给你的避坑建议');
+      const adviceList = mk('ul');
+      for (const tip of model.advice) adviceList.append(mk('li', '', tip));
       adviceBox.append(adviceTitle, adviceList);
-      const ctaWrap = doc.createElement('div');
-      ctaWrap.className = 'quiz-cta';
-      const cta = doc.createElement('a');
-      cta.className = 'btn ticket-button';
+      const ctaWrap = mk('div', 'quiz-cta');
+      const cta = mk('a', 'btn ticket-button', '想拿带真实出口国家 + 实测账单 + 钢印的真小票？去 03 一键给 Agent ↓');
       cta.href = '#agent-copy';
-      cta.textContent = '想拿带真实出口国家 + 实测账单 + 钢印的真小票？去 03 一键给 Agent ↓';
       cta.addEventListener('click', () => {
-        const select = doc.getElementById('bill-plan');
-        const apple = doc.getElementById('bill-apple');
-        const extra = doc.getElementById('bill-extra');
+        const select = doc.getElementById('bill-plan'), apple = doc.getElementById('bill-apple'), extra = doc.getElementById('bill-extra');
         if (!select || effectivePlanKey() === 'prospect') return;
         select.value = state.planKey;
         if (apple) apple.checked = !!state.appleTax;
@@ -899,103 +881,55 @@
         select.dispatchEvent(new Event('change', { bubbles: true }));
       });
       ctaWrap.append(cta);
-      const actions = doc.createElement('div');
-      actions.className = 'quiz-actions';
-      const actionStatus = doc.createElement('p');
-      actionStatus.className = 'small copy-feedback';
+      const actions = mk('div', 'quiz-actions');
+      const actionStatus = mk('p', 'small copy-feedback');
       actionStatus.setAttribute('role', 'status');
-      const captionFallback = doc.createElement('textarea');
-      captionFallback.className = 'copy-text';
+      const captionFallback = mk('textarea', 'copy-text');
       captionFallback.readOnly = captionFallback.hidden = true;
       captionFallback.setAttribute('aria-label', '社交配文');
-      const copyImgBtn = doc.createElement('button');
+      const copyImgBtn = mk('button', 'btn ticket-button', '📋 复制小票图片');
       copyImgBtn.type = 'button';
-      copyImgBtn.className = 'btn ticket-button';
-      copyImgBtn.textContent = '📋 复制小票图片';
       copyImgBtn.addEventListener('click', async () => {
         if (!png) return;
         let ok = false;
         if (navigator.clipboard?.write && typeof ClipboardItem === 'function') {
-          try {
-            await navigator.clipboard.write([new ClipboardItem({ 'image/png': dataUrlToBlob(png) })]);
-            ok = true;
-          } catch (error) { /* Clipboard blocked: open preview dialog for manual copy. */ }
+          try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': dataUrlToBlob(png) })]); ok = true; } catch (error) { /* Open preview dialog. */ }
         }
-        if (ok) {
-          actionStatus.textContent = '已复制小票图片，可直接粘贴到微信 / 飞书 / X';
-        } else {
-          preview.src = png;
-          dialog.showModal();
-          actionStatus.textContent = '当前环境受限，已弹出大图：电脑右键复制 / 手机长按保存';
-        }
+        if (ok) actionStatus.textContent = '已复制小票图片，可直接粘贴到微信 / 飞书 / X';
+        else { preview.src = png; dialog.showModal(); actionStatus.textContent = '当前环境受限，已弹出大图：电脑右键复制 / 手机长按保存'; }
       });
-      const download = doc.createElement('a');
-      download.className = 'btn';
+      const download = mk('a', 'btn', '⬇ 下载 PNG');
       download.href = png;
       download.download = receiptFilename();
-      download.textContent = '⬇ 下载 PNG';
-      const copyCaptionBtn = doc.createElement('button');
+      const copyCaptionBtn = mk('button', 'btn', '💬 复制配文');
       copyCaptionBtn.type = 'button';
-      copyCaptionBtn.className = 'btn';
-      copyCaptionBtn.textContent = '💬 复制配文';
-      copyCaptionBtn.addEventListener('click', () => {
-        copy(currentModel(true).shares[0], captionFallback, actionStatus, true);
-      });
+      copyCaptionBtn.addEventListener('click', () => copy(currentModel(true).shares[0], captionFallback, actionStatus, true));
       actions.append(copyImgBtn, download, copyCaptionBtn);
-      const reshuffle = doc.createElement('button');
+      const reshuffle = mk('button', 'btn', '🎲 换一句吐槽');
       reshuffle.type = 'button';
-      reshuffle.className = 'btn';
-      reshuffle.textContent = '🎲 换一句吐槽';
       reshuffle.addEventListener('click', () => { state.quoteIndex += 1; render(); });
-      const disclaimer = doc.createElement('p');
-      disclaimer.className = 'small muted';
-      disclaimer.textContent = DISCLAIMER;
-      const holderRow = doc.createElement('div');
-      holderRow.className = 'holder-row';
-      const holderField = doc.createElement('label');
-      holderField.className = 'holder-field';
-      holderField.textContent = '小票署名（可选）';
-      const holderInput = doc.createElement('input');
-      holderInput.id = 'receipt-holder';
-      holderInput.type = 'text';
-      holderInput.maxLength = 24;
-      holderInput.autocomplete = 'off';
-      holderInput.placeholder = '填昵称或 @ID，仅本地出图，不上传';
-      holderInput.value = state.holder;
-      const holderSummary = doc.createElement('p');
-      holderSummary.className = 'small';
-      const updateHolder = () => {
-        state.holder = sanitizeHolder(holderInput.value);
-        holderSummary.textContent = currentModel(true).displayHolder;
-        repaint();
-      };
+      const disclaimer = mk('p', 'small muted', DISCLAIMER);
+      const holderRow = mk('div', 'holder-row');
+      const holderField = mk('label', 'holder-field', '小票署名（可选）');
+      const holderInput = mk('input');
+      Object.assign(holderInput, { id: 'receipt-holder', type: 'text', maxLength: 24, autocomplete: 'off', placeholder: '填昵称或 @ID，仅本地出图，不上传', value: state.holder });
+      const holderSummary = mk('p', 'small', currentModel(true).displayHolder);
+      const updateHolder = () => { state.holder = sanitizeHolder(holderInput.value); holderSummary.textContent = currentModel(true).displayHolder; repaint(); };
       holderInput.addEventListener('input', updateHolder);
       holderInput.addEventListener('compositionend', updateHolder);
-      holderSummary.textContent = currentModel(true).displayHolder;
       holderField.append(holderInput);
       holderRow.append(holderField, reshuffle);
-      const regionLabel = doc.createElement('p');
-      regionLabel.className = 'region-label';
-      regionLabel.textContent = '你在假装自己是哪国朋友？（小票顶部玩梗）';
-      const regionHint = doc.createElement('p');
-      regionHint.className = 'region-hint';
-      regionHint.textContent = '公开发 X 或介意地区玩梗可切到「不显示」；只有勾选 2 项以上冲突线索或被封号才会判穿帮。';
-      const regionWrap = doc.createElement('div');
-      regionWrap.className = 'region-picks';
+      const regionLabel = mk('p', 'region-label', '你在假装自己是哪国朋友？（小票顶部玩梗）');
+      const regionHint = mk('p', 'region-hint', '公开发 X 或介意地区玩梗可切到「不显示」；只有勾选 2 项以上冲突线索或被封号才会判穿帮。');
+      const regionWrap = mk('div', 'region-picks');
       regionWrap.setAttribute('role', 'group');
       regionWrap.setAttribute('aria-label', regionLabel.textContent);
       for (const [id, name] of REGION_PICKS) regionWrap.append(choice(name, state.region === id, () => { state.region = id; }));
       regionWrap.append(choice('不显示', state.region === 'off', () => { state.region = 'off'; }));
       side.append(headRow, chips, quote, note, darioNote, adviceBox, regionLabel, regionHint, regionWrap, holderRow, holderSummary, actions, actionStatus, captionFallback, ctaWrap, disclaimer);
-      const imageWrap = doc.createElement('figure');
-      imageWrap.className = 'receipt-preview';
-      if (model.isExample) {
-        const hint = doc.createElement('p');
-        hint.className = 'sample-hint';
-        hint.textContent = '示例小票 · 点左侧选完生成你的小票';
-        imageWrap.append(hint);
-      }
-      const image = doc.createElement('img');
+      const imageWrap = mk('figure', 'receipt-preview');
+      if (model.isExample) imageWrap.append(mk('p', 'sample-hint', '示例小票 · 点左侧选完生成你的小票'));
+      const image = mk('img');
       image.alt = 'CLAUDE 风控体检小票';
       image.src = png;
       imageWrap.append(image);

@@ -224,6 +224,12 @@
     return typeof value === 'string' && /^\d+(\.\d+){0,3}[A-Za-z0-9.\-]*$/.test(value) ? value : null;
   }
 
+  function beijingTime(ms) {
+    var d = new Date((Number.isFinite(ms) ? ms : Date.now()) + 288e5), p = function (n) { return String(n).padStart(2, '0'); };
+    var ymd = d.getUTCFullYear() + '-' + p(d.getUTCMonth() + 1) + '-' + p(d.getUTCDate()), hm = p(d.getUTCHours()) + ':' + p(d.getUTCMinutes());
+    return { label: ymd + ' ' + hm + ' 北京时间', file: ymd.replace(/-/g, '') + '-' + hm.replace(':', '') };
+  }
+
   function safeDate(value) {
     var match = typeof value === 'string' ? /^(\d{4}-\d{2}-\d{2})T/.exec(value) : null;
     return match ? match[1] : null;
@@ -380,6 +386,7 @@
       rulesVersion: safeVersion(report.rules_version),
       includesDigests: reportHasDigests(report),
       date: safeDate(kind === 'diff' ? report.after_captured_at : report.scanned_at_utc),
+      generatedAtMs: (function (raw) { return typeof raw === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(raw) && Number.isFinite(Date.parse(raw)) ? Date.parse(raw) : null; })(report.generated_at || (kind === 'diff' ? report.after_captured_at : report.scanned_at_utc)),
       anchors: anchors,
       unknownAnchors: unknownAnchors,
       summary: summary,
@@ -605,10 +612,7 @@
     return [head, quote, '本机只读自查，0 上传：' + REPO_LABEL].filter(Boolean).join('\n');
   }
 
-  function receiptFilename() {
-    var d = new Date();
-    return 'cloudmirror-receipt-' + d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0') + '.png';
-  }
+  function receiptFilename(ms) { return 'cloudmirror-receipt-' + beijingTime(ms).file + '.png'; }
 
   function safePass(clean, anthro, plan, verified, holder = '', showRegion = true, costInfo = null) {
     var info = costInfo || {};
@@ -687,7 +691,8 @@
       courageQuote: clean.profile === 'shameless' ? '我查完了。Dario，轮到你了。' : null,
       title: 'CLAUDE 风控体检小票 · 本机实测版',
       subtitle: verified ? 'LOCAL VERIFIED · 本机实测钢印' : '离线载入 · 来源未经核验',
-      monthTag: clean.date && /^\d{4}-\d{2}/.test(clean.date) ? clean.date.slice(0, 7) : '',
+      generatedAtMs: clean.generatedAtMs || null,
+      bjtLabel: beijingTime(clean.generatedAtMs).label,
       sections,
       quadrants: anthro.buffet_quadrants,
       quadrant: quadrant,
@@ -894,7 +899,7 @@
     ctx.fillStyle = paper; ctx.fillRect(0, 0, 1080, 1440);
     ctx.strokeStyle = ink; ctx.lineWidth = 3; ctx.strokeRect(48, 48, 984, 1344);
     // 1. Header (y=88..258)
-    put('CLOUDMIRROR 云镜 · RISK CHECK' + (model.monthTag ? ' · ' + model.monthTag : ''), 24, 90, 114, red, 596, 800);
+    put('CLOUDMIRROR 云镜 · ' + (model.bjtLabel || beijingTime(model.generatedAtMs).label), 24, 90, 114, red, 596, 800);
     put('CLAUDE 风控体检小票', 48, 90, 176, ink, 596, 800);
     if (model.displayHolder) {
       var hs = fit(model.displayHolder, 21, 566, 700, 15);
@@ -923,19 +928,21 @@
     ctx.fillStyle = accent; ctx.fillRect(476, 276, 10, 360);
     var costChip = model.banned ? (model.isFree ? '免费号 $0' : '实付 $' + formatMoney(model.bannedUsd || 0))
       : model.bill ? model.bill.detail : '本机脱敏';
-    var px = pill(model.envStatus, 508, 304, accent === red ? 'rgba(165,46,28,.10)' : accent === green ? 'rgba(31,111,67,.10)' : 'rgba(123,111,94,.12)', accent, accent, 20);
-    px = pill(costChip, px, 304, paper, '#b5a48b', ink, fit(costChip, 19, 250, 700, 14));
-    if (model.appleTax && px < 870) pill('含苹果税', px, 304, paper, red, red, 17);
-    var heroVal = model.banned ? (model.isFree ? '$0 秒封' : '血亏 $' + formatMoney(model.bannedUsd || 0))
-      : model.bill ? (model.bill.ratio === '尚无可计价样本' ? '待计价' : model.bill.ratio) : '核查 ' + model.doneCount + ' 项';
-    var rankTitle = model.banned ? 'Dario 天使投资人'
-      : model.bill && model.bill.tierName ? model.bill.tierName : model.envStatus;
-    var subText = model.banned ? (model.isFree ? '零成本体验风控' : '血本无归 · 先查环境')
-      : model.bill ? '近 ' + model.bill.window + ' 天估值 $' + model.bill.usd.toFixed(2) + ' · 核查 ' + model.doneCount + ' 项'
-      : '完成核查 ' + model.doneCount + ' 项 · ' + model.profileLabel;
-    put(heroVal, 80, 508, 440, accent, 456, 900);
-    put(rankTitle, 36, 508, 504, red, 456, 800);
-    put(subText, 24, 508, 566, ink, 456, 700);
+    var px = pill(model.envStatus, 508, 298, accent === red ? 'rgba(165,46,28,.10)' : accent === green ? 'rgba(31,111,67,.10)' : 'rgba(123,111,94,.12)', accent, accent, 20);
+    px = pill(costChip, px, 298, paper, '#b5a48b', ink, fit(costChip, 19, 250, 700, 14));
+    if (model.appleTax && px < 870) pill('含苹果税', px, 298, paper, red, red, 17);
+    var heroEyebrow = model.banned ? (model.isFree ? '零成本撞风控' : '封号战损（通常不退月费）') : model.bill ? '近 30 天月费回本倍率' : '本机风控体检';
+    var heroVal = model.banned ? (model.isFree ? '$0 秒封' : model.bannedUsd > 0 ? '血亏 $' + formatMoney(model.bannedUsd) : '已封号')
+      : model.bill ? (model.bill.ratio === '尚无可计价样本' ? '待计价' : model.bill.ratio) : (model.envStatus === '资料不足' ? '待补核查' : model.envStatus);
+    var rankTitle = model.banned ? (model.isFree ? '零元体验风控' : 'Dario 天使投资人')
+      : model.bill && model.bill.tierName ? model.bill.tierName : '核查 ' + model.doneCount + ' 项';
+    var subText = model.banned ? (model.isFree ? '先查清环境再重开' : (model.bannedUsd > 0 ? '月付 $' + formatMoney(model.bannedUsd) + ' · ' : '') + '血本无归')
+      : model.bill ? '实付 $' + formatMoney(model.bill.plan) + ' · 估用 $' + model.bill.usd.toFixed(2)
+      : '完成核查 ' + model.doneCount + ' 项 · 本机脱敏';
+    put(heroEyebrow, 21, 508, 368, muted, 456, 700);
+    put(heroVal, 78, 508, 456, accent, 456, 900);
+    put(rankTitle, 36, 508, 516, red, 456, 800);
+    put(subText, 24, 508, 568, ink, 456, 700);
     put(model.bill && model.quadrant ? model.quadrants[model.quadrant] : model.profileLabel, 19, 508, 608, muted, 456, 500);
     // 3. Center quote box (y=660..892) — zero refund/terms clutter
     ctx.fillStyle = cardBg; ctx.fillRect(90, 660, 900, 232);
@@ -1348,7 +1355,7 @@
     };
     shareActions.append(
       exportButton('📋 复制小票图片', copySafeImage, 'btn btn-primary'),
-      exportButton('⬇ 下载 PNG', () => actions.downloadPng(model, receiptFilename())),
+      exportButton('⬇ 下载 PNG', () => actions.downloadPng(model, receiptFilename(model.generatedAtMs))),
       exportButton('💬 复制配文', () => copyTextFallback(receiptCaption(model), '已复制配文')),
     );
 

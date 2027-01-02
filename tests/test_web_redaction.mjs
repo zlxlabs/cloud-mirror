@@ -152,6 +152,14 @@ test('public and offline templates have separate active assets', () => {
   assert.match(landing, /<title>[^<]*容易触发风控吗？/);
   assert.match(landing, /property="og:title" content="[^"]*容易触发风控吗？"/);
   assert.match(landing, /property="og:description" content="[^"]*风控[^"]*月费吃回本没有/);
+  assert.match(landing, /CLOUDMIRROR 云镜 · \d{4}-\d{2}-\d{2} \d{2}:\d{2} 北京时间/);
+  assert.match(landing, /封号战损（通常不退月费）/);
+  assert.match(landing, /血亏 \$200/);
+  assert.equal((landing.match(/Dario 天使投资人/g) || []).length, 1, 'hero sample must not duplicate Dario 天使投资人');
+  assert.match(read('docs/landing.js'), /月费回本倍率 · 自估/);
+  assert.match(read('docs/landing.js'), /北京时间/);
+  assert.match(read('docs/app.js'), /近 30 天月费回本倍率/);
+  assert.match(read('docs/app.js'), /北京时间/);
   assert.match(landing, /<h1 id="hero-title">你的 Claude 环境，<br>容易触发风控吗？/);
   assert.equal(read('docs/report.html').includes('Dario 自助餐'), false, 'report.html drops legacy alt text');
   assert.match(read('docs/report.html'), /CLAUDE 风控体检小票/);

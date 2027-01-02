@@ -325,6 +325,8 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     assert.equal(await js(`cardText.join(' ').includes('持票人')`), false, 'offline default receipt omits holder');
     assert.equal(await js(`cardText.join(' ').includes('示例配图 · 非账号判定')`), true, 'unstamped offline canvas paints honest caption');
     assert.equal(await js(`cardText.join(' ').includes('扫码测测你在哪一格')`), true, 'offline canvas includes scan lure');
+    assert.match(await js(`cardText.join(' ')`), /CLOUDMIRROR 云镜 · \d{4}-\d{2}-\d{2} \d{2}:\d{2} 北京时间/, 'offline canvas prints Beijing time');
+    assert.equal(await js(`cardText.join(' ').includes('本机风控体检')`), true, 'offline no-bill canvas explains metric eyebrow');
     assert.equal(await js(`cardText.join(' ').includes('退款找 Apple')`), false, 'offline canvas excludes refund wording');
     assert.deepEqual(await js(`(async () => {
       document.querySelector('#wechat-close').click();
@@ -410,7 +412,7 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     assert.ok(shamelessShare.images.some(([src, w, x, y, dw, dh]) => src.startsWith('data:image/webp;base64,') && w > 0 && [x, y, dw, dh].join() === '90,276,360,360'), 'shameless offline receipt paints meme');
     assert.equal(shamelessShare.caption.split('\n').length, 3, 'social caption is 3 clean lines');
     assert.doesNotMatch(shamelessShare.caption, /[#*]/, 'social caption has no Markdown markers');
-    for (const marker of ['臭不要脸型', 'LOCAL VERIFIED', '风控体检小票', '0.9×', '扫码测测你在哪一格', 'Dario = Claude 母公司 Anthropic CEO']) assert.ok(shamelessShare.drawn.includes(marker), marker);
+    for (const marker of ['臭不要脸型', 'LOCAL VERIFIED', '风控体检小票', '近 30 天月费回本倍率', '0.9×', '北京时间', '扫码测测你在哪一格', 'Dario = Claude 母公司 Anthropic CEO']) assert.ok(shamelessShare.drawn.includes(marker), marker);
     assert.match(shamelessShare.drawn, /环境显眼|环境清爽|资料不足/);
     assert.doesNotMatch(shamelessShare.drawn, /本地会话时间节奏|脱敏语义暴露面|本土云\/开发生态|退款找 Apple|reportaproblem/);
     noCanaries(shamelessShare.drawn);
@@ -617,15 +619,16 @@ runpy.run_path(sys.argv[0], run_name='__main__')
 
     await js(`document.querySelector('.technical').open = true; document.querySelector('.tech-details-actions button').click();`);
     await send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: dir, eventsEnabled: true });
+    const begin = once(events, 'Browser.downloadWillBegin', { signal: t.signal });
     const progress = on(events, 'Browser.downloadProgress', { signal: t.signal });
     await js(`document.querySelector('.share-actions button:nth-child(2)').click()`);
-    const nowDay = new Date();
-    const expectedOfflinePng = `cloudmirror-receipt-${nowDay.getFullYear()}-${String(nowDay.getMonth() + 1).padStart(2, '0')}-${String(nowDay.getDate()).padStart(2, '0')}.png`;
+    const [{ suggestedFilename }] = await begin;
+    assert.match(suggestedFilename, /^cloudmirror-receipt-\d{8}-\d{4}\.png$/, 'offline download uses Beijing timestamp filename');
     for await (const [{ state }] of progress) {
       assert.notEqual(state, 'canceled', 'PNG download canceled');
       if (state === 'completed') break;
     }
-    const png = readFileSync(path.join(dir, expectedOfflinePng));
+    const png = readFileSync(path.join(dir, suggestedFilename));
     assert.equal(png.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
     assert.ok(png.length > 1024);
     const drawn = await js(`cardText.join(' ')`);
@@ -658,7 +661,7 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     assert.doesNotMatch(await js('document.title'), /月费吃回本了吗/);
     assert.match(await js('document.querySelector("h1").innerText'), /容易触发风控吗？/);
     assert.deepEqual(await js(`[document.querySelector('link[rel="icon"]')?.getAttribute('href'), document.querySelectorAll('.landing-brand svg.brand-icon').length, (() => { const img = document.querySelector('.hero-sample img.sample-meme'); return [img?.getAttribute('src'), img?.complete && img?.naturalWidth > 0]; })()]`), ['favicon.svg', 1, ['memes/check_under.webp', true]], 'public landing loads favicon, brand SVG, and hero sample meme');
-    assert.match(await js('document.querySelector(".hero-sample").innerText'), /CLOUDMIRROR 云镜[\s\S]*CLAUDE 风控体检小票[\s\S]*你好，我的中国朋友[\s\S]*LOCAL VERIFIED[\s\S]*环境显眼[\s\S]*核查 9 项[\s\S]*0\.9×[\s\S]*Lv\.1 续费股东[\s\S]*扣款短信跟封号邮件[\s\S]*Dario 天使投资人[\s\S]*去 02 拿同款小票/);
+    assert.match(await js('document.querySelector(".hero-sample").innerText'), /CLOUDMIRROR 云镜 · \d{4}-\d{2}-\d{2} \d{2}:\d{2} 北京时间[\s\S]*CLAUDE 风控体检小票[\s\S]*你好，我的中国朋友[\s\S]*LOCAL VERIFIED[\s\S]*环境显眼[\s\S]*核查 9 项[\s\S]*封号战损（通常不退月费）[\s\S]*血亏 \$200[\s\S]*刚交月费就撞风控 · 还没回本[\s\S]*扣款短信跟封号邮件[\s\S]*Dario 天使投资人[\s\S]*去 02 拿同款小票/);
     assert.match(await js('document.querySelector(".hero-copy").innerText'), /不是玄学猜封号[\s\S]*有据可查[\s\S]*两条用法[\s\S]*只读开源/);
     assert.equal(await js('document.querySelectorAll(".hero .faq, .hero-lead").length'), 0, 'hero drops the dense lead and the three FAQ cards');
     const heroBox = async (width) => {
@@ -813,10 +816,16 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     await js(`document.querySelector('#hero-banned-jump').click()`);
     assert.equal(await js(`document.querySelector('#quiz-stage').dataset.quadrant`), 'banned');
     // One-screen self-check: status -> env -> plan -> usage (8 tiers, hidden for prospect/banned).
-    const todayPng = (() => {
-      const d = new Date();
-      return `cloudmirror-receipt-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.png`;
-    })();
+    const heroCheck = await js(`(() => {
+      const box = document.querySelector('.hero-sample');
+      const txt = box?.textContent || '';
+      return { txt, stampCount: txt.split('Dario 天使投资人').length - 1 };
+    })()`);
+    assert.match(heroCheck.txt, /北京时间/);
+    assert.match(heroCheck.txt, /封号战损（通常不退月费）/);
+    assert.match(heroCheck.txt, /血亏 \$200/);
+    assert.equal(heroCheck.stampCount, 1, 'hero sample must not duplicate Dario 天使投资人');
+    const bjtFileRe = /^cloudmirror-receipt-\d{8}-\d{4}\.png$/;
     const play = (statusIdx, plan, usage, env) => js(`(async () => {
       const stage = document.querySelector('#quiz-stage');
       const block = (name) => stage.querySelector('[data-quiz-block="' + name + '"] .quiz-options');
@@ -871,7 +880,7 @@ runpy.run_path(sys.argv[0], run_name='__main__')
       assert.equal(dupCount, 0, 'left column drops duplicate mini-meme and 2x2 matrix');
       assert.deepEqual(actionLabels, ['📋 复制小票图片', '⬇ 下载 PNG', '💬 复制配文'], 'public save bar has 3 actions');
       assert.equal(chips.length, 3, 'left column renders 3 structured status chips');
-      assert.deepEqual([actualKey, actualTitle, width, height, samePng, filename], [key, title, 1080, 1440, true, todayPng]);
+      assert.deepEqual([actualKey, actualTitle, width, height, samePng, bjtFileRe.test(filename)], [key, title, 1080, 1440, true, true]);
       pngs.add(await js(`document.querySelector('.receipt-preview img').src`));
       assert.equal(chips[1], ticket, `ticket chip matches ${ticket}`);
       if (key.startsWith('unknown')) {
@@ -885,7 +894,10 @@ runpy.run_path(sys.argv[0], run_name='__main__')
       assert.equal([dialogOpen, dialogImage].every(Boolean), true, 'fallback dialog shows the same PNG');
       const drawn = await js(`cardText.splice(0).join(' | ')`);
       assert.ok(drawn.includes(title), 'receipt prints title');
-      assert.match(drawn, /CLOUDMIRROR 云镜 · RISK CHECK · \d{4}-\d{2}/, 'receipt merges month into red eyebrow line');
+      assert.match(drawn, /CLOUDMIRROR 云镜 · \d{4}-\d{2}-\d{2} \d{2}:\d{2} 北京时间/, 'receipt prints Beijing date and time');
+      if (key === 'banned') assert.ok(drawn.includes('封号战损（通常不退月费）'), 'banned receipt explains loss eyebrow');
+      else if (key === 'prospect') assert.ok(drawn.includes('还没买 · 先看避坑'), 'prospect receipt explains waiting eyebrow');
+      else assert.ok(drawn.includes('月费回本倍率 · 自估'), 'active receipt explains ratio eyebrow');
       assert.ok(drawn.includes('CLAUDE 风控体检小票') && drawn.includes('Dario = Claude 母公司 Anthropic CEO') && drawn.includes('cloudmirror.dev'));
       assert.ok(drawn.includes('扫码测测你在哪一格'), 'public receipt includes scan lure');
       assert.equal(drawn.includes('退款找 Apple') || drawn.includes('reportaproblem'), false, 'public receipt excludes refund text');
