@@ -76,6 +76,11 @@ test('BROWSER-FILE-SMOKE-FAILED: real CLI reports and docs render and export off
   const jsonPath = path.join(dir, 'scan.json');
   const docsUrl = fileUrl(path.join(ROOT, 'docs/report.html'));
   const publicUrl = fileUrl(path.join(ROOT, 'docs/index.html'));
+  const guideUrl = fileUrl(path.join(ROOT, 'docs/guide/index.html'));
+  const assertCleanBodyText = (text, label) => {
+    assert.doesNotMatch(text, /(?:^|[\s,.;:!?()（）【】、，。；：|·])(?:null|undefined|NaN)(?:$|[\s,.;:!?()（）【】、，。；：|·])|\[object Object\]/,
+      `${label} leaks literal null/undefined/NaN/[object Object]`);
+  };
   const landingAnalytics = 'https://a7s.ai/js/a7s-privacy.js';
   const rawId = 'CANARY-CLOUDMIRROR-BROWSER';
   const digest = createHash('sha256').update(rawId).digest('hex').slice(0, 16);
@@ -277,19 +282,30 @@ runpy.run_path(sys.argv[0], run_name='__main__')
         text,
         missingColor,
         signalBeforeAnchors: text.indexOf('风控观察线索') < text.indexOf('设备身份指纹（不是风险信号'),
+        qBeforeSignal: text.indexOf('对照长文 6 类风控问题') < text.indexOf('风控观察线索'),
+        qCards: t.querySelectorAll('.q-card').length,
+        qRiskTags: [...t.querySelectorAll('.q-tag')].filter((n) => n.textContent === '风控观察信号').length,
+        qIdTags: [...t.querySelectorAll('.q-tag')].filter((n) => n.textContent === '设备身份标识 · 非风控告警').length,
+        qText: t.querySelector('.q-grid')?.innerText || '',
         actionsAfterAnchors: !!(anchors && actions && (anchors.compareDocumentPosition(actions) & Node.DOCUMENT_POSITION_FOLLOWING)),
         hasCodeAnchorId: t.querySelectorAll('code.anchor-id').length,
         rulesRefClosed: t.querySelector('.rules-ref')?.open === false,
       };
     })()`);
+    assert.equal(scanTech.qBeforeSignal, true, '6-question overview appears at the very top of technical details');
+    assert.deepEqual([scanTech.qCards, scanTech.qRiskTags, scanTech.qIdTags], [6, 5, 1], '6 questions distinguish 5 risk signals and 1 device identity');
+    assert.match(scanTech.qText, /1\. 你电脑上到底跑着些什么[\s\S]*2\. 你有没有动过它要访问的域名[\s\S]*3\. 换了账号，它还能认出这台电脑吗[\s\S]*4\. 这台电脑是自己买的，还是机房批量开的[\s\S]*5\. 系统改成了英文，机器最初是什么样[\s\S]*6\. 这台电脑用了多久，背后是真人在操作还是自动化脚本/);
+    assert.match(scanTech.qText, /两个账号[\s\S]*封号后/);
+    assert.doesNotMatch(scanTech.qText, /country_mismatch|proxied_split_country|hosting_datacenter|offset_diff|uncollected|unsupported/);
     assert.equal(scanTech.signalBeforeAnchors, true, 'risk signals appear before device identity fingerprints');
     assert.equal(scanTech.actionsAfterAnchors, true, 'detail export toolbar sits below anchors');
     assert.equal(scanTech.hasCodeAnchorId, 0, 'anchor ids are no longer loud code blocks');
     assert.equal(scanTech.rulesRefClosed, true, 'rules reference folds under secondary details');
     assert.notEqual(scanTech.missingColor, 'rgb(180, 35, 24)', 'missing/uncollected badge uses neutral gray, not red');
     assert.match(scanTech.text, /本次离线扫描，未测网络出口/);
-    assert.match(scanTech.text, /先分清：每台正常电脑天生都有机器码/);
+    assert.match(scanTech.text, /两个账号[\s\S]*封号后/);
     assert.doesNotMatch(scanTech.text, /仅描述本地可读取状态|yetone\/magpie/);
+    assertCleanBodyText(await js(`document.body.innerText`), 'scan (friendly offline)');
     assert.equal(await js(`document.querySelectorAll('.rhythm .bar').length`), 0, 'no projects directory: no histogram');
     assert.match(await js(`document.querySelector('.rhythm').innerText`), /未找到本地 projects 目录/);
     assert.match(await js(`document.querySelector('.anchor-layers').innerText`), /本档未采集/);
@@ -429,6 +445,7 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     const shamelessTech = await js(`document.querySelector('.technical').innerText`);
     assert.doesNotMatch(shamelessTech, /yetone\/magpie|opus: \$0\.00/);
     assert.match(shamelessTech, /sonnet: \$180\.00/);
+    assertCleanBodyText(await js(`document.body.innerText`), 'scan (with usage)');
     assert.ok(await js(`Boolean(document.querySelector('.share-grid').compareDocumentPosition(document.querySelector('.bill-panel')) & Node.DOCUMENT_POSITION_FOLLOWING)`), 'risk share card appears before bill bonus panel');
     const shamelessShare = await js(`(async () => {
       window.drawnImages.length = 0;
@@ -498,6 +515,7 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     assert.equal(zeroShare.billText.includes('null'), false, 'zero-usage bill panel never renders literal null');
     assert.doesNotMatch(zeroShare.techText, /opus: \$0\.00|yetone\/magpie/);
     assert.match(zeroShare.techText, /本机未发现近 30 天可计价的 Claude Code 用量记录/);
+    assertCleanBodyText(await js(`document.body.innerText`), 'scan (zero usage)');
     assert.deepEqual(zeroShare.unsupStyle, { text: '当前系统无此项', color: 'rgb(95, 95, 92)', bg: 'rgb(241, 241, 238)' }, 'unsupported anchor uses friendly copy and neutral gray');
     if (zeroShare.readErrColor) assert.equal(zeroShare.readErrColor, 'rgb(180, 35, 24)', 'read_error badge keeps warning red');
 
@@ -685,7 +703,8 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     await js(`document.querySelector('.technical').open = true`);
     const diffTechText = await js(`document.querySelector('.technical').innerText`);
     assert.match(diffTechText, /清理 \/ 换机前后对比（设备指纹变化）/);
-    assert.doesNotMatch(diffTechText, /先分清：每台正常电脑天生都有机器码/);
+    assert.doesNotMatch(diffTechText, /单机单号正常使用时，下面这些标识/);
+    assertCleanBodyText(await js(`document.body.innerText`), 'diff report');
     noCanaries(await js('document.body.innerText'));
     assert.deepEqual(await js('cspViolations'), []);
     noUnexpectedRequests(fileUrl(diffPath));
@@ -750,6 +769,7 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     const memes = ['steady_under', 'steady_over', 'check_under', 'check_over'].map((key) => new URL(`memes/${key}.webp`, publicUrl).href);
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
     await open(publicUrl);
+    assertCleanBodyText(await js(`document.body.innerText`), 'landing index.html');
     assert.equal(await js('document.querySelectorAll("main > section").length'), 5);
     assert.deepEqual(await js(`[...document.querySelectorAll("main > section")].map(s => s.id || 'hero')`), ['hero', 'quiz', 'agent-copy', 'lab', 'articles']);
     assert.deepEqual(await js(`['quiz', 'simulator', 'agent-copy', 'lab', 'framework', 'report', 'articles'].map(id => !!document.getElementById(id))`), [true, true, true, true, true, true, true]);
@@ -1334,6 +1354,10 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     assert.equal(await fits(), true, 'client table does not overflow at 390px');
     await lab('dict');
     assert.equal(await fits(), true);
+    assert.deepEqual(errors, []);
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+    await open(guideUrl);
+    assertCleanBodyText(await js(`document.body.innerText`), 'guide/index.html');
     assert.deepEqual(errors, []);
   } finally {
     await browser.dispose();
