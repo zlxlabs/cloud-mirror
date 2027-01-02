@@ -9,19 +9,34 @@
   const ENV_TOGGLES = ['local_tools', 'local_overrides', 'virtual_host', 'device_context', 'separate_gateway'];
   const DISCLAIMER = '自测梗图，未查账号或设备；分组仅作娱乐，非官方阈值。';
 
-  const ENV_EXAMPLES = {
-    local_tools: '（如 Clash、v2ray、mitmproxy、Charles、本地中转）',
-    local_overrides: '（如改过 hosts、装过抓包根证书）',
-    virtual_host: '（如 Docker、VMware、云主机、WSL）',
-    device_context: '（如语言/时区与常用地不同、二手电脑）',
-    separate_gateway: '（如公司内网网关、自建 DNS、软路由分流）',
+  const ENV_LABELS = {
+    local_tools: '这台机器在跑代理、中转或调试工具（如 Clash、v2ray、mitmproxy、Charles、One-API）',
+    local_overrides: '改过 hosts（如屏蔽遥测 sentry/statsig 或重定向 Claude）或装过抓包根证书',
+    virtual_host: '在云主机、虚拟机或容器里跑 Claude（如 VPS/阿里云/Docker/WSL，或本机装有 VMware/Parallels）',
+    device_context: '国行 / 港行 / 澳门版 Mac，或系统语言/时区与代理出口国家不一致',
+    separate_gateway: '走了软路由 / 透明代理 / Tailscale，或改过自定义 DNS（不等于坏事，只是和普通家用直连不一样）',
   };
-  const SPECIAL_PLANS = {
-    prospect: { label: '还没买，正在观望', meme: 'steady_under', title: '先别急，先避坑', quote: '钱还没掏，坑先看清。', note: '观望期不需要纠结回本，先把环境边界和付费方式看明白。', paid: '尚未付费' },
-    banned: { label: '刚被封号（血本无归）', meme: 'check_under', title: '血本无归 · 止损复盘', quote: '号没了，先把线索和备份查清。', note: '先按条款核对退款资格，再用离线对比理清本机哪些标识变了。', paid: '订阅已中断' },
-  };
+  const PLAN_MENU = [
+    { key: 'Pro', label: 'Pro', base: 20, personal: true, button: 'Pro $20/月' },
+    { key: 'Max', label: 'Max', base: 100, personal: true, button: 'Max $100/月' },
+    { key: 'Ultra', label: 'Ultra', base: 200, personal: true, button: 'Ultra $200/月' },
+    { key: 'TeamStd', label: 'Team 标准', base: 25, personal: false, button: 'Team 标准 $25/月' },
+    { key: 'TeamPrem', label: 'Team 尊享', base: 125, personal: false, button: 'Team 尊享 $125/月' },
+    { key: 'prospect', label: '免费号 / 观望中', base: 0, personal: false, button: '免费号 / 观望中' },
+  ];
+  const REGION_PICKS = [['SG', '新加坡'], ['US', '美国'], ['JP', '日本'], ['EU', '欧洲'], ['CN', '不装了，中国']];
+  const APPLE_NOTE = '另含 25% 苹果税，退款找 Apple。';
+  const TEAM_TIP = 'Team 明确排除在去年 12 月旧版桌面测试外，仍须遵守账号与地区政策。';
+  const AXIS_LINE = '上：环境清爽　下：环境显眼　｜　← 左：纯纯送钱　机房干冒烟 →';
+  const PROSPECT_QUOTES = ['钱还在自己兜里，先看别人踩完坑。', '先做功课再掏钱。'];
+  const BANNED_FREE = ['免费号都被秒封。', '一分钱没掏，号先没了。'];
+  const BANNED_PAID = [
+    (t) => `刚打完 $${t} 号就没了，别问，问就是又给资本主义做贡献了。`,
+    (t) => `$${t} 打水漂，给 Dario 投了天使轮。`,
+    (t) => `刚交完 $${t} 就被踢出教室。`,
+  ];
   const UNSURE_ID = 'unsure';
-  const UNSURE_LABEL = '我看不懂上面这些 / 不确定';
+  const UNSURE_LABEL = '看不懂 / 懒得猜 → 直接丢给 Agent 替我查';
 
   const profileLines = {
     friendly: ['基础风控体检：只看语言、时区、会话修改时间；勾加餐则顺便算近 30 天用量。', '不碰对话正文，也不翻进程、端口、hosts 或硬件标识。', '取消「出口网络」即 --offline；把输出交给云端 Agent 仍会进入模型商上下文。'],
@@ -69,9 +84,78 @@
     return raw.filter((id, index) => ENTRIES[id] && raw.indexOf(id) === index);
   }
   const USAGES = [
-    { key: 'under', label: '偶尔用用，月费基本没用回' },
-    { key: 'over', label: '天天在用，月费早就用回了' },
+    { key: 'dust', label: '吃灰 <1×', ratio: 0.2 },
+    { key: 'breakeven', label: '刚回本 1–3×', ratio: 2 },
+    { key: 'emperor', label: '重度 6–12×', ratio: 8 },
+    { key: 'sect', label: '拉满 12–25×', ratio: 18 },
+    { key: 'god', label: '神仙 50×+', ratio: 60 },
   ];
+  const USAGE_ALIAS = { under: 'dust', over: 'breakeven' };
+
+  function cleanExtraUsd(extraUsd) {
+    const n = typeof extraUsd === 'number' ? extraUsd : Number(String(extraUsd ?? '').trim());
+    if (!Number.isFinite(n) || n < 0 || n > 5000) return 0;
+    return Math.floor(n);
+  }
+
+  function computeMonthlyCost(planKey, baseUsd, appleTax, extraUsd) {
+    const personal = planKey === 'Pro' || planKey === 'Max' || planKey === 'Ultra';
+    const base = Number(baseUsd);
+    const safeBase = Number.isFinite(base) && base > 0 ? base : 0;
+    const taxed = !!(appleTax && personal);
+    const subscriptionUsd = taxed ? Math.round(safeBase * 1.25) : safeBase;
+    const extra = cleanExtraUsd(extraUsd);
+    return { planKey, baseUsd: safeBase, appleTax: taxed, extraUsd: extra, subscriptionUsd, totalUsd: subscriptionUsd + extra };
+  }
+
+  function computePowerTier(ratio) {
+    const n = Number(ratio), r = Number.isFinite(n) && n > 0 ? n : 0;
+    const raw = [
+      '0.3|Lv.0 慈善家|钱按月扣，风扇没转。~这月吃灰。~花钱买安慰。|别问，问就是又给资本主义做贡献了。~活没干。~显眼没用。',
+      '1|Lv.1 续费股东|每月准时打款还没用够本，Dario 做梦都能笑醒。~还差一口气。~算力没用完。|钱交了活没干。~没回本。~纯凑融资。',
+      '3|Lv.2 回本新手|刚把月费吃回来。~勉强没亏。~环境干净。|能活一天算一天。~先回个本。~好歹回本。',
+      '6|Lv.3 羊毛老手|干出 3 倍起。~花小钱办大事。~环境干净。|显眼环境好几倍。~红线狠薅。~几倍装兜。',
+      '12|Lv.4 烧卡大户|花两百干出上两千刀。~六倍起步。~风扇直升机。|脚踩红线干出六倍。~上千刀。~照样冒烟。',
+      '25|Lv.5 显卡杀手|斗宗强者恐怖如斯。~十几倍起步。~几千刀。|红线上蹦迪，勤备份。~十几倍别浪。~干穿机柜。',
+      '50|Lv.6 羊毛王者|二十多倍，电表倒转。~算力拉满。~Dario 失眠。|几十倍。~干穿电表。~往死里造。',
+      'inf|Lv.7 机房终结者|五十倍起步，Dario 提着网线钳赶来。~调度拉闸。~吃穿机房。|红线极限蹦迪。~拔网线。~烧穿机房。',
+    ];
+    const hit = raw.map((line) => line.split('|')).find((row) => row[0] === 'inf' || r < Number(row[0]));
+    return { name: hit[1], ratio: r, calm: hit[2].split('~'), loud: hit[3].split('~') };
+  }
+
+  function money(n) {
+    const v = Math.round(Number(n) * 100) / 100;
+    return Number.isInteger(v) ? String(v) : v.toFixed(2);
+  }
+  function pickLine(list, index) {
+    const i = Math.abs(Math.floor(Number(index) || 0)) % list.length;
+    return list[i];
+  }
+  function usageRatio(usage) {
+    const key = USAGE_ALIAS[usage] || usage;
+    const hit = USAGES.find((item) => item.key === key);
+    return hit ? hit.ratio : 0.2;
+  }
+  function planRecord(plans, planName) {
+    const menu = PLAN_MENU.find((item) => item.key === planName);
+    if (menu) return { ...menu, base: plans && plans[planName] != null ? plans[planName] : menu.base };
+    if (plans && plans[planName] != null) return { key: planName, label: planName, base: plans[planName], personal: true, button: `${planName} $${plans[planName]}/月` };
+    return null;
+  }
+  function ticketText(plan, cost, banned) {
+    if (!plan) return '刚被封号（血本无归）';
+    if (plan.key === 'prospect' && !cost.extraUsd) return plan.button;
+    const head = cost.appleTax ? `${plan.label} 苹果税 $${money(cost.subscriptionUsd)}` : `${plan.label} $${money(plan.key === 'prospect' ? cost.extraUsd : cost.subscriptionUsd)}`;
+    if (plan.key === 'prospect') return `${plan.button} + 配套 $${money(cost.extraUsd)} = 实付 $${money(cost.totalUsd)}/月`;
+    if (cost.extraUsd > 0) return `${head} + 配套 $${money(cost.extraUsd)} = ${banned ? '血亏' : '实付'} $${money(cost.totalUsd)}${banned ? '' : '/月'}`;
+    if (banned && cost.totalUsd > 0) return `${head} = 血亏 $${money(cost.totalUsd)}`;
+    return `${head}/月`;
+  }
+  function envTextOf(row, known, hasUnsure) {
+    if (row === 'unknown') return known.length ? `环境未知（已知 ${known.length} 类 + 未确认项）` : '环境未知（有未确认项）';
+    return `环境${row === 'steady' ? '清爽' : '显眼'} · 命中 ${known.length} 类${hasUnsure ? ' · 含未确认' : ''}`;
+  }
 
   function classifyEnvironment(selected) {
     const list = Array.isArray(selected) ? selected : [];
@@ -124,6 +208,7 @@
 
   function buildAdvice(planName, usage, known, hasUnsure, entry) {
     const tips = [];
+    const team = planName === 'TeamStd' || planName === 'TeamPrem';
     if (planName === 'prospect') {
       tips.push('先在官方支持地区按月付试水，别急着买年付或来路不明的共享号。');
       tips.push(known.includes('local_tools') || known.includes('virtual_host')
@@ -134,12 +219,13 @@
       return tips.slice(0, 3);
     }
     if (planName === 'banned') {
+      if (team) tips.push(TEAM_TIP);
       tips.push('先核对官方申诉与退款条款：违规封禁按条款不退；非违规终止且官网直购可按剩余订阅时间申请比例退款。');
       tips.push('别只清浏览器缓存就用同一台电脑、同一个出口 IP 重开新号。');
       tips.push('去 03 让 Agent 跑全链路环境体检，并在换机或清理前后各拍一次快照做对比。');
       return tips.slice(0, 3);
     }
-    if (hasUnsure) {
+    if (hasUnsure && known.length < 2) {
       tips.push('看不懂选项完全正常，本页已标为「环境未知」，不会误判你环境清爽。');
       tips.push('去 03 用推荐的基础档离线跑一遍，脚本会按「看到了 / 没看到 / 没查成」给你白话清单。');
     } else if (known.length >= 2) {
@@ -148,12 +234,13 @@
     if (entryList(entry).includes('cli') && (known.includes('local_tools') || known.includes('virtual_host'))) {
       tips.push('终端 Claude Code 配代理或容器很常见，不等于高危；重点是网络出口尽量稳定别频繁乱跳。');
     }
-    if (usage === 'under') {
+    if (usageRatio(usage) < 1) {
       tips.push('感觉没吃回月费时，先去 03 勾选 --token-bill 算近 30 天真实美元用量，再决定下月续不续。');
     } else {
       tips.push('高频重度用户记得定期备份本地代码与配置；别听信玄学教程乱删文件或折腾遥测开关。');
     }
-    if (tips.length < 2) tips.push('去 03 跑出你的 1080×1440 本机实测小票，结果只留在自己电脑里。');
+    if (team) tips.unshift(TEAM_TIP);
+    if (tips.length < 2) tips.push('去 03 跑出你的本机实测小票，结果只留在自己电脑里。');
     return tips.slice(0, 3);
   }
 
@@ -161,75 +248,85 @@
     return Array.from(String(raw ?? '').replace(/[\u0000-\u001f\u007f]/g, '').replace(/\s+/gu, ' ').trim()).slice(0, 24).join('');
   }
 
-  function receiptModel(plans, quadrants, planName, usage, selected, entry, holder = '') {
-    const model = receiptModelBase(plans, quadrants, planName, usage, selected, entry);
+  function receiptModel(plans, quadrants, planName, usage, selected, entry, holder = '', options = {}) {
+    const model = receiptModelBase(plans, quadrants, planName, usage, selected, entry, options || {});
     model.holder = sanitizeHolder(holder);
+    const region = options && options.region;
+    const regionName = region && region !== 'off' && region !== 'CN' ? (REGION_PICKS.find((row) => row[0] === region) || [])[1] : '';
+    const busted = model.key === 'banned' || model.key.startsWith('unknown_') || model.key.startsWith('check_');
+    const greet = !region || region === 'off' ? ''
+      : region === 'CN' ? '你好，我的中国朋友'
+      : regionName ? (busted ? `模拟${regionName}穿帮 · 你好，我的中国朋友` : `你好，我的${regionName}朋友`)
+      : '';
+    model.regionGreeting = greet;
+    model.regionHot = region === 'CN' || (!!regionName && busted);
+    model.displayHolder = greet && model.holder ? `${greet} · 持票人：${model.holder}` : greet || (model.holder ? `持票人：${model.holder}` : '');
     if (model.holder) model.shares = model.shares.map((share) => `${model.holder}｜${share}`);
     return model;
   }
 
-  function receiptModelBase(plans, quadrants, planName, usage, selected, entry) {
+  function receiptModelBase(plans, quadrants, planName, usage, selected, entry, options) {
+    const opt = options && typeof options === 'object' ? options : {};
     const list = Array.isArray(selected) ? selected : [];
     const hasUnsure = list.includes(UNSURE_ID);
     const known = list.filter((id) => id !== UNSURE_ID);
     const row = classifyEnvironment(list);
-    const advice = buildAdvice(planName, usage, known, hasUnsure, entry);
-
-    if (SPECIAL_PLANS[planName]) {
-      const spec = SPECIAL_PLANS[planName];
-      const banned = planName === 'banned';
-      const title = banned ? quadrants.check_under : spec.title;
-      const quote = banned ? '钱已到账，号已飞走——违规封禁按条款不退，纯纯给 Dario 天使投资。' : spec.quote;
-      const note = banned ? '大部分封禁按官方条款不退月费；若属非违规终止且官网直购，可按剩余订阅时间申请比例退款。' : spec.note;
-      const envText = row === 'unknown'
-        ? `环境未知（${known.length ? `已知 ${known.length} 类 + ` : ''}未确认项）`
-        : `环境${row === 'steady' ? '清爽' : '显眼'} · 命中 ${known.length} 类${hasUnsure ? ' · 含未确认' : ''}`;
-      return {
-        key: planName, memeKey: spec.meme, stampedKey: banned ? 'check_under' : null, title, quote,
-        note, ticket: spec.label, usd: null, environment: envText, paid: spec.paid, advice,
-        shares: [
-          `${spec.label}｜${title}\n「${quote}」\n自查与避坑：${host} #自测梗图`,
-          `今天状态：${spec.label}，拿到「${title}」。${quote}\n来测测：${host}（自测，不是账号体检）`,
-          `${spec.label} · ${title}\n${quote}\nSelf-check, not an account audit. ${host} #ClaudeCode`,
-        ],
-      };
+    const legacyBanned = planName === 'banned' && !opt.planKey;
+    const banned = !!(opt.banned || planName === 'banned');
+    const resolvedName = legacyBanned ? 'prospect' : planName;
+    const plan = legacyBanned ? null : planRecord(plans, resolvedName);
+    const cost = computeMonthlyCost(plan ? plan.key : 'prospect', plan ? plan.base : 0, opt.appleTax, legacyBanned ? 0 : opt.extraUsd);
+    const felt = usageRatio(usage);
+    const column = felt >= 1 ? 'over' : 'under';
+    const adviceName = banned ? 'banned' : (plan ? plan.key : 'prospect');
+    let advice = buildAdvice(adviceName, column === 'over' ? 'over' : 'under', known, hasUnsure, entry);
+    if (plan && (plan.key === 'TeamStd' || plan.key === 'TeamPrem')) advice = [TEAM_TIP, ...advice].slice(0, 3);
+    const loud = row === 'check';
+    const freeAccount = !plan || plan.key === 'prospect';
+    let key, memeKey, stampedKey, title, quote, note, tierName;
+    if (banned && legacyBanned) {
+      key = 'banned'; memeKey = 'check_under'; stampedKey = 'check_under'; title = quadrants.check_under;
+      tierName = '天使投资人 · 血本无归';
+      quote = '别问，问就是又给资本主义做贡献了。';
+      note = '大部分封禁按官方条款不退月费；若属非违规终止且官网直购，可按剩余订阅时间申请比例退款。';
+    } else if (banned) {
+      key = 'banned'; memeKey = 'check_under'; stampedKey = 'check_under'; title = quadrants.check_under;
+      tierName = '天使投资人 · 血本无归';
+      quote = freeAccount ? pickLine(BANNED_FREE, opt.quoteIndex) : pickLine(BANNED_PAID, opt.quoteIndex)(money(cost.totalUsd));
+      note = freeAccount
+        ? '一分钱没掏号先没了，主打一个零成本体验风控——先查清本机线索再开新号。'
+        : '大部分封禁按官方条款不退月费；若属非违规终止且官网直购，可按剩余订阅时间申请比例退款。';
+    } else if (freeAccount) {
+      key = 'prospect'; memeKey = 'steady_under'; stampedKey = null; tierName = '观望党 · 钱包健在'; title = tierName;
+      quote = pickLine(PROSPECT_QUOTES, opt.quoteIndex);
+      note = '观望期不需要纠结回本，先把环境边界和付费方式看明白。';
+    } else if (row === 'unknown') {
+      const tier = computePowerTier(felt);
+      key = 'unknown_' + column; memeKey = column === 'over' ? 'steady_over' : 'steady_under'; stampedKey = null;
+      tierName = tier.name; title = '环境未知 · 建议本机实测'; quote = pickLine(tier.calm, opt.quoteIndex);
+      note = `你勾选了「看不懂 / 不确定」，在未确认前不会把你判成「环境清爽」。每月实付 $${money(cost.totalUsd)}。`;
+    } else {
+      const tier = computePowerTier(felt);
+      key = row + '_' + column; memeKey = key; stampedKey = key; tierName = tier.name; title = quadrants[key];
+      quote = pickLine(loud ? tier.loud : tier.calm, opt.quoteIndex);
+      note = `每月实付 $${money(cost.totalUsd)}。`;
     }
-
-    const usd = plans[planName];
-    const ticket = `${planName} $${usd}/月`;
-    const paid = usage === 'over' ? '月费已用回' : '月费没用回';
-    if (row === 'unknown') {
-      const envText = known.length ? `环境未知（已知 ${known.length} 类 + 未确认项）` : '环境未知（有未确认项）';
-      const title = '环境未知 · 建议本机实测';
-      const quote = '看不懂没关系，跑一遍只读脚本更稳。';
-      const note = `你勾选了「看不懂 / 不确定」，在未确认前不会把你判成「环境清爽」。每月 $${usd} 建议去 03 实测确认。`;
-      return {
-        key: 'unknown_' + usage, memeKey: usage === 'over' ? 'steady_over' : 'steady_under', stampedKey: null,
-        title, quote, note, ticket, usd, environment: envText, paid, advice,
-        shares: [
-          `${ticket}｜${title}\n「${quote}」\n自测避坑：${host} #自测梗图`,
-          `今天结账：${ticket}，拿到「${title}」。${quote}\n你也来测：${host}（自测，不是账号体检）`,
-          `${ticket} · ${title}\n${quote}\nSelf-check, not an account audit. ${host} #ClaudeCode`,
-        ],
-      };
-    }
-
-    const key = row + '_' + usage;
-    const stories = {
-      steady_under: [`每月 $${usd} 准时到账，Claude 基本没加班。`, '用得少、环境也清爽，Anthropic 老板最喜欢这种续费客户。'],
-      steady_over: ['我按月付费，Dario 按秒心疼。', '月费稳稳用回本，环境也清爽，属于合法重度用户天花板。'],
-      check_under: [`别人订阅 Claude，我纯投资 Dario。`, `每月 $${usd} 没用几回，电脑上倒有几样旧样本里显眼的项。`],
-      check_over: ['封不封再说，今天的活先让 Claude 干完。', `算力是吃回 $${usd} 月费了，电脑环境比较显眼，代码记得勤备份。`],
-    };
-    const [quote, note] = stories[key];
-    const title = quadrants[key];
-    // The receipt prints only how many categories were lit, never which ones.
-    const environment = `环境${row === 'steady' ? '清爽' : '显眼'} · 命中 ${known.length} 类${hasUnsure ? ' · 含未确认' : ''}`;
-    return { key, memeKey: key, stampedKey: key, title, quote, note, ticket, usd, environment, paid, advice, shares: [
+    if (cost.appleTax) note += APPLE_NOTE;
+    const ticket = legacyBanned ? '刚被封号（血本无归）' : ticketText(plan, cost, banned);
+    const environment = envTextOf(row, known, hasUnsure);
+    const usd = !plan || plan.key === 'prospect' ? (cost.extraUsd ? cost.totalUsd : null) : cost.totalUsd;
+    const paid = `战力段位：${tierName}`;
+    const shares = banned || (plan && plan.key === 'prospect') ? [
+      `${ticket}｜${title}\n「${quote}」\n自查与避坑：${host} #自测梗图`,
+      `今天状态：${ticket}，拿到「${title}」。${quote}\n来测测：${host}（自测，不是账号体检）`,
+      `${ticket} · ${title}\n${quote}\nSelf-check, not an account audit. ${host} #ClaudeCode`,
+    ] : [
       `${ticket}｜${title}\n「${quote}」\n扫码测你是哪个象限：${host} #自测梗图`,
       `今天结账：${ticket}，拿到「${title}」。${quote}\n你是哪一象限？${host}（自测，不是账号体检）`,
       `${ticket} · ${title}\n${quote}\nSelf-check, not an account audit. ${host} #ClaudeCode`,
-    ] };
+    ];
+    const envChip = row === 'unknown' ? '环境未知' : `环境${row === 'steady' ? '清爽' : '显眼'}`;
+    return { key, memeKey, stampedKey, title, quote, note, ticket, usd, tierName, envChip, environment, paid, advice, shares };
   }
 
   function drawQr(ctx, spec, x, y, size) {
@@ -244,6 +341,30 @@
     }
   }
 
+  function wrapTokens(ctx, value, max) {
+    const tokens = String(value).match(/\$[\d.,]+(?:\/月)?|[A-Za-z0-9._%+-]+|\s|\S/g) || [''];
+    const lines = [];
+    let line = '';
+    for (const tok of tokens) {
+      if (tok === '\n') { lines.push(line); line = ''; continue; }
+      if (!line && tok === ' ') continue;
+      if (line && ctx.measureText(line + tok).width > max) {
+        lines.push(line.trimEnd());
+        line = tok === ' ' ? '' : tok;
+      } else line += tok;
+      if (ctx.measureText(line).width > max) {
+        let chunk = '';
+        for (const ch of line) {
+          if (chunk && ctx.measureText(chunk + ch).width > max) { lines.push(chunk); chunk = ch; }
+          else chunk += ch;
+        }
+        line = chunk;
+      }
+    }
+    if (line || !lines.length) lines.push(line);
+    return lines;
+  }
+
   async function drawReceipt(model, quadrants, qr, meme) {
     const canvas = document.createElement('canvas');
     canvas.width = 1080;
@@ -254,13 +375,8 @@
     const text = (value, size, x, y, color = ink, max = 900, weight = 700) => {
       ctx.fillStyle = color;
       ctx.font = `${weight} ${size}px ${font}`;
-      let line = '';
-      for (const char of value) {
-        if (line && ctx.measureText(line + char).width > max) { ctx.fillText(line, x, y); y += size * 1.4; line = ''; }
-        line += char;
-      }
-      ctx.fillText(line, x, y);
-      return y + size * 1.4;
+      for (const line of wrapTokens(ctx, value, max)) { ctx.fillText(line, x, y); y += size * 1.4; }
+      return y;
     };
     ctx.fillStyle = paper;
     ctx.fillRect(0, 0, 1080, 1440);
@@ -272,8 +388,11 @@
       ctx.beginPath(); ctx.moveTo(90, y); ctx.lineTo(990, y); ctx.stroke();
       ctx.setLineDash([]);
     };
-    text('CLOUDMIRROR 云镜 · RISK CHECK', 28, 90, 125, red);
-    text('CLAUDE 风控体检小票', model.holder ? 54 : 58, 90, 212);
+    const now = new Date();
+    const ym = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    const greet = model.regionGreeting || '';
+    text(`CLOUDMIRROR 云镜 · RISK CHECK · ${ym}`, 25, 90, 118, red, model.holder ? 590 : 900);
+    text('CLAUDE 风控体检小票', model.holder ? 48 : (greet ? 52 : 58), 90, model.holder ? 186 : 196);
     if (model.holder) {
       ctx.fillStyle = 'rgba(165, 46, 28, 0.06)';
       ctx.fillRect(706, 94, 284, 130);
@@ -286,47 +405,34 @@
       let size = 34;
       ctx.font = `700 ${size}px ${font}`;
       while (size > 18 && ctx.measureText(model.holder).width > 256) ctx.font = `700 ${--size}px ${font}`;
-      let name = model.holder;
-      if (ctx.measureText(name).width > 256) {
-        while (name && ctx.measureText(name + '…').width > 256) name = Array.from(name).slice(0, -1).join('');
-        name += '…';
-      }
-      ctx.fillText(name, 848, 186);
-      ctx.textAlign = 'start';
+      ctx.fillText(model.holder, 848, 186);
+      ctx.textAlign = 'left';
       ctx.strokeStyle = ink;
-    }
-    rule(250);
+      if (greet) text(greet, 21, 90, 236, red, 590);
+    } else if (greet) text(greet, 26, 90, 244, red, 900);
+    rule(model.holder || greet ? 272 : 250);
     if (meme?.complete && meme.naturalWidth) ctx.drawImage(meme, 90, 290, 360, 360);
     else { ctx.strokeRect(90, 290, 360, 360); text('梗图加载中', 30, 270, 478, ink, 200, 400); }
     let ry = 338;
     const putLine = (value, size, color = ink, weight = 700, gap = 14) => {
       ctx.fillStyle = color;
       ctx.font = `${weight} ${size}px ${font}`;
-      let line = '';
-      for (const char of value) {
-        if (line && ctx.measureText(line + char).width > 500) {
-          ctx.fillText(line, 490, ry);
-          ry += size * 1.32;
-          line = '';
-        }
-        line += char;
-      }
-      ctx.fillText(line, 490, ry);
-      ry += size * 1.32 + gap;
+      for (const line of wrapTokens(ctx, value, 500)) { ctx.fillText(line, 490, ry); ry += size * 1.32; }
+      ry += gap;
     };
-    putLine(model.environment, 30, ink, 700, 12);
-    putLine(`账号/套餐：${model.ticket}`, 29, ink, 600, 10);
-    putLine(`顺手算账：${model.paid}`, 28, ink, 500, 22);
-    putLine(model.title, model.title.length > 8 ? 42 : 52, red, 800, 0);
+    putLine(model.environment, 28, ink, 700, 8);
+    putLine(`套餐：${model.ticket}`, 24, ink, 600, 8);
+    putLine(model.paid, 26, red, 700, 10);
+    putLine(model.title, model.title.length > 8 ? 36 : 46, red, 800, 0);
     rule(700);
-    const quoteEndY = text(`「${model.quote}」`, 38, 90, 768, red, 900, 700);
-    text(model.note, 28, 90, Math.max(834, quoteEndY + 14), ink, 900, 500);
-    text('上：环境清爽　下：环境显眼　｜　← 左：没吃回月费　右：吃回月费 →', 24, 90, 932, ink, 900, 500);
+    const quoteEndY = text(`「${model.quote}」`, 34, 90, 748, red, 900, 700);
+    text(model.note, 24, 90, Math.max(812, quoteEndY + 8), ink, 900, 500);
+    text(AXIS_LINE, 22, 90, 932, ink, 900, 500);
     QUADRANT_ORDER.forEach((key, i) => {
       const x = 90 + i % 2 * 450, y = 955 + Math.floor(i / 2) * 112, hit = key === model.stampedKey;
       if (hit) { ctx.fillStyle = red; ctx.fillRect(x, y, 450, 112); }
       ctx.strokeRect(x, y, 450, 112);
-      text((hit ? '✓ ' : '') + quadrants[key], 32, x + 18, y + 70, hit ? paper : ink, 414);
+      text((hit ? '✓ ' : '') + quadrants[key], 24, x + 18, y + 68, hit ? paper : ink, 410);
     });
     rule(1196);
     text('Dario = Claude 母公司 Anthropic CEO', 24, 90, 1246, ink, 700, 500);
@@ -523,9 +629,15 @@
         item.dataset.key = entry.key;
         const head = doc.createElement('h4');
         const tag = doc.createElement('span');
-        tag.className = 'sample' + (entry.local ? ' is-local' : '');
-        tag.textContent = entry.local ? '本地扩展' : '样本';
+        tag.className = 'sample';
+        tag.textContent = (DICTIONARY.find((group) => group.id === entry.group) || {}).label || '其他';
         head.append(doc.createTextNode(entry.name), tag);
+        if (entry.local) {
+          const local = doc.createElement('span');
+          local.className = 'sample is-local';
+          local.textContent = '本地补充';
+          head.append(local);
+        }
         item.append(head);
         if (entry.patterns.length) {
           const line = doc.createElement('p');
@@ -595,10 +707,10 @@
       return [key, image];
     }));
     const stage = doc.getElementById('quiz-stage');
-    const state = { plan: Object.keys(plans)[0], usage: 'under', env: new Set(), entries: new Set(['cli']), holder: '' };
+    const state = { planKey: 'Ultra', usage: 'dust', env: new Set(), entries: new Set(['cli']), holder: '', appleTax: false, extraRaw: '', banned: false, region: 'SG', quoteIndex: 0 };
     let paintSeq = 0;
     const defaults = Object.entries(plans).find(([, usd]) => usd === anthro.model_pricing.default_plan_usd);
-    if (defaults) state.plan = defaults[0];
+    if (defaults) state.planKey = defaults[0];
     const dialog = doc.getElementById('receipt-dialog');
     const preview = doc.getElementById('receipt-image');
     let png = '';
@@ -617,6 +729,8 @@
       return wrap;
     };
     const selectedEnv = () => [...ENV_TOGGLES, UNSURE_ID].filter((id) => state.env.has(id));
+    const costOptions = () => ({ appleTax: state.appleTax, extraUsd: state.extraRaw, banned: state.banned, region: state.region, quoteIndex: state.quoteIndex });
+    const currentModel = (withHolder) => receiptModel(plans, quadrants, state.planKey, state.usage, selectedEnv(), [...state.entries], withHolder ? state.holder : '', costOptions());
     const choice = (text, isOn, pick, options) => {
       const node = doc.createElement('button');
       node.type = 'button';
@@ -628,36 +742,27 @@
       return node;
     };
     const result = () => {
-      const selected = selectedEnv();
-      const model = receiptModel(plans, quadrants, state.plan, state.usage, selected, [...state.entries]);
+      const model = currentModel(false);
       const wrap = doc.createElement('div');
       wrap.className = 'quiz-result';
       wrap.dataset.quadrant = model.key;
-      const copyArea = doc.createElement('textarea');
-      copyArea.className = 'copy-text';
-      copyArea.readOnly = copyArea.hidden = true;
-      copyArea.setAttribute('aria-label', '小票配文');
-      const feedback = doc.createElement('p');
-      feedback.className = 'copy-feedback';
-      feedback.setAttribute('role', 'status');
       const side = doc.createElement('div');
-      const meme = doc.createElement('img');
-      meme.className = 'meme-thumb';
-      meme.src = memes[model.memeKey].src;
-      meme.alt = `${model.title}：原创 Dario 漫画`;
       const heading = doc.createElement('h3');
       heading.tabIndex = -1;
       heading.textContent = model.title;
-      const darioNote = doc.createElement('p');
-      darioNote.className = 'dario-note';
-      darioNote.textContent = '注：Dario = Claude 母公司 Anthropic CEO（以下梗图纯属娱乐）。';
-      const ticket = doc.createElement('p');
-      ticket.className = 'ticket-eyebrow';
-      ticket.textContent = `${model.environment} · ${model.ticket} · 顺手算账：${model.paid}`;
+      const chips = doc.createElement('div');
+      chips.className = 'status-chips';
+      const mkChip = (txt, accent) => Object.assign(doc.createElement('span'), { className: 'status-chip' + (accent ? ' is-accent' : ''), textContent: txt });
+      chips.append(mkChip(model.envChip), mkChip(model.ticket, true), mkChip(model.tierName));
       const quote = doc.createElement('blockquote');
+      quote.className = 'receipt-quote';
       quote.textContent = model.quote;
       const note = doc.createElement('p');
+      note.className = 'receipt-note';
       note.textContent = model.note;
+      const darioNote = doc.createElement('p');
+      darioNote.className = 'dario-note';
+      darioNote.textContent = 'Dario = Claude 母公司 Anthropic CEO。';
       const adviceBox = doc.createElement('div');
       adviceBox.className = 'advice-box';
       const adviceTitle = doc.createElement('h4');
@@ -669,29 +774,21 @@
         adviceList.append(li);
       }
       adviceBox.append(adviceTitle, adviceList);
-      const matrix = doc.createElement('div');
-      matrix.className = 'quadrant-grid';
-      const axis = (text, cls = 'axis') => Object.assign(doc.createElement('div'), { className: cls, textContent: text });
-      matrix.append(axis('← 左：没吃回月费'), axis('右：吃回月费 →', 'axis axis-end'));
-      for (const key of QUADRANT_ORDER) {
-        const cell = doc.createElement('div');
-        cell.textContent = (key === model.stampedKey ? '✓ ' : '') + quadrants[key];
-        if (key === model.stampedKey) cell.className = 'stamped';
-        matrix.append(cell);
-      }
-      matrix.append(axis(model.stampedKey ? '上两格：环境清爽 · 下两格：环境显眼' : '当前状态暂不盖象限章（观望 / 环境未知）', 'axis axis-row'));
       const ctaWrap = doc.createElement('div');
       ctaWrap.className = 'quiz-cta';
       const cta = doc.createElement('a');
       cta.className = 'btn ticket-button';
       cta.href = '#agent-copy';
-      cta.textContent = model.usd ? `去 03 一键复制给 Agent 跑全链路（顺带算 $${model.usd}/月） ↓` : '去 03 一键复制给 Agent 跑全链路 ↓';
+      cta.textContent = '想拿带真实出口国家 + 实测账单 + 钢印的真小票？去 03 一键给 Agent ↓';
       cta.addEventListener('click', () => {
         const select = doc.getElementById('bill-plan');
-        if (select && model.usd) {
-          select.value = String(model.usd);
-          select.dispatchEvent(new Event('change'));
-        }
+        const apple = doc.getElementById('bill-apple');
+        const extra = doc.getElementById('bill-extra');
+        if (!select || state.planKey === 'prospect') return;
+        select.value = state.planKey;
+        if (apple) apple.checked = !!state.appleTax;
+        if (extra) extra.value = String(cleanExtraUsd(state.extraRaw));
+        select.dispatchEvent(new Event('change', { bubbles: true }));
       });
       ctaWrap.append(cta);
       const actions = doc.createElement('div');
@@ -700,23 +797,23 @@
       download.className = 'btn';
       download.href = png;
       download.download = 'cloudmirror-receipt.png';
-      download.textContent = '下载 1080×1440 PNG';
+      download.textContent = '下载小票图片';
       const show = doc.createElement('button');
       show.type = 'button';
       show.className = 'btn';
-      show.textContent = '微信长按保存';
+      show.textContent = '微信长按保存图片';
       show.addEventListener('click', () => { preview.src = png; dialog.showModal(); });
-      actions.append(download, show, ...['复制群聊配文', '复制朋友圈文案', '复制 X 文案'].map((label, i) => {
-        const node = doc.createElement('button');
-        node.type = 'button';
-        node.className = 'btn';
-        node.textContent = label;
-      node.addEventListener('click', () => copy(receiptModel(plans, quadrants, state.plan, state.usage, selectedEnv(), [...state.entries], state.holder).shares[i], copyArea, feedback, true));
-        return node;
-      }));
+      actions.append(download, show);
+      const reshuffle = doc.createElement('button');
+      reshuffle.type = 'button';
+      reshuffle.className = 'btn';
+      reshuffle.textContent = '🎲 换一句吐槽';
+      reshuffle.addEventListener('click', () => { state.quoteIndex += 1; render(); });
       const disclaimer = doc.createElement('p');
       disclaimer.className = 'small muted';
       disclaimer.textContent = DISCLAIMER;
+      const holderRow = doc.createElement('div');
+      holderRow.className = 'holder-row';
       const holderField = doc.createElement('label');
       holderField.className = 'holder-field';
       holderField.textContent = '小票署名（可选）';
@@ -725,32 +822,46 @@
       holderInput.type = 'text';
       holderInput.maxLength = 24;
       holderInput.autocomplete = 'off';
-      holderInput.placeholder = '可选：自定义昵称（如“中国朋友”或 @你的ID，仅本地出图，不上传）';
+      holderInput.placeholder = '填昵称或 @ID，仅本地出图，不上传';
       holderInput.value = state.holder;
       const holderSummary = doc.createElement('p');
+      holderSummary.className = 'small';
       const updateHolder = () => {
         state.holder = sanitizeHolder(holderInput.value);
-        holderSummary.textContent = state.holder ? `持票人：${state.holder}` : '';
+        holderSummary.textContent = currentModel(true).displayHolder;
         repaint();
       };
       holderInput.addEventListener('input', updateHolder);
       holderInput.addEventListener('compositionend', updateHolder);
-      holderSummary.textContent = state.holder ? `持票人：${state.holder}` : '';
+      holderSummary.textContent = currentModel(true).displayHolder;
       holderField.append(holderInput);
-      side.append(meme, heading, darioNote, ticket, holderSummary, quote, note, adviceBox, matrix, ctaWrap, holderField, actions, disclaimer);
+      holderRow.append(holderField, reshuffle);
+      const regionLabel = doc.createElement('p');
+      regionLabel.className = 'region-label';
+      regionLabel.textContent = '你在假装自己是哪国“精神居民”？';
+      const regionHint = doc.createElement('p');
+      regionHint.className = 'region-hint';
+      regionHint.textContent = '环境清爽 = 伪装稳住了；环境显眼或已封号 = 穿帮，在 Dario 眼里你就是中国朋友';
+      const regionWrap = doc.createElement('div');
+      regionWrap.className = 'region-picks';
+      regionWrap.setAttribute('role', 'group');
+      regionWrap.setAttribute('aria-label', regionLabel.textContent);
+      for (const [id, name] of REGION_PICKS) regionWrap.append(choice(name, state.region === id, () => { state.region = id; }));
+      regionWrap.append(choice('不显示', state.region === 'off', () => { state.region = 'off'; }));
+      side.append(heading, chips, quote, note, darioNote, adviceBox, regionLabel, regionHint, regionWrap, holderRow, holderSummary, actions, ctaWrap, disclaimer);
       const imageWrap = doc.createElement('figure');
       imageWrap.className = 'receipt-preview';
       const image = doc.createElement('img');
       image.alt = 'CLAUDE 风控体检小票';
       image.src = png;
       imageWrap.append(image);
-      wrap.append(side, imageWrap, copyArea, feedback);
+      wrap.append(side, imageWrap);
       return wrap;
     };
     function render() {
       const selected = selectedEnv();
       const picked = [...state.entries];
-      const model = receiptModel(plans, quadrants, state.plan, state.usage, selected, picked);
+      const model = currentModel(false);
       const readout = environmentReadout(anthro, selected, picked);
       const readoutBox = document.createElement('div');
       readoutBox.className = 'env-readout';
@@ -763,35 +874,91 @@
         list.append(li);
       }
       readoutBox.append(title, list);
-      const isSpecial = !!SPECIAL_PLANS[state.plan];
-      const onlyEntry = state.entries.size === 1;
+      const hideUsage = state.banned || state.planKey === 'prospect';
       const entryGroup = group('① 你平时从哪些端用 Claude？（可多选）', Object.entries(ENTRIES).map(([id, item]) => choice(item.label, state.entries.has(id), () => {
         if (state.entries.has(id)) { if (state.entries.size > 1) state.entries.delete(id); }
         else state.entries.add(id);
-      }, { disabled: onlyEntry && state.entries.has(id) })));
+      })));
       entryGroup.dataset.quizBlock = 'entry';
       const env = group('② 环境风控线索：以下哪些你电脑上有？（可多选，看不懂直接勾最后一项）', [
-        ...ENV_TOGGLES.map((id) => {
-          const toggle = anthro.simulator.toggles.find((item) => item.id === id);
-          return choice(toggle.label + (ENV_EXAMPLES[id] || ''), state.env.has(id), () => { state.env.has(id) ? state.env.delete(id) : state.env.add(id); });
-        }),
+        ...ENV_TOGGLES.map((id) => choice(ENV_LABELS[id], state.env.has(id), () => { state.env.has(id) ? state.env.delete(id) : state.env.add(id); })),
         choice(UNSURE_LABEL, state.env.has(UNSURE_ID), () => { state.env.has(UNSURE_ID) ? state.env.delete(UNSURE_ID) : state.env.add(UNSURE_ID); }, { className: 'btn-unsure' }),
       ]);
       env.dataset.quizBlock = 'env';
       env.lastChild.classList.add('env');
+      if (state.env.has(UNSURE_ID)) {
+        const bar = doc.createElement('div');
+        bar.className = 'unsure-cta';
+        const desc = doc.createElement('p');
+        desc.textContent = '不用懂术语：把指令贴给任意 Agent，就能自动跑只读体检，出带真实出口地区和账单的红钢印小票。';
+        const barActions = doc.createElement('div');
+        barActions.className = 'unsure-cta-actions';
+        const copyBtn = doc.createElement('button');
+        copyBtn.type = 'button';
+        copyBtn.className = 'btn ticket-button';
+        copyBtn.textContent = '一键复制给 Agent 替我查';
+        const copyStatus = doc.createElement('span');
+        copyStatus.className = 'copy-feedback';
+        copyStatus.setAttribute('role', 'status');
+        const copyFallback = doc.createElement('textarea');
+        copyFallback.className = 'copy-text';
+        copyFallback.readOnly = copyFallback.hidden = true;
+        copyFallback.setAttribute('aria-label', 'Agent 指令');
+        copyBtn.addEventListener('click', () => {
+          const promptEl = doc.getElementById('agent-prompt');
+          const text = promptEl?.value || agentPrompt('intrusive', { network: true, bill: true, planUsd: 200 });
+          copy(text, copyFallback, copyStatus, true);
+        });
+        const jump = doc.createElement('a');
+        jump.className = 'btn';
+        jump.href = '#agent-copy';
+        jump.textContent = '去 03 细选档位 ↓';
+        barActions.append(copyBtn, jump, copyStatus);
+        bar.append(desc, barActions, copyFallback);
+        env.append(bar);
+      }
       const note = doc.createElement('p');
       note.className = 'env-note';
-      note.textContent = '勾 0–1 类已知项＝环境清爽，2 类及以上＝环境显眼；勾选「看不懂 / 不确定」且已知项 ≤1 时判为「环境未知」，绝不误判清爽。';
+      note.textContent = '勾 0–1 类已知项＝环境清爽，2 类及以上＝环境显眼；勾选「看不懂」且已知项 ≤1 时判为「环境未知」，绝不误判清爽。';
       env.append(note);
-      const planButtons = [
-        ...Object.entries(plans).map(([name, usd]) => choice(`${name} $${usd}/月`, name === state.plan, () => { state.plan = name; })),
-        ...Object.entries(SPECIAL_PLANS).map(([id, spec]) => choice(spec.label, id === state.plan, () => { state.plan = id; })),
-      ];
+      const personal = !!(PLAN_MENU.find((item) => item.key === state.planKey) || {}).personal;
+      const planButtons = PLAN_MENU.map((item) => choice(item.button, item.key === state.planKey, () => { state.planKey = item.key; }));
       const planGroup = group('③ 当前账号状态或订阅档位', planButtons);
       planGroup.dataset.quizBlock = 'plan';
-      const usageGroup = group('④ 顺便看看：用量体感（锦上添花，决定小票左右象限）', USAGES.map((item) => choice(item.label, !isSpecial && item.key === state.usage, () => { state.usage = item.key; }, { disabled: isSpecial })));
+      const flags = doc.createElement('div');
+      flags.className = 'plan-flags';
+      const bannedInput = doc.createElement('input');
+      bannedInput.type = 'checkbox'; bannedInput.id = 'quiz-banned'; bannedInput.checked = state.banned;
+      bannedInput.addEventListener('change', () => { state.banned = bannedInput.checked; render(); });
+      const bannedLabel = doc.createElement('label');
+      bannedLabel.append(bannedInput, doc.createTextNode('刚被封号（血本无归）'));
+      const appleInput = doc.createElement('input');
+      appleInput.type = 'checkbox'; appleInput.id = 'quiz-apple'; appleInput.checked = state.appleTax; appleInput.disabled = !personal;
+      appleInput.addEventListener('change', () => { state.appleTax = appleInput.checked; render(); });
+      const appleLabel = doc.createElement('label');
+      appleLabel.append(appleInput, doc.createTextNode('Apple App Store 苹果税（×1.25）'));
+      flags.append(bannedLabel, appleLabel);
+      const extraLabel = doc.createElement('label');
+      extraLabel.className = 'extra-cost';
+      const extraInput = doc.createElement('input');
+      extraInput.id = 'quiz-extra'; extraInput.type = 'number'; extraInput.min = '0'; extraInput.max = '5000'; extraInput.step = '1';
+      extraInput.setAttribute('inputmode', 'numeric'); extraInput.setAttribute('aria-label', '额外配套月成本'); extraInput.value = state.extraRaw;
+      extraInput.addEventListener('input', () => {
+        state.extraRaw = extraInput.value;
+        const live = currentModel(!!state.holder);
+        const chips = stage.querySelectorAll('.status-chips .status-chip');
+        if (chips[1]) chips[1].textContent = live.ticket;
+        const liveQuote = stage.querySelector('.receipt-quote');
+        if (liveQuote) liveQuote.textContent = live.quote;
+        const liveNote = stage.querySelector('.receipt-note');
+        if (liveNote) liveNote.textContent = live.note;
+        repaint();
+      });
+      extraLabel.append(doc.createTextNode('每月额外配套成本（可选，+$'), extraInput, doc.createTextNode('/月）'));
+      planGroup.append(flags, extraLabel);
+      const usageGroup = group('④ 体感战力（决定段位与左右象限）', USAGES.map((item) => choice(item.label, !hideUsage && item.key === state.usage, () => { state.usage = item.key; }, { disabled: hideUsage })));
       usageGroup.dataset.quizBlock = 'usage';
-      usageGroup.hidden = isSpecial;
+      usageGroup.hidden = hideUsage;
       stage.replaceChildren(entryGroup, env, planGroup, usageGroup, readoutBox);
       stage.append(result());
       stage.dataset.quadrant = model.key;
@@ -799,7 +966,7 @@
     }
     async function repaint() {
       const seq = ++paintSeq;
-      const model = receiptModel(plans, quadrants, state.plan, state.usage, selectedEnv(), [...state.entries], state.holder);
+      const model = currentModel(true);
       const meme = memes[model.memeKey];
       try { await meme.decode(); } catch (error) { /* Broken image: the receipt still draws with a placeholder. */ }
       if (seq !== paintSeq) return;
@@ -817,37 +984,44 @@
 
   function initAgent(doc, anthro) {
     const byId = (id) => doc.getElementById(id);
-    const plans = anthro.model_pricing.plans;
     const prompt = byId('agent-prompt'), status = byId('agent-feedback');
     const network = byId('opt-network'), bill = byId('opt-bill'), planSelect = byId('bill-plan');
+    const apple = byId('bill-apple'), extra = byId('bill-extra');
     const el = (tag, text, className) => {
       const node = doc.createElement(tag);
       if (text) node.textContent = text;
       if (className) node.className = className;
       return node;
     };
-    for (const [name, usd] of Object.entries(plans)) {
+    for (const item of PLAN_MENU) {
+      if (item.key === 'prospect') continue;
       const option = doc.createElement('option');
-      option.value = String(usd);
-      option.textContent = `${name} $${usd}/月`;
+      option.value = item.key;
+      option.textContent = item.button;
       planSelect.append(option);
     }
-    planSelect.value = String(anthro.model_pricing.default_plan_usd);
+    const defaultPlan = PLAN_MENU.find((item) => item.personal && item.base === anthro.model_pricing.default_plan_usd);
+    planSelect.value = defaultPlan ? defaultPlan.key : 'Ultra';
     function updateProfile() {
       const id = doc.querySelector('input[name="agent-profile"]:checked').value;
       const locked = id === 'shameless';
       if (locked) bill.checked = true;
       bill.disabled = locked;
-      const flags = { network: network.checked, bill: bill.checked, planUsd: Number(planSelect.value) };
+      const picked = PLAN_MENU.find((item) => item.key === planSelect.value) || PLAN_MENU[2];
+      apple.disabled = !picked.personal;
+      const cost = computeMonthlyCost(picked.key, picked.base, apple.checked, extra.value);
+      const flags = { network: network.checked, bill: bill.checked, planUsd: cost.totalUsd };
       prompt.value = agentPrompt(id, flags);
       byId('agent-boundaries').replaceChildren(...profileLines[id].map((line) => el('li', line)));
       byId('opt-network-note').textContent = flags.network ? '默认已勾：去掉 --offline，访问 4 个 Claude 核心域名与 ipinfo.io；远端会看到你的出口 IP' : '已取消：指令带 --offline，全程 0 联网';
       byId('opt-bill-note').textContent = flags.bill ? `可选加餐，已勾：追加 --token-bill --plan-usd ${flags.planUsd}；只读本机 .jsonl 用量数字，不含网页/手机` : '已取消：不加账单开关（可随时再勾）';
-      byId('bill-plan-note').textContent = locked ? '第三档固定开启账单加餐' : '仅在开启回本账单加餐时生效';
+      byId('bill-plan-note').textContent = locked ? `第三档固定开加餐 · 合计 $${cost.totalUsd}` : `合计 $${cost.totalUsd}；Team 不计苹果税`;
+      byId('bill-apple-note').textContent = picked.personal ? '个人 ×1.25：$20→$25，$100→$125，$200→$250。退款找 Apple。' : 'Team 不计苹果税。';
       status.textContent = '';
     }
     for (const id of ['.profile-choices', '.opt-choices']) doc.querySelector(id).addEventListener('change', updateProfile);
     planSelect.addEventListener('change', updateProfile);
+    extra.addEventListener('input', updateProfile);
     byId('copy-agent').addEventListener('click', () => copy(prompt.value, prompt, status, false));
     updateProfile();
   }
@@ -863,5 +1037,5 @@
   }
 
   if (typeof document !== 'undefined') init();
-  if (typeof module !== 'undefined' && module.exports) module.exports = { sanitizeHolder, agentPrompt, receiptModel, classifyEnvironment, environmentReadout, dictionaryEntries, QUADRANT_ORDER, ENV_TOGGLES, DICTIONARY };
+  if (typeof module !== 'undefined' && module.exports) module.exports = { sanitizeHolder, agentPrompt, receiptModel, classifyEnvironment, environmentReadout, dictionaryEntries, computeMonthlyCost, computePowerTier, QUADRANT_ORDER, ENV_TOGGLES, DICTIONARY };
 })();

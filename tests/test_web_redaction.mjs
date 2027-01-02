@@ -12,7 +12,7 @@ import path from 'node:path';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const require = createRequire(import.meta.url);
-const { agentPrompt, receiptModel, classifyEnvironment, environmentReadout, dictionaryEntries, QUADRANT_ORDER, ENV_TOGGLES, DICTIONARY } = require(path.join(ROOT, 'docs/landing.js'));
+const { agentPrompt, receiptModel, classifyEnvironment, environmentReadout, dictionaryEntries, computeMonthlyCost, computePowerTier, QUADRANT_ORDER, ENV_TOGGLES, DICTIONARY } = require(path.join(ROOT, 'docs/landing.js'));
 const rules = require(path.join(ROOT, 'docs/data.js'));
 const {
   evaluateSimulator, validateReportInput, sanitizeReportForShare, buildShareCardModel, renderShareMarkdown, selectMemeKey, regionGreeting, MAX_REPORT_BYTES,
@@ -44,13 +44,13 @@ test('holder sanitization and receipt models', () => {
   const input = { type: 'report', kind: 'scan', report: examples.scan };
   const empty = buildShareCardModel(input, rules);
   assert.equal(renderShareMarkdown(empty).includes('持票人'), false);
-  assert.match(renderShareMarkdown(empty), /你好，我的美国朋友/);
+  assert.match(renderShareMarkdown(empty), /模拟美国穿帮 · 你好，我的中国朋友/);
   assert.match(renderShareMarkdown(empty), /不含 IP \/ 城市 \/ 机房 \/ 进程 \/ 路径 \/ 对话明细，可安全分享。/);
   const name = '<img onerror=alert(1)>';
   const signed = buildShareCardModel(input, rules, name);
   assert.equal(signed.holder, name);
-  assert.equal(signed.regionGreeting, '你好，我的美国朋友');
-  assert.equal(signed.displayHolder, '你好，我的美国朋友 · ' + name);
+  assert.equal(signed.regionGreeting, '模拟美国穿帮 · 你好，我的中国朋友');
+  assert.equal(signed.displayHolder, '模拟美国穿帮 · 你好，我的中国朋友 · ' + name);
   assert.equal(signed.regionHot, true);
   assert.ok(renderShareMarkdown(signed).includes(signed.displayHolder));
   assert.equal(renderShareMarkdown(signed).includes('持票人'), false);
@@ -114,6 +114,10 @@ test('public and offline templates have separate active assets', () => {
   assert.doesNotMatch(landing, /id="run-terminal"|id="tab-counts"|口径速览/);
   assert.match(landing, /id="opt-network" checked/);
   assert.match(landing, /value="intrusive" checked/);
+  assert.match(landing, /隐私友好型（基础风控体检）/);
+  assert.match(landing, /隐私侵入型（推荐，深度环境与出口全链路体检）/);
+  assert.match(landing, /臭不要脸型（本地对话语义脱敏自查）/);
+  assert.doesNotMatch(landing, /拿到你的真实 1080×1440 风控体检小票/);
   assert.match(landing, /用 cloud-mirror 拍快照并在清理后做对比/);
   assert.match(landing, /class="faq-fold"/);
   assert.match(landing, /6 类具体查什么/);
@@ -192,8 +196,8 @@ test('front-end assets stay within the size budget', () => {
     .reduce((sum, rel) => sum + readFileSync(path.join(ROOT, rel)).length, 0);
   const publicOnly = ['docs/index.html', 'docs/landing.js', 'docs/landing.css', 'docs/CNAME', 'docs/favicon.svg']
     .reduce((sum, rel) => sum + Buffer.byteLength(read(rel)), 0);
-  assert.ok(offline < 140_000, `offline assets total ${offline} bytes`);
-  assert.ok(offline + publicOnly < 220_000, `public + offline assets total ${offline + publicOnly} bytes`);
+  assert.ok(offline < 145_000, `offline assets total ${offline} bytes`);
+  assert.ok(offline + publicOnly < 235_000, `public + offline assets total ${offline + publicOnly} bytes`);
 });
 
 test('selectMemeKey matches quadrant or falls back cleanly by envRow', () => {
@@ -208,7 +212,24 @@ test('self-check receipts, environment readout and Agent prompts follow the lock
   const anthro = rules.vendors.anthropic;
   const { model_pricing: { plans }, buffet_quadrants: quadrants } = anthro;
   assert.deepEqual(QUADRANT_ORDER, ['steady_under', 'steady_over', 'check_under', 'check_over']);
-  assert.deepEqual(Object.values(quadrants), ['Dario 天使投资人', '顶风干饭人', 'Dario 最爱 VIP', '把 Dario 吃破产宗师']);
+  assert.deepEqual(Object.values(quadrants), ['Dario 天使投资人', '在 Dario 红线上蹦迪', 'Dario 最爱 VIP', '把 Dario 吃破产宗师']);
+  assert.equal(computeMonthlyCost('Ultra', 200, true, 40).totalUsd, 290);
+  assert.equal(computeMonthlyCost('TeamPrem', 125, true, 9).appleTax, false);
+  assert.equal(computeMonthlyCost('TeamPrem', 125, true, 9).totalUsd, 134);
+  assert.equal(computeMonthlyCost('Pro', 20, true, -3).extraUsd, 0);
+  assert.equal(computeMonthlyCost('Pro', 20, true, 5001).totalUsd, 25);
+  assert.equal(computePowerTier(0.1).name, 'Lv.0 慈善家');
+  assert.equal(computePowerTier(0.5).name, 'Lv.1 续费股东');
+  assert.equal(computePowerTier(2).name, 'Lv.2 回本新手');
+  assert.equal(computePowerTier(4).name, 'Lv.3 羊毛老手');
+  assert.equal(computePowerTier(8).name, 'Lv.4 烧卡大户');
+  assert.equal(computePowerTier(18).name, 'Lv.5 显卡杀手');
+  assert.equal(computePowerTier(30).name, 'Lv.6 羊毛王者');
+  assert.equal(computePowerTier(60).name, 'Lv.7 机房终结者');
+  assert.equal(computePowerTier(18).calm.length, 3);
+  assert.equal(computePowerTier(0.2).loud.length, 3);
+  assert.equal(require(path.join(ROOT, 'docs/app.js')).computePowerTier(18).name, 'Lv.5 显卡杀手');
+  assert.equal(require(path.join(ROOT, 'docs/app.js')).computeMonthlyCost('Ultra', 200, true, 40).totalUsd, 290);
   assert.deepEqual(ENV_TOGGLES, ['local_tools', 'local_overrides', 'virtual_host', 'device_context', 'separate_gateway']);
   assert.equal(ENV_TOGGLES.length, 5);
   assert.equal(classifyEnvironment([]), 'steady');
@@ -220,7 +241,7 @@ test('self-check receipts, environment readout and Agent prompts follow the lock
   for (const [name, usd] of Object.entries(plans)) {
     for (const [usage, selected, key, title] of [
       ['under', ['clash'], 'steady_under', 'Dario 最爱 VIP'], ['over', [], 'steady_over', '把 Dario 吃破产宗师'],
-      ['under', ['clash', 'v2ray'], 'check_under', 'Dario 天使投资人'], ['over', ['a', 'b', 'c'], 'check_over', '顶风干饭人'],
+      ['under', ['clash', 'v2ray'], 'check_under', 'Dario 天使投资人'], ['over', ['a', 'b', 'c'], 'check_over', '在 Dario 红线上蹦迪'],
     ]) {
       const receipt = receiptModel(plans, quadrants, name, usage, selected, 'cli');
       assert.equal(receipt.key, key);
@@ -249,11 +270,22 @@ test('self-check receipts, environment readout and Agent prompts follow the lock
   assert.equal(bannedReceipt.memeKey, 'check_under');
   assert.equal(bannedReceipt.stampedKey, 'check_under');
   assert.equal(bannedReceipt.title, quadrants.check_under);
-  assert.match(bannedReceipt.quote, /钱已到账，号已飞走/);
+  assert.match(bannedReceipt.quote, /别问，问就是又给资本主义做贡献了/);
   assert.match(bannedReceipt.note, /不退月费/);
   assert.match(bannedReceipt.advice.join(' '), /退款|条款/);
   assert.match(bannedReceipt.advice.join(' '), /快照/);
   assert.doesNotMatch(bannedReceipt.advice.join(' '), /终端离线|自己终端/);
+  const freeBanned = receiptModel(plans, quadrants, 'prospect', 'under', [], 'cli', '', { banned: true, region: 'SG' });
+  assert.equal(freeBanned.regionGreeting, '模拟新加坡穿帮 · 你好，我的中国朋友');
+  assert.equal(freeBanned.regionHot, true);
+  assert.match(freeBanned.note, /零成本体验风控/);
+  assert.doesNotMatch(freeBanned.note, /不退月费|比例退款/);
+  const cleanSgPublic = receiptModel(plans, quadrants, 'Ultra', 'dust', [], 'cli', '', { region: 'SG' });
+  assert.equal(cleanSgPublic.regionGreeting, '你好，我的新加坡朋友');
+  assert.equal(cleanSgPublic.regionHot, false);
+  const bustedEuPublic = receiptModel(plans, quadrants, 'Ultra', 'dust', ['local_tools', 'virtual_host'], 'cli', '', { region: 'EU' });
+  assert.equal(bustedEuPublic.regionGreeting, '模拟欧洲穿帮 · 你好，我的中国朋友');
+  assert.equal(bustedEuPublic.regionHot, true);
   const multiBanned = receiptModel(plans, quadrants, 'banned', 'over', ['unsure'], ['web', 'mobile']);
   assert.equal(multiBanned.stampedKey, 'check_under');
   const readout = environmentReadout(anthro, ['local_tools'], 'cli');
@@ -301,18 +333,29 @@ test('self-check receipts, environment readout and Agent prompts follow the lock
   assert.equal(regionGreeting('IT'), '你好，我的意大利朋友');
   for (const bad of ['', null, undefined, 'C', 'cn', 'CHN', 'ZZ', 'XX', '198.51.100.42']) assert.equal(regionGreeting(bad), '');
   const sg = JSON.parse(JSON.stringify(examples.scan));
+  sg.observations = [];
+  sg.collector_diagnostics = [{ collector_id: 'process_patterns', state: 'ok' }];
   sg.network_quality.egress_country = 'SG';
   sg.network_quality.region_support = 'supported';
   sg.network_quality.domain_route_consistent = 'consistent';
   sg.network_quality.dual_stack_consistency = 'consistent';
   sg.network_quality.proxy_route_consistency = 'direct_only';
+  sg.network_quality.timezone_alignment = 'aligned';
   sg.network_quality.ipv4_country = 'SG';
   sg.network_quality.ipv6_country = 'SG';
   sg.network_quality.direct_country = 'SG';
   const sgCard = buildShareCardModel({ type: 'report', kind: 'scan', report: sg }, rules, '阿强');
   assert.equal(sgCard.displayHolder, '你好，我的新加坡朋友 · 阿强');
   assert.equal(sgCard.regionHot, false);
+  const sgBusted = JSON.parse(JSON.stringify(sg));
+  sgBusted.network_quality.timezone_alignment = 'cross_region_diff';
+  const sgBustedCard = buildShareCardModel({ type: 'report', kind: 'scan', report: sgBusted }, rules, '阿强');
+  assert.equal(sgBustedCard.regionGreeting, '模拟新加坡穿帮 · 你好，我的中国朋友');
+  assert.equal(sgBustedCard.regionHot, true);
   assert.doesNotMatch(renderShareMarkdown(sgCard), /198\.51\.100|SJC|机房名|ASN/);
+  const hk = buildShareCardModel({ type: 'report', kind: 'scan', report: { ...examples.scan, network_quality: { ...examples.scan.network_quality, egress_country: 'HK', region_support: 'unsupported' } } }, rules);
+  assert.equal(hk.displayHolder, '你好，我的中国朋友');
+  assert.equal(hk.regionHot, true);
   const cn = buildShareCardModel({ type: 'report', kind: 'scan', report: { ...examples.scan, network_quality: { ...examples.scan.network_quality, egress_country: 'CN', region_support: 'unsupported' } } }, rules);
   assert.equal(cn.displayHolder, '你好，我的中国朋友');
   assert.equal(cn.regionHot, true);
@@ -333,7 +376,11 @@ test('default report card exposes only a coarse pass, and incomplete measurement
   assert.match(passText, /CLAUDE 风控体检小票 · 本机实测版/);
   assert.ok(passText.indexOf('风控环境状态') < passText.indexOf('锦上添花'), 'risk conclusion precedes bill bonus on receipt');
   assert.match(passText, /Dario = Claude 母公司 Anthropic CEO/);
-  assert.match(passText, /← 左：没吃回月费 · 右：吃回月费 →/);
+  assert.match(passText, /← 左：纯纯送钱/); 
+  assert.match(passText, /机房干冒烟 →/);
+  assert.match(passText, /2027-01 实测账单/);
+  assert.match(passText, /仅统计本机单设备 \.jsonl 合计/);
+  assert.doesNotMatch(passText, /顶风干饭人/);
   assert.doesNotMatch(passText, /自助餐|后厨|通行证/);
   assert.match(passText, /Dario 天使投资人/);
   assert.doesNotMatch(passText, /clash|SJC|claude\.ai|\bUS\b|2027-01-01|语义暴露|活跃|198\.51\.100|2001:db8/);
