@@ -248,6 +248,7 @@ class EvalFixturesTest(unittest.TestCase):
                 ],
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
                 timeout=15,
             )
             self.assertEqual(proc.returncode, 2)
@@ -266,6 +267,7 @@ class EvalFixturesTest(unittest.TestCase):
                 ],
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
                 timeout=15,
             )
             self.assertEqual(bug_proc.returncode, 0)
@@ -286,6 +288,7 @@ class EvalFixturesTest(unittest.TestCase):
                 ],
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
                 timeout=15,
             )
             elapsed = time.monotonic() - t0
