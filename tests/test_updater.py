@@ -298,6 +298,9 @@ class InstallerTests(Fixture):
                 self.assertEqual(target.resolve(), self.app)
             else:
                 self.assertEqual(load(target / MARKER)['source'], str(self.app))
+        for key in ('steady_under', 'steady_over', 'check_under', 'check_over'):
+            rel = Path('docs/memes') / f'{key}.webp'
+            self.assertEqual((target / rel).read_bytes(), (self.app / rel).read_bytes())
         if os.name != 'nt':
             self.assertEqual([mode['mode'] for mode in modes], ['link', 'link'])
         self.assertFalse((self.home / '.codex').exists())
@@ -314,6 +317,9 @@ class InstallerTests(Fixture):
         self.assertFalse(target.is_symlink())
         self.assertFalse((target / '.secret').exists())
         self.assertEqual(load(target / MARKER)['source'], str(self.app))
+        for key in ('steady_under', 'steady_over', 'check_under', 'check_over'):
+            rel = Path('docs/memes') / f'{key}.webp'
+            self.assertEqual((target / rel).read_bytes(), (self.app / rel).read_bytes())
         skill = self.app / 'SKILL.md'
         skill.write_text('updated', encoding='utf-8')
         self.installer('--refresh', copy_mode=True)

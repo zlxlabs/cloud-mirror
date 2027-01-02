@@ -1,5 +1,6 @@
 """The only publication boundary for CloudMirror reports and local artifacts."""
 
+import base64
 import json
 import os
 import platform
@@ -18,6 +19,7 @@ STATUSES = ('UNCHANGED', 'CHANGED', 'CONFIRMED_REMOVED', 'ADDED', 'INCOMPARABLE'
 CSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data: blob:; base-uri 'none'; form-action 'none'"
 _TEMPLATE_CSP = "default-src 'none'; style-src 'self' file:; script-src 'self' file:; img-src data: blob:; base-uri 'none'; form-action 'none'"
 _INLINE_ESCAPES = str.maketrans({c: f'\\u{ord(c):04x}' for c in '<>&\u2028\u2029'})
+_MEMES = ('steady_under', 'steady_over', 'check_under', 'check_over')
 
 
 def _report(raw, rules, kind, include_digests):
@@ -156,19 +158,34 @@ def _asset(directory, name, tag=None):
     return content
 
 
+def _memes_payload(directory):
+    memes = {}
+    for key in _MEMES:
+        name = f'memes/{key}.webp'
+        try:
+            raw = (Path(directory) / name).read_bytes()
+        except OSError:
+            raise InputError('HTML-ASSET-UNREADABLE: ' + name) from None
+        memes[key] = 'data:image/webp;base64,' + base64.b64encode(raw).decode('ascii')
+    return json.dumps(memes, ensure_ascii=True, allow_nan=False).translate(_INLINE_ESCAPES)
+
+
 def render_offline_html(report, assets_dir):
     """Inline the trusted site template and a script-safe redacted report."""
     template = _asset(assets_dir, 'report.html')
     style = _asset(assets_dir, 'styles.css', 'style')
     data = _asset(assets_dir, 'data.js', 'script')
     app = _asset(assets_dir, 'app.js', 'script')
+    memes = _memes_payload(assets_dir)
     payload = json.dumps(report, ensure_ascii=False, allow_nan=False).translate(_INLINE_ESCAPES)
     mount = '<script id="cloudmirror-report-data" type="application/json">'
+    meme_mount = '<script id="cloudmirror-memes" type="application/json">'
     slots = {
         f'<meta http-equiv="Content-Security-Policy" content="{_TEMPLATE_CSP}">':
             f'<meta http-equiv="Content-Security-Policy" content="{CSP}">',
         '<link rel="stylesheet" href="styles.css">': f'<style>\n{style}\n</style>',
         mount + '</script>': mount + payload + '</script>',
+        meme_mount + '</script>': meme_mount + memes + '</script>',
         '<script src="data.js"></script>': f'<script>\n{data}\n</script>',
         '<script src="app.js"></script>': f'<script>\n{app}\n</script>',
     }

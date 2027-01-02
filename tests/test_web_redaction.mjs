@@ -15,7 +15,7 @@ const require = createRequire(import.meta.url);
 const { agentPrompt, receiptModel, classifyEnvironment, environmentReadout, dictionaryEntries, QUADRANT_ORDER, ENV_TOGGLES, DICTIONARY } = require(path.join(ROOT, 'docs/landing.js'));
 const rules = require(path.join(ROOT, 'docs/data.js'));
 const {
-  evaluateSimulator, validateReportInput, sanitizeReportForShare, buildShareCardModel, renderShareMarkdown, MAX_REPORT_BYTES,
+  evaluateSimulator, validateReportInput, sanitizeReportForShare, buildShareCardModel, renderShareMarkdown, selectMemeKey, MAX_REPORT_BYTES,
 } = require(path.join(ROOT, 'docs/app.js'));
 
 const read = (rel) => readFileSync(path.join(ROOT, rel), 'utf8');
@@ -96,6 +96,14 @@ test('public and offline templates have separate active assets', () => {
   assert.equal(landing.split('https://a7s.ai/js/a7s-privacy.js').length - 1, 1);
   assert.ok(landing.match(/<head>[\s\S]*?<\/head>/)[0].includes(analytics));
   assert.doesNotMatch(landing, /integrity=|src="app.js"|type="file"|cloudmirror-report-data/);
+  assert.match(landing, /<link rel="icon" type="image\/svg\+xml" href="favicon\.svg">/);
+  assert.match(landing, /class="landing-brand"[^>]*><svg class="brand-icon" aria-hidden="true"/);
+  assert.match(landing, /class="sample-meme" src="memes\/check_under\.webp"/);
+  assert.match(landing, /持票人：@你的ID/);
+  const favicon = read('docs/favicon.svg');
+  assert.ok(Buffer.byteLength(favicon) < 1500, `favicon.svg is ${Buffer.byteLength(favicon)} bytes`);
+  assert.match(favicon, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="0 0 64 64">/);
+  assert.doesNotMatch(favicon, /<text\b/i);
   assert.match(landing, /<link rel="canonical" href="https:\/\/cloudmirror\.dev\/">/);
   assert.match(landing, /property="og:image" content="https:\/\/cloudmirror\.dev\/og-card\.png"/);
   assert.match(landing, /property="og:url" content="https:\/\/cloudmirror\.dev\/"/);
@@ -156,7 +164,9 @@ test('public and offline templates have separate active assets', () => {
   assert.doesNotMatch(js + read('docs/landing.js'), /\binnerHTML\b/);
   assert.equal(/^\s*(import|export)\s/m.test(js), false, 'app.js must not be an ES module');
   assert.ok(html.indexOf('<script src="data.js"></script>') < html.indexOf('<script src="app.js"></script>'), 'data.js loads first');
-  assert.match(html, /<script id="cloudmirror-report-data" type="application\/json"><\/script>/);
+  assert.match(html, /class="brand-icon"/);
+  assert.doesNotMatch(html, /<link\b[^>]*rel="icon"/);
+  assert.match(html, /<script id="cloudmirror-report-data" type="application\/json"><\/script>\s*<script id="cloudmirror-memes" type="application\/json"><\/script>/);
   assert.ok(/@media \(max-width: 680px\)/.test(css), 'anchor table must stack on narrow screens');
   assert.ok(!html.includes('2026-11-20') && !js.includes('2026-11-20'));
 });
@@ -164,9 +174,18 @@ test('public and offline templates have separate active assets', () => {
 test('front-end assets stay within the size budget', () => {
   const offline = ['docs/report.html', 'docs/styles.css', 'docs/app.js', 'docs/data.js']
     .reduce((sum, rel) => sum + readFileSync(path.join(ROOT, rel)).length, 0);
-  const publicOnly = ['docs/index.html', 'docs/landing.js', 'docs/landing.css', 'docs/CNAME'].reduce((sum, rel) => sum + Buffer.byteLength(read(rel)), 0);
+  const publicOnly = ['docs/index.html', 'docs/landing.js', 'docs/landing.css', 'docs/CNAME', 'docs/favicon.svg']
+    .reduce((sum, rel) => sum + Buffer.byteLength(read(rel)), 0);
   assert.ok(offline < 135_000, `offline assets total ${offline} bytes`);
   assert.ok(offline + publicOnly < 220_000, `public + offline assets total ${offline + publicOnly} bytes`);
+});
+
+test('selectMemeKey matches quadrant or falls back cleanly by envRow', () => {
+  assert.equal(selectMemeKey({ quadrant: 'check_over', envRow: 'check' }), 'check_over');
+  assert.equal(selectMemeKey({ quadrant: 'steady_over', envRow: 'steady' }), 'steady_over');
+  assert.equal(selectMemeKey({ quadrant: null, envRow: 'steady' }), 'steady_under');
+  assert.equal(selectMemeKey({ quadrant: null, envRow: 'check' }), 'check_under');
+  assert.equal(selectMemeKey({ quadrant: null, envRow: null }), 'check_under');
 });
 
 test('self-check receipts, environment readout and Agent prompts follow the locked contract', () => {
