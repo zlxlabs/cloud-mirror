@@ -33,6 +33,23 @@ const CANARIES = [
   '</script><img onerror=alert(1)>',
 ];
 
+const landingHolder = require(path.join(ROOT, 'docs/landing.js')).sanitizeHolder;
+const localHolder = require(path.join(ROOT, 'docs/app.js')).sanitizeHolder;
+test('holder sanitization and receipt models', () => {
+  for (const sanitize of [landingHolder, localHolder]) {
+    assert.equal(sanitize(null), '');
+    assert.equal(sanitize('  A\n B\u007f  C  '), 'A B C');
+    assert.equal(sanitize('😀'.repeat(25)), '😀'.repeat(24));
+  }
+  const input = { type: 'report', kind: 'scan', report: examples.scan };
+  const empty = buildShareCardModel(input, rules);
+  assert.equal(renderShareMarkdown(empty).includes('持票人'), false);
+  const name = '<img onerror=alert(1)>';
+  const signed = buildShareCardModel(input, rules, name);
+  assert.equal(signed.holder, name);
+  assert.ok(renderShareMarkdown(signed).includes('持票人：' + name));
+});
+
 function assertNoCanary(text, label) {
   for (const needle of CANARIES) assert.equal(text.includes(needle), false, `${label} leaks ${needle}`);
 }

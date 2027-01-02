@@ -478,7 +478,11 @@
     return { ratio: displayRatio, partial, quadrant: row && column ? row + '_' + column : null };
   }
 
-  function safePass(clean, anthro, plan, verified) {
+  function sanitizeHolder(raw) {
+    return Array.from(String(raw ?? '').replace(/[\u0000-\u001f\u007f]/g, '').replace(/\s+/gu, ' ').trim()).slice(0, 24).join('');
+  }
+
+  function safePass(clean, anthro, plan, verified, holder = '') {
     const bill = billView(clean, plan);
     const usage = bill ? clean.tokenBill : null;
     const done = clean.anchors.filter((item) => clean.kind === 'scan' ? ['present', 'absent'].includes(item.status) : item.status !== 'INCOMPARABLE');
@@ -503,6 +507,7 @@
       lines: clean.profile === 'shameless' ? ['我查完了。Dario，轮到你了。'] : [] });
     return {
       isReceipt: true,
+      holder: sanitizeHolder(holder),
       verified: !!verified,
       kind: clean.kind,
       kindLabel: KIND_LABEL[clean.kind],
@@ -582,19 +587,20 @@
     };
   }
 
-  function buildShareCardModel(input, rules) {
+  function buildShareCardModel(input, rules, holder = '') {
     if (!input || !rules) throw new Error('buildShareCardModel requires input and rules');
     if (input.type === 'simulator') return simulatorShareModel(evaluateSimulator(rules, input.state));
     if (input.type === 'report' && (input.kind === 'scan' || input.kind === 'diff') && isPlainObject(input.report)) {
       const clean = sanitizeReportForShare(input.report, input.kind, rules);
       return input.detailed ? reportShareModel(clean, rules) :
-        safePass(clean, rules.vendors.anthropic, clean.tokenBill?.plan, false);
+        safePass(clean, rules.vendors.anthropic, clean.tokenBill?.plan, false, holder);
     }
     throw new Error('buildShareCardModel: unsupported input type');
   }
 
   function renderShareMarkdown(model) {
     var out = ['# ' + model.title, '', model.subtitle, ''];
+    if (model.holder) out.push('持票人：' + model.holder, '');
     if (model.warning) out.push('> **' + model.warning + '**', '');
     model.sections.forEach(function (section) {
       out.push('**' + section.heading + '**', '');
@@ -714,7 +720,14 @@
     // Header
     put('CLOUDMIRROR 云镜 · RISK CHECK', 25, 90, 120, red, 700, 610);
     put('CLAUDE 风控体检小票', 52, 90, 196, ink, 700, 610);
-    put(model.kindLabel + ' · ' + model.profileLabel, 23, 90, 242, muted, 500, 610);
+    put(model.kindLabel + ' · ' + model.profileLabel, 23, 90, 242, muted, 500, model.holder ? 300 : 610);
+    if (model.holder) {
+      var holderText = '持票人：' + model.holder;
+      setFont(20, 700);
+      while (ctx.measureText(holderText).width > 300) holderText = Array.from(holderText).slice(0, -1).join('');
+      if (holderText !== '持票人：' + model.holder) holderText = Array.from(holderText).slice(0, -1).join('') + '…';
+      put(holderText, 20, 405, 242, red, 700, 300);
+    }
 
     // Steel seal stamp
     var stampText = model.verified ? 'LOCAL VERIFIED' : 'UNVERIFIED';
@@ -1068,12 +1081,14 @@
     const plans = anthro.model_pricing.plans;
     let plan = bill?.plan;
     let detailed = false;
+    let holder = '';
     let model;
     const planButtons = el(doc, 'div', { className: 'plan-pills', role: 'group', 'aria-label': '月费档位' });
     const ratioText = el(doc, 'strong', { className: 'bill-ratio', 'aria-live': 'polite' });
     function updateCard() {
       const metrics = billView(clean, plan);
-      model = detailed ? reportShareModel(clean, rules) : safePass(clean, anthro, plan, verified);
+      model = detailed ? reportShareModel(clean, rules) : safePass(clean, anthro, plan, verified, holder);
+      if (detailed) model.holder = holder;
       if (bill) ratioText.textContent = '月费 $' + plan + ' · ' + metrics.ratio + (metrics.partial ? '（已计价部分）' : '');
       const grid = model.quadrants && el(doc, 'div', { className: 'quadrant-grid' }, [
         el(doc, 'div', { className: 'axis', text: '← 左：没吃回月费' }),
@@ -1085,6 +1100,7 @@
       ]);
       shareCard.replaceChildren(...[
         el(doc, 'div', { className: 'share-card-head' }, [el(doc, 'strong', { text: model.title }), el(doc, 'span', { className: 'stamp-text' + (model.verified ? ' is-verified' : ''), text: model.subtitle })]),
+        model.holder ? el(doc, 'p', { text: '持票人：' + model.holder }) : null,
         model.warning ? el(doc, 'p', { className: 'share-warning', text: model.warning }) : null,
         ...model.sections.map((section) => el(doc, 'div', { className: 'share-section' + (section.role ? ' is-' + section.role : '') }, [
           el(doc, 'strong', { text: section.heading }), ...section.lines.map((line) => el(doc, 'p', { text: line })),
@@ -1141,10 +1157,16 @@
       detailsToggle.textContent = detailed ? '切回发群安全版' : '切到自留明细版';
       updateCard();
     });
+    const holderInput = el(doc, 'input', { id: 'local-receipt-holder', type: 'text', maxlength: '24', autocomplete: 'off', placeholder: '填昵称或 @ID，仅本地出图，不上传' });
+    const updateHolder = () => { holder = sanitizeHolder(holderInput.value); updateCard(); };
+    holderInput.addEventListener('input', updateHolder);
+    holderInput.addEventListener('compositionend', updateHolder);
+    const holderLabel = el(doc, 'label', { className: 'holder-field', text: '小票署名（可选）' });
+    holderLabel.appendChild(holderInput);
     body.appendChild(el(doc, 'div', { className: 'share-grid' }, [shareCard, el(doc, 'div', { className: 'share-side' }, [
       el(doc, 'h3', { text: 'CLAUDE 风控体检小票' }),
       el(doc, 'p', { className: 'muted', text: '默认发群安全版：仅示风控粗粒度状态，没有国家、机房、进程、时间或会话明细。自留版不要外发。' }),
-      detailsToggle, shareActions, shareStatus, shareText,
+      detailsToggle, holderLabel, shareActions, shareStatus, shareText,
     ])]));
     if (bill) body.appendChild(el(doc, 'section', { className: 'panel bill-panel' }, [
       el(doc, 'p', { className: 'kicker', text: `锦上添花 · 近 ${bill.window} 天 · 本地 Claude Code` }),
@@ -1298,6 +1320,7 @@
       evaluateSimulator: evaluateSimulator,
       validateReportInput: validateReportInput,
       sanitizeReportForShare: sanitizeReportForShare,
+      sanitizeHolder: sanitizeHolder,
       buildShareCardModel: buildShareCardModel,
       renderShareMarkdown: renderShareMarkdown,
       MAX_REPORT_BYTES: MAX_REPORT_BYTES,

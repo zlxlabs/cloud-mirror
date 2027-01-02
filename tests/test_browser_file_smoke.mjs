@@ -510,6 +510,14 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     assert.match(await js(`document.querySelector('#run-terminal').innerText`), /--snapshot before\.json --profile intrusive[\s\S]*--diff before\.json --report-html cloudmirror-diff\.html[\s\S]*不可比/);
     await js(`document.querySelector('[data-run-tab="agent"]').click()`);
 
+    assert.deepEqual(await js(`(() => {
+      const input = document.querySelector('#receipt-holder');
+      input.focus(); input.value = '@zlx_测试'; input.dispatchEvent(new Event('input', { bubbles: true }));
+      const result = [document.activeElement === input, document.querySelector('.quiz-result').textContent.includes('持票人：@zlx_测试')];
+      input.value = ''; input.dispatchEvent(new Event('input', { bubbles: true }));
+      result.push(!document.querySelector('.quiz-result').textContent.includes('持票人：'));
+      return result;
+    })()`), [true, true, true]);
     // One-screen self-check: entry -> env -> plan -> usage (hidden for prospect/banned).
     const play = (plan, usage, env) => js(`(async () => {
       const stage = document.querySelector('#quiz-stage');
