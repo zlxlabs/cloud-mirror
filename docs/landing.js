@@ -24,9 +24,9 @@
   const UNSURE_LABEL = '我看不懂上面这些 / 不确定';
 
   const profileLines = {
-    friendly: ['只看语言、时区、会话修改时间；勾账单则加近 30 天用量数字。', '不碰对话正文，也不翻进程、端口、hosts 或硬件标识。', '脚本默认离线；若交给云端 Agent 读取输出，仍会进入模型商上下文。'],
-    intrusive: ['加查进程、端口、hosts 覆盖和本机标识。', '不打开对话，不改系统，不输出原始标识。', '脚本默认离线；自留明细别发群，敏感请改走终端离线跑。'],
-    shameless: ['让本地脚本对最近 30 天的对话做脱敏计数（类别与占比，不出原句）。', '不让 Agent 读原句；不输出对话、文件名或项目路径。', '账单开关随本档自动开启并锁定。'],
+    friendly: ['基础风控体检：只看语言、时区、会话修改时间；勾加餐则顺便算近 30 天用量。', '不碰对话正文，也不翻进程、端口、hosts 或硬件标识。', '脚本默认离线；若交给云端 Agent 读取输出，仍会进入模型商上下文。'],
+    intrusive: ['深度环境与换机自查：加查进程、端口、hosts 覆盖和本机 4 层标识。', '不打开对话，不改系统，不输出原始标识。', '脚本默认离线；自留明细别发群，敏感请改走终端离线跑。'],
+    shameless: ['本地对话语义脱敏自查：统计近 30 天对话类别与占比，不出原句。', '不让 Agent 读原句；不输出对话、文件名或项目路径。', '回本账单加餐随本档自动开启并锁定。'],
   };
 
   // Which reversed-sample software and ports illustrate each self-check toggle.
@@ -240,6 +240,7 @@
         line += char;
       }
       ctx.fillText(line, x, y);
+      return y + size * 1.4;
     };
     ctx.fillStyle = paper;
     ctx.fillRect(0, 0, 1080, 1440);
@@ -251,13 +252,13 @@
       ctx.beginPath(); ctx.moveTo(90, y); ctx.lineTo(990, y); ctx.stroke();
       ctx.setLineDash([]);
     };
-    text('CLOUDMIRROR 云镜 · SUBSCRIPTION CHECK', 28, 90, 125, red);
-    text('CLAUDE 订阅体检小票', 58, 90, 212);
+    text('CLOUDMIRROR 云镜 · RISK CHECK', 28, 90, 125, red);
+    text('CLAUDE 风控体检小票', 58, 90, 212);
     rule(250);
     if (meme?.complete && meme.naturalWidth) ctx.drawImage(meme, 90, 290, 360, 360);
     else { ctx.strokeRect(90, 290, 360, 360); text('梗图加载中', 30, 270, 478, ink, 200, 400); }
-    let ry = 342;
-    const putLine = (value, size, color = ink, weight = 700, gap = 16) => {
+    let ry = 338;
+    const putLine = (value, size, color = ink, weight = 700, gap = 14) => {
       ctx.fillStyle = color;
       ctx.font = `${weight} ${size}px ${font}`;
       let line = '';
@@ -272,19 +273,19 @@
       ctx.fillText(line, 490, ry);
       ry += size * 1.32 + gap;
     };
-    putLine(`状态：${model.ticket}`, 32, ink, 700, 12);
-    putLine(`回本：${model.paid}`, 32, ink, 700, 12);
-    putLine(model.environment, 30, ink, 600, 26);
+    putLine(model.environment, 30, ink, 700, 12);
+    putLine(`账号/套餐：${model.ticket}`, 29, ink, 600, 10);
+    putLine(`顺手算账：${model.paid}`, 28, ink, 500, 22);
     putLine(model.title, model.title.length > 8 ? 42 : 52, red, 800, 0);
     rule(700);
-    text(`「${model.quote}」`, 44, 90, 775, red);
-    text(model.note, 28, 90, 845, ink, 900, 500);
+    const quoteEndY = text(`「${model.quote}」`, 38, 90, 768, red, 900, 700);
+    text(model.note, 28, 90, Math.max(834, quoteEndY + 14), ink, 900, 500);
     text('上：环境清爽　下：环境显眼　｜　← 左：没吃回月费　右：吃回月费 →', 24, 90, 932, ink, 900, 500);
     QUADRANT_ORDER.forEach((key, i) => {
       const x = 90 + i % 2 * 450, y = 955 + Math.floor(i / 2) * 112, hit = key === model.stampedKey;
       if (hit) { ctx.fillStyle = red; ctx.fillRect(x, y, 450, 112); }
       ctx.strokeRect(x, y, 450, 112);
-      text((hit ? '印 · ' : '') + quadrants[key], 32, x + 18, y + 70, hit ? paper : ink, 414);
+      text((hit ? '✓ ' : '') + quadrants[key], 32, x + 18, y + 70, hit ? paper : ink, 414);
     });
     rule(1196);
     text('Dario = Claude 母公司 Anthropic CEO', 24, 90, 1246, ink, 700, 500);
@@ -602,7 +603,7 @@
       darioNote.textContent = '注：Dario = Claude 母公司 Anthropic CEO（以下梗图纯属娱乐）。';
       const ticket = doc.createElement('p');
       ticket.className = 'ticket-eyebrow';
-      ticket.textContent = `${model.ticket} · ${model.paid} · ${model.environment}`;
+      ticket.textContent = `${model.environment} · ${model.ticket} · 顺手算账：${model.paid}`;
       const quote = doc.createElement('blockquote');
       quote.textContent = model.quote;
       const note = doc.createElement('p');
@@ -624,7 +625,7 @@
       matrix.append(axis('← 左：没吃回月费'), axis('右：吃回月费 →', 'axis axis-end'));
       for (const key of QUADRANT_ORDER) {
         const cell = doc.createElement('div');
-        cell.textContent = (key === model.stampedKey ? '印 · ' : '') + quadrants[key];
+        cell.textContent = (key === model.stampedKey ? '✓ ' : '') + quadrants[key];
         if (key === model.stampedKey) cell.className = 'stamped';
         matrix.append(cell);
       }
@@ -634,7 +635,7 @@
       const cta = doc.createElement('a');
       cta.className = 'btn ticket-button';
       cta.href = '#agent-copy';
-      cta.textContent = model.usd ? `去 03 算真实美元账单（按 $${model.usd}/月） ↓` : '去 03 用本机只读脚本实测 ↓';
+      cta.textContent = model.usd ? `去 03 跑本机风控体检 / 换机对比（顺带算 $${model.usd}/月） ↓` : '去 03 跑本机风控体检 / 换机对比 ↓';
       cta.addEventListener('click', () => {
         const select = doc.getElementById('bill-plan');
         if (select && model.usd) {
@@ -670,7 +671,7 @@
       const imageWrap = doc.createElement('figure');
       imageWrap.className = 'receipt-preview';
       const image = doc.createElement('img');
-      image.alt = 'CLAUDE 订阅体检小票';
+      image.alt = 'CLAUDE 风控体检小票';
       image.src = png;
       imageWrap.append(image);
       wrap.append(side, imageWrap, copyArea, feedback);
@@ -692,28 +693,31 @@
       }
       readoutBox.append(title, list);
       const isSpecial = !!SPECIAL_PLANS[state.plan];
-      const planButtons = [
-        ...Object.entries(plans).map(([name, usd]) => choice(`${name} $${usd}/月`, name === state.plan, () => { state.plan = name; })),
-        ...Object.entries(SPECIAL_PLANS).map(([id, spec]) => choice(spec.label, id === state.plan, () => { state.plan = id; })),
-      ];
-      const usageGroup = group(isSpecial ? '用量体感（观望 / 被封状态无需选）' : '用量体感', USAGES.map((item) => choice(item.label, !isSpecial && item.key === state.usage, () => { state.usage = item.key; }, { disabled: isSpecial })));
-      const env = group('环境：以下哪些你电脑上有？（可多选，看不懂直接勾最后一项）', [
+      const entryGroup = group('① 你主要从哪里用 Claude？', Object.entries(ENTRIES).map(([id, item]) => choice(item.label, id === state.entry, () => { state.entry = id; })));
+      entryGroup.dataset.quizBlock = 'entry';
+      const env = group('② 环境风控线索：以下哪些你电脑上有？（可多选，看不懂直接勾最后一项）', [
         ...ENV_TOGGLES.map((id) => {
           const toggle = anthro.simulator.toggles.find((item) => item.id === id);
           return choice(toggle.label + (ENV_EXAMPLES[id] || ''), state.env.has(id), () => { state.env.has(id) ? state.env.delete(id) : state.env.add(id); });
         }),
         choice(UNSURE_LABEL, state.env.has(UNSURE_ID), () => { state.env.has(UNSURE_ID) ? state.env.delete(UNSURE_ID) : state.env.add(UNSURE_ID); }, { className: 'btn-unsure' }),
       ]);
+      env.dataset.quizBlock = 'env';
       env.lastChild.classList.add('env');
-      const note = document.createElement('p');
+      const note = doc.createElement('p');
       note.className = 'env-note';
       note.textContent = '勾 0–1 类已知项＝环境清爽，2 类及以上＝环境显眼；勾选「看不懂 / 不确定」且已知项 ≤1 时判为「环境未知」，绝不误判清爽。';
       env.append(note);
-      stage.replaceChildren(
-        group('套餐或当前状态', planButtons),
-        usageGroup,
-        group('你主要从哪里用 Claude？', Object.entries(ENTRIES).map(([id, item]) => choice(item.label, id === state.entry, () => { state.entry = id; }))),
-        env, readoutBox);
+      const planButtons = [
+        ...Object.entries(plans).map(([name, usd]) => choice(`${name} $${usd}/月`, name === state.plan, () => { state.plan = name; })),
+        ...Object.entries(SPECIAL_PLANS).map(([id, spec]) => choice(spec.label, id === state.plan, () => { state.plan = id; })),
+      ];
+      const planGroup = group('③ 当前账号状态或订阅档位', planButtons);
+      planGroup.dataset.quizBlock = 'plan';
+      const usageGroup = group('④ 顺便看看：用量体感（锦上添花，决定小票左右象限）', USAGES.map((item) => choice(item.label, !isSpecial && item.key === state.usage, () => { state.usage = item.key; }, { disabled: isSpecial })));
+      usageGroup.dataset.quizBlock = 'usage';
+      usageGroup.hidden = isSpecial;
+      stage.replaceChildren(entryGroup, env, planGroup, usageGroup, readoutBox);
       stage.append(result());
       stage.dataset.quadrant = model.key;
       repaint();
@@ -759,8 +763,8 @@
       prompt.value = agentPrompt(id, flags);
       byId('agent-boundaries').replaceChildren(...profileLines[id].map((line) => el('li', line)));
       byId('opt-network-note').textContent = flags.network ? '已勾：去掉 --offline，访问 5 个公开端点；远端会看到你的出口 IP' : '默认不勾：指令带 --offline，全程 0 联网';
-      byId('opt-bill-note').textContent = flags.bill ? `已勾：追加 --token-bill --plan-usd ${flags.planUsd}；只读本机 .jsonl 用量数字，不含网页/手机` : '已取消：不加账单开关';
-      byId('bill-plan-note').textContent = locked ? '第三档固定开启账单' : '随账单开关一起生效';
+      byId('opt-bill-note').textContent = flags.bill ? `可选加餐，已勾：追加 --token-bill --plan-usd ${flags.planUsd}；只读本机 .jsonl 用量数字，不含网页/手机` : '已取消：不加账单开关（可随时再勾）';
+      byId('bill-plan-note').textContent = locked ? '第三档固定开启账单加餐' : '仅在开启回本账单加餐时生效';
       status.textContent = '';
     }
     for (const id of ['.profile-choices', '.opt-choices']) doc.querySelector(id).addEventListener('change', updateProfile);

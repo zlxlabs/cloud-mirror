@@ -3,11 +3,11 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>CloudMirror 云镜 · 你的 Claude 月费吃回本了吗？顺手查清本机与网络风控线索</title>
-<meta name="description" content="免费开源的只读自查工具：按本机记录估算近 30 天 Claude 月费吃回本没，看清电脑和网络留下了哪些风控线索，支持换机前后对比。不预测封号，不上传数据。">
+<title>CloudMirror 云镜 · 你的 Claude 环境，容易触发风控吗？顺带算清月费回本</title>
+<meta name="description" content="免费开源的只读自查工具：对照公开风控线索自查本机与换机残留，支持 4 层标识换机前后对比，顺便算算近 30 天月费吃回本没有。不预测封号，不上传数据。">
 <link rel="canonical" href="https://cloudmirror.zlxlabs.com/">
-<meta property="og:title" content="CloudMirror 云镜 · 你的 Claude 月费吃回本了吗？">
-<meta property="og:description" content="免费开源、只读自查：10 秒尝鲜小票、本机 30 天回本账单与换机前后对比。不预测封号，不上传数据。">
+<meta property="og:title" content="CloudMirror 云镜 · 你的 Claude 环境，容易触发风控吗？">
+<meta property="og:description" content="免费开源、只读自查：10 秒风控快测、换机前后对比，顺便算算月费吃回本没有。不预测封号，不上传数据。">
 <meta property="og:url" content="https://cloudmirror.zlxlabs.com/">
 <meta property="og:image" content="https://cloudmirror.zlxlabs.com/og-card.png">
 <meta property="og:type" content="website">
@@ -24,7 +24,7 @@
 <header class="landing-nav wrap">
   <a class="landing-brand" href="#main"><span aria-hidden="true">云</span> CloudMirror 云镜</a>
   <nav aria-label="页面导航">
-    <a href="#quiz">10 秒自测</a><a href="#agent-copy">本机实测</a><a href="#lab">证据考据</a><a href="#articles">读原文</a>
+    <a href="#quiz">10 秒风控快测</a><a href="#agent-copy">本机实测</a><a href="#lab">证据考据</a><a href="#articles">读原文</a>
     <a href="https://github.com/zlxlabs/cloud-mirror">GitHub ★ Star</a>
   </nav>
 </header>
@@ -33,29 +33,33 @@
     <div class="hero-grid">
       <div class="hero-copy">
         <p class="scene-index">01 / 先看懂</p>
-        <h1 id="hero-title">你的 Claude 月费<br>吃回本了吗？<span>顺手看清电脑和网络留下了哪些风控线索。</span></h1>
-        <p class="hero-lead"><strong>CloudMirror（云镜）是免费、开源、只读的本机自查工具</strong>：估算你近 30 天用量值多少钱，列出本机与网络线索，并支持换机前后对比。不预测封号、不上传数据；旧版桌面 185 项检查已于 2026-12-27 停采，证据见第 04 区。</p>
+        <h1 id="hero-title">你的 Claude 环境，<br>容易触发风控吗？<span>对照公开风控线索自查本机与换机残留，顺便算算月费吃回本没有。</span></h1>
+        <p class="hero-lead"><strong>CloudMirror（云镜）是免费、开源、只读的本机风控自查工具</strong>：对照公开线索看清电脑和网络留下了哪些信号，支持 4 层标识换机前后对比，顺便估算近 30 天用量值多少钱。不预测封号、不上传数据；旧版桌面 185 项检查已于 2026-12-27 停采，证据见第 04 区。</p>
         <div class="hero-links">
-          <a class="btn btn-primary" href="#quiz">10 秒自测，拿张小票 ↓</a>
-          <a class="btn" href="#agent-copy">去 03 算真实回本账单</a>
+          <a class="btn btn-primary" href="#quiz">10 秒风控快测，拿张小票 ↓</a>
+          <a class="btn" href="#agent-copy">去 03 跑本机体检 / 换机对比</a>
         </div>
         <p class="small muted hero-dev-jump">开发者？<a href="#lab">直达证据考据与软件字典 (#lab) ↓</a></p>
       </div>
       <aside class="hero-sample" aria-label="脱敏实测小票示例预览">
         <div class="sample-head">
-          <span class="sample-eyebrow">CLOUDMIRROR 云镜 · LOCAL RECEIPT</span>
+          <span class="sample-eyebrow">CLOUDMIRROR 云镜 · RISK CHECK</span>
           <span class="sample-badge">示例数据</span>
         </div>
-        <p class="sample-title">CLAUDE 订阅体检小票 · 本机实测版</p>
+        <p class="sample-title">CLAUDE 风控体检小票 · 本机实测版</p>
         <p class="sample-stamp">LOCAL VERIFIED · 本机实测钢印（示例）</p>
-        <div class="sample-bill">
-          <small>近 30 天估算 · 本机可读 API 等值</small>
-          <div class="sample-bill-row">
-            <strong>$180.00</strong>
-            <span>月费 $200<br><b>0.9× 回本</b></span>
+        <div class="sample-risk">
+          <small>本机风控体检摘要 · 粗粒度脱敏</small>
+          <div class="sample-risk-row">
+            <strong>完成核查 9 项</strong>
+            <span>环境显眼（示例）<br><b>支持 4 层标识换机对比</b></span>
           </div>
+          <p class="sample-risk-meta">档位：隐私友好型 · 不带国家/机房/进程/路径明细</p>
         </div>
-        <p class="sample-meta">档位：隐私友好型 · 完成核查 9 项 · 不带环境明细</p>
+        <div class="sample-bill-mini">
+          <span class="sample-bill-label">顺手算账（加餐）：近 30 天估算</span>
+          <span class="sample-bill-val"><strong>$180.00</strong> · 月费 $200 · <b>0.9×</b></span>
+        </div>
         <p class="sample-quadrant">示例象限印章：<strong>Dario 天使投资人</strong></p>
         <p class="sample-foot">示例数值，非你本人结果。<a href="#agent-copy">去 03 跑出你的 1080×1440 PNG ↓</a></p>
       </aside>
@@ -70,17 +74,17 @@
 
   <section id="quiz" class="scene" aria-labelledby="quiz-title">
     <span id="simulator" class="anchor-alias"></span>
-    <p class="scene-index">02 / 10 秒尝鲜自测</p>
-    <h2 id="quiz-title">一屏选完，先拿一张梗图小票</h2>
-    <p>不用交账号、不读你电脑、不写进网址。勾选只留在内存里，选完立刻给出针对性避坑建议；想看真实美元账单请去第 03 区。</p>
+    <p class="scene-index">02 / 10 秒风控快测</p>
+    <h2 id="quiz-title">一屏选完，先看清风险线索再拿梗图小票</h2>
+    <p>不用交账号、不读你电脑、不写进网址。勾选只留在内存里，先看入口与本机的风控线索和避坑建议；用量体感只是锦上添花，想跑真实体检请去第 03 区。</p>
     <div id="quiz-stage" class="quiz-stage paper"></div>
     <noscript>自测与小票需打开 JavaScript；下方命令与证据仍可阅读。</noscript>
   </section>
 
   <section id="agent-copy" class="scene" aria-labelledby="agent-title">
     <span id="report" class="anchor-alias"></span>
-    <p class="scene-index">03 / 本机真数据实测</p>
-    <h2 id="agent-title">两种跑法，拿到你的真实 1080×1440 小票</h2>
+    <p class="scene-index">03 / 本机风控实测</p>
+    <h2 id="agent-title">两种跑法，拿到你的真实 1080×1440 风控体检小票</h2>
     <p>不上传报告、不改系统，结果留在你电脑的 <code>cloudmirror-local.html</code> 里（0 统计、0 外网请求）。</p>
     <div class="tabs run-tabs" role="tablist" aria-label="本机实测方式">
       <button class="tab is-active" role="tab" aria-selected="true" aria-controls="run-agent" id="tab-run-agent" data-run-tab="agent" type="button">给 Agent 一键跑</button>
@@ -91,18 +95,18 @@
       <p class="callout trust-warning"><strong>信任边界提醒：</strong>脚本默认带 <code>--offline</code>，全程 0 联网；但如果你让云端 Agent 读取扫描结果或终端输出，内容仍会进入模型商上下文。敏感情境或刚被封号，请切到「自己终端离线跑」。</p>
       <div class="agent-grid">
         <div class="agent-options-col">
-          <p class="ticket-eyebrow">按目的选一档 / AGENT TICKET</p>
+          <p class="ticket-eyebrow">按排查深度选一档 / AGENT TICKET</p>
           <fieldset class="choices profile-choices">
-            <legend class="sr-only">本机自查档位</legend>
-            <label><input type="radio" name="agent-profile" value="friendly" checked><span><b>① 基础体检 + 回本账单（推荐）</b><small>只看语言、时区和会话修改时间，加近 30 天用量折算；不碰对话正文，也不翻进程/端口</small></span></label>
-            <label><input type="radio" name="agent-profile" value="intrusive"><span><b>② 完整设备与环境清单</b><small>再加进程、端口、hosts 覆盖和本机标识；不打开对话，不改系统</small></span></label>
-            <label><input type="radio" name="agent-profile" value="shameless"><span><b>③ 附加本地对话脱敏计数（含博客“臭不要脸型”）</b><small>让本地脚本统计近 30 天对话类别与占比，不出原句；不让 Agent 读原句</small></span></label>
+            <legend class="sr-only">本机风控自查档位</legend>
+            <label><input type="radio" name="agent-profile" value="friendly" checked><span><b>① 基础风控体检（推荐）</b><small>只看语言、时区和会话修改时间；不碰对话正文，也不翻进程、端口或硬件标识</small></span></label>
+            <label><input type="radio" name="agent-profile" value="intrusive"><span><b>② 深度环境与换机自查</b><small>加查进程、端口、hosts 覆盖和本机 4 层标识（换机对比推荐）；不打开对话，不改系统</small></span></label>
+            <label><input type="radio" name="agent-profile" value="shameless"><span><b>③ 本地对话语义脱敏自查（含博客“臭不要脸型”）</b><small>让本地脚本统计近 30 天对话类别与占比，不出原句；不让 Agent 读原句</small></span></label>
           </fieldset>
           <fieldset class="choices opt-choices">
             <legend class="sr-only">可选项</legend>
-            <label><input type="checkbox" id="opt-bill" checked><span><b>顺便算近 30 天 Claude Code 回本账单</b><small id="opt-bill-note">默认已勾：追加 --token-bill --plan-usd 200；只读本机 .jsonl 用量数字，不含网页/手机</small></span></label>
-            <label><input type="checkbox" id="opt-network"><span><b>顺便查 5 项匿名出口网络</b><small id="opt-network-note">默认不勾：指令带 --offline，全程 0 联网</small></span></label>
-            <label class="plan-select"><span><b>账单按哪档月费算</b><small id="bill-plan-note">随账单开关一起生效</small><select id="bill-plan" aria-label="账单月费档位"></select></span></label>
+            <label><input type="checkbox" id="opt-network"><span><b>顺便查 5 项匿名出口网络（排查地区/时区冲突与代理分流）</b><small id="opt-network-note">默认不勾：指令带 --offline，全程 0 联网</small></span></label>
+            <label><input type="checkbox" id="opt-bill" checked><span><b>锦上添花：顺便算近 30 天 Claude Code 回本账单</b><small id="opt-bill-note">可选加餐，默认已勾：追加 --token-bill --plan-usd 200；只读本机 .jsonl 用量数字，不含网页/手机</small></span></label>
+            <label class="plan-select"><span><b>加餐账单按哪档月费算</b><small id="bill-plan-note">仅在开启回本账单加餐时生效</small><select id="bill-plan" aria-label="账单月费档位"></select></span></label>
           </fieldset>
         </div>
         <div class="agent-prompt-col">
@@ -120,7 +124,7 @@
       <p class="ticket-eyebrow">纯本地执行 / OFFLINE TERMINAL</p>
       <p>克隆仓库后直接在本机终端运行，全程不经过任何云端 Agent，报告只在你硬盘上打开。</p>
       <div class="term-block">
-        <h3>1. 单次本机实测（含 30 天回本账单，0 联网）</h3>
+        <h3>1. 单次本机风控实测（0 联网，顺带算 30 天回本账单）</h3>
         <pre class="cli"><code id="cmd-single">python3 scripts/client_check.py --scan --offline --token-bill --report-html cloudmirror-local.html</code></pre>
         <div class="term-actions">
           <button class="btn copy-cmd" type="button" data-copy-target="cmd-single">复制单次实测命令</button>
@@ -128,8 +132,8 @@
         </div>
       </div>
       <div class="term-block">
-        <h3>2. 换机 / 清缓存前后对比（生成五态验身单）</h3>
-        <pre class="cli"><code id="cmd-diff">python3 scripts/client_check.py --snapshot before.json
+        <h3>2. 换机 / 清缓存前后对比（采集 4 层标识，生成五态验身单）</h3>
+        <pre class="cli"><code id="cmd-diff">python3 scripts/client_check.py --snapshot before.json --profile intrusive
 python3 scripts/client_check.py --diff before.json --report-html cloudmirror-diff.html</code></pre>
         <div class="term-actions">
           <button class="btn copy-cmd" type="button" data-copy-target="cmd-diff">复制前后对比命令</button>
@@ -199,10 +203,10 @@ python3 scripts/client_check.py --diff before.json --report-html cloudmirror-dif
   </section>
 </main>
 <footer class="wrap landing-footer">本公开页含无 Cookie 匿名访问统计（A7s）；通过脚本生成的本机离线报告零统计、零外网请求。小票与称号纯属娱乐，不代表账号状态。</footer>
-<dialog id="receipt-dialog" aria-label="结账小票预览">
+<dialog id="receipt-dialog" aria-label="风控体检小票预览">
   <form method="dialog"><button class="btn">关闭</button></form>
   <p>微信里长按图片 → 保存到手机</p>
-  <img id="receipt-image" alt="CLAUDE 订阅体检小票">
+  <img id="receipt-image" alt="CLAUDE 风控体检小票">
 </dialog>
 </body>
 </html>

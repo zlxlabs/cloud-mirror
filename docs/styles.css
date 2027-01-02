@@ -273,12 +273,14 @@ li { margin: 0 0 6px; }
 .plan-pills .btn[aria-pressed="true"] { border-color: var(--rust); background: #f5e2d2; color: #762314; }
 .offline .wrap { max-width: 960px; }
 .offline .report-head h2 { font-size: clamp(1.7rem, 4vw, 2.6rem); }
-.bill-panel { margin-bottom: 18px; }
+.bill-panel { margin-top: 18px; margin-bottom: 18px; }
 .bill-ratio, .stamp-text { color: var(--rust); }
 .plan-pills { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
 .plan-pills .btn { border-radius: 99px; }
 .offline .share-card-head > strong { font-size: 1.22rem; }
 .offline .share-section p { margin: 0; }
+.offline .share-section.is-risk { border-left: 4px solid var(--rust); padding: 8px 12px; background: #fffdf7; border-top: 1px solid #d5c6ae; border-right: 1px solid #d5c6ae; border-bottom: 1px solid #d5c6ae; }
+.offline .share-section.is-bill { padding: 7px 10px; background: #f2e8d4; border: 1px dashed #b5a48b; font-size: .9rem; }
 .stamp-text { font-weight: 800; }
 .stamp-text.is-verified { border: 1.5px solid var(--rust); padding: 2px 8px; border-radius: 3px; background: rgba(165, 50, 33, 0.07); font-size: .82rem; }
 .quadrant-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; background: #b5a48b; border: 1px solid #b5a48b; margin: 10px 0; }
