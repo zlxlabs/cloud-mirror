@@ -1194,10 +1194,7 @@
       regionInput.checked = true;
       regionInput.addEventListener('change', () => { regionOn = regionInput.checked; updateCard(); });
       return h('label', 'region-toggle', 0, [
-        regionInput, h('span', 0, 0, [
-          '小票印上出口地区称呼（不含 IP）',
-          h('small', 'region-hint-inline', '公开发群/X 可一键隐藏'),
-        ]),
+        regionInput, h('span', 0, '小票印上出口地区称呼（不含 IP）'),
       ]);
     })() : null;
     const localFlags = h('div', 'local-flags', 0, [

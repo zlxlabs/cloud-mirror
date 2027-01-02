@@ -730,18 +730,14 @@
       holderField.append(holderInput);
       holderRow.append(holderField, reshuffle);
       const regionLabel = mk('p', 'region-label', '你在假装自己是哪国朋友？（小票顶部玩梗）');
-      const regionHint = mk('p', 'region-hint', '公开发 X 或介意地区玩梗可一键隐藏；只有真实勾选 2 项以上冲突线索才会判穿帮（未答环境题绝不穿帮）。');
       const regionWrap = mk('div', 'region-picks');
       regionWrap.setAttribute('role', 'group');
       regionWrap.setAttribute('aria-label', regionLabel.textContent);
       for (const [id, name] of REGION_PICKS) regionWrap.append(choice(name, state.region === id, () => { state.region = id; }));
       regionWrap.append(choice('不显示', state.region === 'off', () => { state.region = 'off'; }));
-      const hideRegionBtn = choice(state.region === 'off' ? '恢复地区玩梗' : '隐藏地区（发 X/朋友圈推荐）', state.region === 'off', () => {
-        state.region = state.region === 'off' ? 'SG' : 'off';
-      }, { className: 'region-quick-hide' });
       const quickBar = mk('div', 'holder-row region-quick-hide-wrap');
-      quickBar.append(reshuffle, hideRegionBtn);
-      side.append(headRow, chips, quote, note, darioNote, adviceBox, regionLabel, regionHint, regionWrap, holderField, quickBar, holderSummary, actions, actionStatus, captionFallback, ctaWrap, disclaimer);
+      quickBar.append(reshuffle);
+      side.append(headRow, chips, quote, note, darioNote, adviceBox, regionLabel, regionWrap, holderField, quickBar, holderSummary, actions, actionStatus, captionFallback, ctaWrap, disclaimer);
       const imageWrap = mk('figure', 'receipt-preview');
       if (model.isExample) imageWrap.append(mk('p', 'sample-hint', '示例小票 · 点左侧选完生成你的小票'));
       const image = mk('img');

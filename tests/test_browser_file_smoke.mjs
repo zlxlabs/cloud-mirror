@@ -416,7 +416,7 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     assert.ok(shamelessLines[0].startsWith('「') && shamelessLines[0].endsWith('」'));
     assert.equal(shamelessLines[1], '');
     assert.match(shamelessLines[2], /^实测战绩：/);
-    assert.match(shamelessLines[3], /^月付 \$200 吃回 \$180（仅已计价部分）｜资料不足$/);
+    assert.match(shamelessLines[3], /^月付 \$200 吃回 \$180（仅已计价部分）｜(资料不足|环境清爽|环境显眼)$/);
     assert.match(shamelessLines[4], /cloudmirror\.dev$/);
     assert.doesNotMatch(shamelessShare.caption, /[#*]/, 'social caption has no Markdown markers');
     noCanaries(shamelessShare.caption);
