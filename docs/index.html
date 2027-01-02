@@ -77,8 +77,8 @@
   <section id="agent-copy" class="scene" aria-labelledby="agent-title">
     <span id="report" class="anchor-alias"></span>
     <p class="scene-index">03 / 本机风控实测</p>
-    <h2 id="agent-title">一键发给 Agent，拿到你的真实 1080×1440 风控体检小票</h2>
-    <p>选好档位，复制给 Claude Code / Codex / Cursor。不上传报告、不改系统，结果留在你电脑的 <code>cloudmirror-local.html</code>。</p>
+    <h2 id="agent-title">一键发给 Agent，拿到你的真实风控体检小票</h2>
+    <p>选好档位，复制给你的 Agent（如 Claude Code、Codex、Antigravity、Grok、Cursor、Kimi Code、WorkBuddy 等）。不上传报告、不改系统，结果留在你电脑的 <code>cloudmirror-local.html</code>。</p>
     <div class="run-panel is-active paper agent-paper" id="run-agent">
       <p class="callout trust-warning"><strong>信任边界提醒：</strong>默认跑全链路联网体检。若让云端 Agent 读取扫描结果或终端输出，内容仍会进入模型商上下文。敏感情境请取消下方「出口网络」勾选，指令会带回 <code>--offline</code>。</p>
       <div class="agent-grid">
@@ -86,9 +86,9 @@
           <p class="ticket-eyebrow">按排查深度选一档 / AGENT TICKET</p>
           <fieldset class="choices profile-choices">
             <legend class="sr-only">本机风控自查档位</legend>
-            <label><input type="radio" name="agent-profile" value="friendly"><span><b>① 基础风控体检</b><small>只看语言、时区和会话修改时间；不碰对话正文，也不翻进程、端口或硬件标识</small></span></label>
-            <label><input type="radio" name="agent-profile" value="intrusive" checked><span><b>② 深度环境与出口全链路体检（推荐，出完整象限小票）</b><small>加查进程、端口、hosts 覆盖和本机 4 层标识；不打开对话，不改系统</small></span></label>
-            <label><input type="radio" name="agent-profile" value="shameless"><span><b>③ 本地对话语义脱敏自查（含博客“臭不要脸型”）</b><small>让本地脚本统计近 30 天对话类别与占比，不出原句；不让 Agent 读原句</small></span></label>
+            <label><input type="radio" name="agent-profile" value="friendly"><span><b>① 隐私友好型（基础风控体检）</b><small>只读系统语言/时区、Claude 遥测开关状态与近 30 天本地会话时间节奏（勾选下方加餐则另查匿名出口网络与用量数字）；不读进程、端口、hosts、根证书、硬件/网关标识，也不碰对话正文。</small></span></label>
+            <label><input type="radio" name="agent-profile" value="intrusive" checked><span><b>② 隐私侵入型（推荐，深度环境与出口全链路体检）</b><small>对标去年 12 月旧版桌面反欺诈测试探针（官方称已停采，但难保未来是否重来）。在友好型基础上加读运行进程、监听端口、hosts、自定义根证书、DNS/虚拟化/电池/SSH/Mac 销售地区及本机 4 层标识（只出不可逆哈希摘要，不吐原始硬件码）；仍不打开任何对话正文。</small></span></label>
+            <label><input type="radio" name="agent-profile" value="shameless"><span><b>③ 臭不要脸型（本地对话语义脱敏自查）</b><small>在侵入型基础上由本地脚本扫描近 30 天 Claude Code 会话正文，纯本地统计中文占比与本土业务上下文类别计数，并自动开启回本账单；只输出脱敏计数与占比，严禁输出对话原句、文件名或项目路径。</small></span></label>
           </fieldset>
           <fieldset class="choices opt-choices">
             <legend class="sr-only">可选项</legend>
@@ -103,7 +103,7 @@
           <ul id="agent-boundaries" class="boundaries"></ul>
           <label class="sr-only" for="agent-prompt">完整 Agent 指令</label>
           <textarea id="agent-prompt" class="copy-text" readonly rows="10"></textarea>
-          <button id="copy-agent" class="btn ticket-button" type="button">一键复制，发给你的 Claude Code / Codex / Cursor</button>
+          <button id="copy-agent" class="btn ticket-button" type="button">一键复制，发给你的 Agent</button>
           <p id="agent-feedback" class="small copy-feedback" role="status"></p>
           <p class="small muted phone-tip">手机上可先发给微信文件传输助手，回电脑丢给 Agent。</p>
         </div>

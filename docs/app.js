@@ -482,14 +482,14 @@
   function computePowerTier(ratio) {
     var n = Number(ratio), r = isFinite(n) && n > 0 ? n : 0;
     var raw = [
-      '0.3|纯纯慈善家|钱按月扣，风扇没转。~这月吃灰。~花钱买安慰。|别问，问就是又给资本主义做贡献了。~活没干。~显眼没用。',
-      '1|Dario 续费股东|每月准时打款还没用够本，Dario 做梦都能笑醒。~还差一口气。~算力没用完。|钱交了活没干。~没回本。~纯凑融资。',
-      '3|算力斗师 · 刚回本|刚把月费吃回来。~勉强没亏。~环境干净。|能活一天算一天。~先回个本。~好歹回本。',
-      '6|算力斗王 · 狠薅一笔|干出 3 倍起。~花小钱办大事。~环境干净。|显眼好几倍。~红线狠薅。~装兜。',
-      '12|算力斗皇 · 机房冒烟|花两百干出上两千刀。~六倍起步。~风扇直升机。|脚踩红线。~上千刀。~冒烟。',
-      '25|算力斗宗强者 · 恐怖如斯|斗宗强者恐怖如斯。~十几倍。~几千刀。|斗宗强者红线上蹦迪。~勤备份。~干穿机柜。',
-      '50|算力斗尊 · 机房终结者|电表倒转。~算力拉满。~Dario 失眠。|几十倍。~干穿电表。~往死里造。',
-      'inf|算力斗帝 · 恐怖如斯|Dario 提着网线钳赶来。~调度拉闸。~吃穿机房。|斗帝红线蹦迪。~拔网线。~烧穿机房。',
+      '0.3|Lv.0 慈善家|钱按月扣，风扇没转。~这月吃灰。~花钱买安慰。|别问，问就是又给资本主义做贡献了。~活没干。~显眼没用。',
+      '1|Lv.1 续费股东|每月准时打款还没用够本，Dario 做梦都能笑醒。~还差一口气。~算力没用完。|钱交了活没干。~没回本。~纯凑融资。',
+      '3|Lv.2 回本新手|刚把月费吃回来。~勉强没亏。~环境干净。|能活一天算一天。~先回个本。~好歹回本。',
+      '6|Lv.3 羊毛老手|干出 3 倍起。~花小钱办大事。~环境干净。|显眼好几倍。~红线狠薅。~装兜。',
+      '12|Lv.4 烧卡大户|花两百干出上两千刀。~六倍起步。~风扇直升机。|脚踩红线。~上千刀。~冒烟。',
+      '25|Lv.5 显卡杀手|斗宗强者恐怖如斯。~十几倍。~几千刀。|红线上蹦迪，勤备份。~十几倍别浪。~干穿机柜。',
+      '50|Lv.6 羊毛王者|电表倒转。~算力拉满。~Dario 失眠。|几十倍。~干穿电表。~往死里造。',
+      'inf|Lv.7 机房终结者|Dario 提着网线钳赶来。~调度拉闸。~吃穿机房。|红线极限蹦迪。~拔网线。~烧穿机房。',
     ];
     var hit = raw.map(function (line) { return line.split('|'); }).filter(function (row) { return row[0] === 'inf' || r < Number(row[0]); })[0];
     return { name: hit[1], ratio: r, calm: hit[2].split('~'), loud: hit[3].split('~') };
@@ -700,12 +700,26 @@
   function wrapText(context, text, maxWidth) {
     var lines = [];
     var current = '';
-    for (var i = 0; i < text.length; i += 1) {
-      var ch = text[i];
-      if (ch === '\n') { lines.push(current); current = ''; continue; }
-      if (current && context.measureText(current + ch).width > maxWidth) { lines.push(current); current = ch; } else { current += ch; }
+    var tokens = String(text).match(/\$[\d.,]+(?:\/月)?|[A-Za-z0-9._%+-]+|\s|\S/g) || [''];
+    for (var i = 0; i < tokens.length; i += 1) {
+      var tok = tokens[i];
+      if (tok === '\n') { lines.push(current); current = ''; continue; }
+      if (!current && tok === ' ') continue;
+      if (current && context.measureText(current + tok).width > maxWidth) {
+        lines.push(current.trimEnd());
+        current = tok === ' ' ? '' : tok;
+      } else current += tok;
+      if (context.measureText(current).width > maxWidth) {
+        var chunk = '';
+        for (var j = 0; j < current.length; j += 1) {
+          var ch = current[j];
+          if (chunk && context.measureText(chunk + ch).width > maxWidth) { lines.push(chunk); chunk = ch; }
+          else chunk += ch;
+        }
+        current = chunk;
+      }
     }
-    lines.push(current);
+    if (current || !lines.length) lines.push(current);
     return lines;
   }
 
@@ -1250,7 +1264,7 @@
     const quoteButton = el(doc, 'button', { type: 'button', className: 'btn', text: '🎲 换一句吐槽', onClick: () => { quoteIndex += 1; updateCard(); } });
     const exportButton = (label, handler) => el(doc, 'button', { type: 'button', className: 'btn', text: label, onClick: handler });
     shareActions.append(
-      exportButton('下载 PNG', () => actions.downloadPng(model, 'dario-local-pass.png')),
+      exportButton('下载小票图片', () => actions.downloadPng(model, 'dario-local-pass.png')),
       exportButton('微信预览（长按保存转发）', () => actions.previewPng(model)),
       exportButton('复制 Markdown', async () => {
         const snapshot = model;

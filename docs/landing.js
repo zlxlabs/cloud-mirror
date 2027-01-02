@@ -9,19 +9,19 @@
   const ENV_TOGGLES = ['local_tools', 'local_overrides', 'virtual_host', 'device_context', 'separate_gateway'];
   const DISCLAIMER = '自测梗图，未查账号或设备；分组仅作娱乐，非官方阈值。';
 
-  const ENV_EXAMPLES = {
-    local_tools: '（如 Clash、v2ray、mitmproxy、Charles、本地中转）',
-    local_overrides: '（如改过 hosts、装过抓包根证书）',
-    virtual_host: '（如 Docker、VMware、云主机、WSL）',
-    device_context: '（如语言/时区与常用地不同、二手电脑）',
-    separate_gateway: '（如公司内网网关、自建 DNS、软路由分流）',
+  const ENV_LABELS = {
+    local_tools: '这台机器在跑代理、中转或调试工具（如 Clash、v2ray、mitmproxy、Charles、One-API）',
+    local_overrides: '改过 hosts（如屏蔽遥测 sentry/statsig 或重定向 Claude）或装过抓包根证书',
+    virtual_host: '在云主机、虚拟机或容器里跑 Claude（如 VPS/阿里云/Docker/WSL，或本机装有 VMware/Parallels）',
+    device_context: '国行 / 港行 / 澳门版 Mac，或系统语言/时区与代理出口国家不一致',
+    separate_gateway: '走了软路由 / 透明代理 / Tailscale，或改过自定义 DNS（不等于坏事，只是和普通家用直连不一样）',
   };
   const PLAN_MENU = [
     { key: 'Pro', label: 'Pro', base: 20, personal: true, button: 'Pro $20/月' },
     { key: 'Max', label: 'Max', base: 100, personal: true, button: 'Max $100/月' },
     { key: 'Ultra', label: 'Ultra', base: 200, personal: true, button: 'Ultra $200/月' },
-    { key: 'TeamStd', label: 'Team 标准', base: 25, personal: false, button: 'Team 标准 $25/月', hint: '年付折 $20' },
-    { key: 'TeamPrem', label: 'Team 尊享', base: 125, personal: false, button: 'Team 尊享 $125/月', hint: '年付$100' },
+    { key: 'TeamStd', label: 'Team 标准', base: 25, personal: false, button: 'Team 标准 $25/月' },
+    { key: 'TeamPrem', label: 'Team 尊享', base: 125, personal: false, button: 'Team 尊享 $125/月' },
     { key: 'prospect', label: '免费号 / 观望中', base: 0, personal: false, button: '免费号 / 观望中' },
   ];
   const REGION_PICKS = [['CN', '中国'], ['SG', '新加坡'], ['US', '美国'], ['JP', '日本'], ['HK', '香港']];
@@ -36,7 +36,7 @@
     (t) => `刚交完 $${t} 就被踢出教室。`,
   ];
   const UNSURE_ID = 'unsure';
-  const UNSURE_LABEL = '我看不懂上面这些 / 不确定';
+  const UNSURE_LABEL = '看不懂 / 懒得猜 → 直接丢给 Agent 替我查';
 
   const profileLines = {
     friendly: ['基础风控体检：只看语言、时区、会话修改时间；勾加餐则顺便算近 30 天用量。', '不碰对话正文，也不翻进程、端口、hosts 或硬件标识。', '取消「出口网络」即 --offline；把输出交给云端 Agent 仍会进入模型商上下文。'],
@@ -87,8 +87,8 @@
     { key: 'dust', label: '吃灰 <1×', ratio: 0.2 },
     { key: 'breakeven', label: '刚回本 1–3×', ratio: 2 },
     { key: 'emperor', label: '重度 6–12×', ratio: 8 },
-    { key: 'sect', label: '周限额 12–25×', ratio: 18 },
-    { key: 'god', label: '极限 50×+', ratio: 60 },
+    { key: 'sect', label: '拉满 12–25×', ratio: 18 },
+    { key: 'god', label: '神仙 50×+', ratio: 60 },
   ];
   const USAGE_ALIAS = { under: 'dust', over: 'breakeven' };
 
@@ -111,14 +111,14 @@
   function computePowerTier(ratio) {
     const n = Number(ratio), r = Number.isFinite(n) && n > 0 ? n : 0;
     const raw = [
-      '0.3|纯纯慈善家|钱按月扣，风扇没转。~这月吃灰。~花钱买安慰。|别问，问就是又给资本主义做贡献了。~活没干。~显眼没用。',
-      '1|Dario 续费股东|每月准时打款还没用够本，Dario 做梦都能笑醒。~还差一口气。~算力没用完。|钱交了活没干。~没回本。~纯凑融资。',
-      '3|算力斗师 · 刚回本|刚把月费吃回来。~勉强没亏。~环境干净。|能活一天算一天。~先回个本。~好歹回本。',
-      '6|算力斗王 · 狠薅一笔|干出 3 倍起。~花小钱办大事。~环境干净。|显眼环境好几倍。~红线狠薅。~几倍装兜。',
-      '12|算力斗皇 · 机房冒烟|花两百干出上两千刀。~六倍起步。~风扇直升机。|脚踩红线干出六倍。~上千刀。~照样冒烟。',
-      '25|算力斗宗强者 · 恐怖如斯|斗宗强者恐怖如斯。~十几倍起步。~几千刀。|斗宗强者红线上蹦迪。~勤备份。~干穿机柜。',
-      '50|算力斗尊 · 机房终结者|二十多倍，电表倒转。~算力拉满。~Dario 失眠。|几十倍。~干穿电表。~往死里造。',
-      'inf|算力斗帝 · 恐怖如斯|五十倍起步，Dario 提着网线钳赶来。~调度拉闸。~吃穿机房。|斗帝红线蹦迪。~拔网线。~烧穿机房。',
+      '0.3|Lv.0 慈善家|钱按月扣，风扇没转。~这月吃灰。~花钱买安慰。|别问，问就是又给资本主义做贡献了。~活没干。~显眼没用。',
+      '1|Lv.1 续费股东|每月准时打款还没用够本，Dario 做梦都能笑醒。~还差一口气。~算力没用完。|钱交了活没干。~没回本。~纯凑融资。',
+      '3|Lv.2 回本新手|刚把月费吃回来。~勉强没亏。~环境干净。|能活一天算一天。~先回个本。~好歹回本。',
+      '6|Lv.3 羊毛老手|干出 3 倍起。~花小钱办大事。~环境干净。|显眼环境好几倍。~红线狠薅。~几倍装兜。',
+      '12|Lv.4 烧卡大户|花两百干出上两千刀。~六倍起步。~风扇直升机。|脚踩红线干出六倍。~上千刀。~照样冒烟。',
+      '25|Lv.5 显卡杀手|斗宗强者恐怖如斯。~十几倍起步。~几千刀。|红线上蹦迪，勤备份。~十几倍别浪。~干穿机柜。',
+      '50|Lv.6 羊毛王者|二十多倍，电表倒转。~算力拉满。~Dario 失眠。|几十倍。~干穿电表。~往死里造。',
+      'inf|Lv.7 机房终结者|五十倍起步，Dario 提着网线钳赶来。~调度拉闸。~吃穿机房。|红线极限蹦迪。~拔网线。~烧穿机房。',
     ];
     const hit = raw.map((line) => line.split('|')).find((row) => row[0] === 'inf' || r < Number(row[0]));
     return { name: hit[1], ratio: r, calm: hit[2].split('~'), loud: hit[3].split('~') };
@@ -225,7 +225,7 @@
       tips.push('去 03 让 Agent 跑全链路环境体检，并在换机或清理前后各拍一次快照做对比。');
       return tips.slice(0, 3);
     }
-    if (hasUnsure) {
+    if (hasUnsure && known.length < 2) {
       tips.push('看不懂选项完全正常，本页已标为「环境未知」，不会误判你环境清爽。');
       tips.push('去 03 用推荐的基础档离线跑一遍，脚本会按「看到了 / 没看到 / 没查成」给你白话清单。');
     } else if (known.length >= 2) {
@@ -240,7 +240,7 @@
       tips.push('高频重度用户记得定期备份本地代码与配置；别听信玄学教程乱删文件或折腾遥测开关。');
     }
     if (team) tips.unshift(TEAM_TIP);
-    if (tips.length < 2) tips.push('去 03 跑出你的 1080×1440 本机实测小票，结果只留在自己电脑里。');
+    if (tips.length < 2) tips.push('去 03 跑出你的本机实测小票，结果只留在自己电脑里。');
     return tips.slice(0, 3);
   }
 
@@ -316,7 +316,8 @@
       `今天结账：${ticket}，拿到「${title}」。${quote}\n你是哪一象限？${host}（自测，不是账号体检）`,
       `${ticket} · ${title}\n${quote}\nSelf-check, not an account audit. ${host} #ClaudeCode`,
     ];
-    return { key, memeKey, stampedKey, title, quote, note, ticket, usd, tierName, environment, paid, advice, shares };
+    const envChip = row === 'unknown' ? '环境未知' : `环境${row === 'steady' ? '清爽' : '显眼'}`;
+    return { key, memeKey, stampedKey, title, quote, note, ticket, usd, tierName, envChip, environment, paid, advice, shares };
   }
 
   function drawQr(ctx, spec, x, y, size) {
@@ -331,6 +332,30 @@
     }
   }
 
+  function wrapTokens(ctx, value, max) {
+    const tokens = String(value).match(/\$[\d.,]+(?:\/月)?|[A-Za-z0-9._%+-]+|\s|\S/g) || [''];
+    const lines = [];
+    let line = '';
+    for (const tok of tokens) {
+      if (tok === '\n') { lines.push(line); line = ''; continue; }
+      if (!line && tok === ' ') continue;
+      if (line && ctx.measureText(line + tok).width > max) {
+        lines.push(line.trimEnd());
+        line = tok === ' ' ? '' : tok;
+      } else line += tok;
+      if (ctx.measureText(line).width > max) {
+        let chunk = '';
+        for (const ch of line) {
+          if (chunk && ctx.measureText(chunk + ch).width > max) { lines.push(chunk); chunk = ch; }
+          else chunk += ch;
+        }
+        line = chunk;
+      }
+    }
+    if (line || !lines.length) lines.push(line);
+    return lines;
+  }
+
   async function drawReceipt(model, quadrants, qr, meme) {
     const canvas = document.createElement('canvas');
     canvas.width = 1080;
@@ -341,13 +366,8 @@
     const text = (value, size, x, y, color = ink, max = 900, weight = 700) => {
       ctx.fillStyle = color;
       ctx.font = `${weight} ${size}px ${font}`;
-      let line = '';
-      for (const char of value) {
-        if (line && ctx.measureText(line + char).width > max) { ctx.fillText(line, x, y); y += size * 1.4; line = ''; }
-        line += char;
-      }
-      ctx.fillText(line, x, y);
-      return y + size * 1.4;
+      for (const line of wrapTokens(ctx, value, max)) { ctx.fillText(line, x, y); y += size * 1.4; }
+      return y;
     };
     ctx.fillStyle = paper;
     ctx.fillRect(0, 0, 1080, 1440);
@@ -393,20 +413,11 @@
     const putLine = (value, size, color = ink, weight = 700, gap = 14) => {
       ctx.fillStyle = color;
       ctx.font = `${weight} ${size}px ${font}`;
-      let line = '';
-      for (const char of value) {
-        if (line && ctx.measureText(line + char).width > 500) {
-          ctx.fillText(line, 490, ry);
-          ry += size * 1.32;
-          line = '';
-        }
-        line += char;
-      }
-      ctx.fillText(line, 490, ry);
-      ry += size * 1.32 + gap;
+      for (const line of wrapTokens(ctx, value, 500)) { ctx.fillText(line, 490, ry); ry += size * 1.32; }
+      ry += gap;
     };
     putLine(model.environment, 28, ink, 700, 8);
-    putLine(`账号/套餐：${model.ticket}`, 24, ink, 600, 8);
+    putLine(`套餐：${model.ticket}`, 24, ink, 600, 8);
     putLine(model.paid, 26, red, 700, 10);
     putLine(model.title, model.title.length > 8 ? 36 : 46, red, 800, 0);
     rule(700);
@@ -731,33 +742,23 @@
       const wrap = doc.createElement('div');
       wrap.className = 'quiz-result';
       wrap.dataset.quadrant = model.key;
-      const copyArea = doc.createElement('textarea');
-      copyArea.className = 'copy-text';
-      copyArea.readOnly = copyArea.hidden = true;
-      copyArea.setAttribute('aria-label', '小票配文');
-      const feedback = doc.createElement('p');
-      feedback.className = 'copy-feedback';
-      feedback.setAttribute('role', 'status');
       const side = doc.createElement('div');
-      const meme = doc.createElement('img');
-      meme.className = 'meme-thumb';
-      meme.src = memes[model.memeKey].src;
-      meme.alt = `${model.title}：原创 Dario 漫画`;
       const heading = doc.createElement('h3');
       heading.tabIndex = -1;
       heading.textContent = model.title;
-      const darioNote = doc.createElement('p');
-      darioNote.className = 'dario-note';
-      darioNote.textContent = 'Dario = Claude 母公司 Anthropic CEO。';
-      const ticket = doc.createElement('p');
-      ticket.className = 'ticket-eyebrow';
-      ticket.textContent = `${model.environment} · ${model.ticket} · ${model.paid}`;
+      const chips = doc.createElement('div');
+      chips.className = 'status-chips';
+      const mkChip = (txt, accent) => Object.assign(doc.createElement('span'), { className: 'status-chip' + (accent ? ' is-accent' : ''), textContent: txt });
+      chips.append(mkChip(model.envChip), mkChip(model.ticket, true), mkChip(model.tierName));
       const quote = doc.createElement('blockquote');
       quote.className = 'receipt-quote';
       quote.textContent = model.quote;
       const note = doc.createElement('p');
       note.className = 'receipt-note';
       note.textContent = model.note;
+      const darioNote = doc.createElement('p');
+      darioNote.className = 'dario-note';
+      darioNote.textContent = 'Dario = Claude 母公司 Anthropic CEO。';
       const adviceBox = doc.createElement('div');
       adviceBox.className = 'advice-box';
       const adviceTitle = doc.createElement('h4');
@@ -769,23 +770,12 @@
         adviceList.append(li);
       }
       adviceBox.append(adviceTitle, adviceList);
-      const matrix = doc.createElement('div');
-      matrix.className = 'quadrant-grid';
-      const axis = (text, cls = 'axis') => Object.assign(doc.createElement('div'), { className: cls, textContent: text });
-      matrix.append(axis('← 左：纯纯送钱'), axis('机房干冒烟 →', 'axis axis-end'));
-      for (const key of QUADRANT_ORDER) {
-        const cell = doc.createElement('div');
-        cell.textContent = (key === model.stampedKey ? '✓ ' : '') + quadrants[key];
-        if (key === model.stampedKey) cell.className = 'stamped';
-        matrix.append(cell);
-      }
-      matrix.append(axis(model.stampedKey ? '上：环境清爽　下：环境显眼' : '暂不盖章', 'axis axis-row'));
       const ctaWrap = doc.createElement('div');
       ctaWrap.className = 'quiz-cta';
       const cta = doc.createElement('a');
       cta.className = 'btn ticket-button';
       cta.href = '#agent-copy';
-      cta.textContent = model.usd ? `去 03 体检（实付 $${model.usd}/月）↓` : '去 03 体检 ↓';
+      cta.textContent = '想拿带真实出口国家 + 实测账单 + 钢印的真小票？去 03 一键给 Agent ↓';
       cta.addEventListener('click', () => {
         const select = doc.getElementById('bill-plan');
         const apple = doc.getElementById('bill-apple');
@@ -803,28 +793,23 @@
       download.className = 'btn';
       download.href = png;
       download.download = 'cloudmirror-receipt.png';
-      download.textContent = '下载 1080×1440 PNG';
+      download.textContent = '下载小票图片';
       const show = doc.createElement('button');
       show.type = 'button';
       show.className = 'btn';
-      show.textContent = '微信长按保存';
+      show.textContent = '微信长按保存图片';
       show.addEventListener('click', () => { preview.src = png; dialog.showModal(); });
+      actions.append(download, show);
       const reshuffle = doc.createElement('button');
       reshuffle.type = 'button';
       reshuffle.className = 'btn';
       reshuffle.textContent = '🎲 换一句吐槽';
       reshuffle.addEventListener('click', () => { state.quoteIndex += 1; render(); });
-      actions.append(download, show, reshuffle, ...['复制群聊配文', '复制朋友圈文案', '复制 X 文案'].map((label, i) => {
-        const node = doc.createElement('button');
-        node.type = 'button';
-        node.className = 'btn';
-        node.textContent = label;
-      node.addEventListener('click', () => copy(currentModel(true).shares[i], copyArea, feedback, true));
-        return node;
-      }));
       const disclaimer = doc.createElement('p');
       disclaimer.className = 'small muted';
       disclaimer.textContent = DISCLAIMER;
+      const holderRow = doc.createElement('div');
+      holderRow.className = 'holder-row';
       const holderField = doc.createElement('label');
       holderField.className = 'holder-field';
       holderField.textContent = '小票署名（可选）';
@@ -833,9 +818,10 @@
       holderInput.type = 'text';
       holderInput.maxLength = 24;
       holderInput.autocomplete = 'off';
-      holderInput.placeholder = '可选：自定义昵称（如“中国朋友”或 @你的ID，仅本地出图，不上传）';
+      holderInput.placeholder = '填昵称或 @ID，仅本地出图，不上传';
       holderInput.value = state.holder;
       const holderSummary = doc.createElement('p');
+      holderSummary.className = 'small';
       const updateHolder = () => {
         state.holder = sanitizeHolder(holderInput.value);
         holderSummary.textContent = currentModel(true).displayHolder;
@@ -845,20 +831,24 @@
       holderInput.addEventListener('compositionend', updateHolder);
       holderSummary.textContent = currentModel(true).displayHolder;
       holderField.append(holderInput);
+      holderRow.append(holderField, reshuffle);
+      const regionLabel = doc.createElement('p');
+      regionLabel.className = 'region-label';
+      regionLabel.textContent = '小票顶部地区称呼（印成「你好，我的__朋友」，可选）';
       const regionWrap = doc.createElement('div');
       regionWrap.className = 'region-picks';
       regionWrap.setAttribute('role', 'group');
-      regionWrap.setAttribute('aria-label', '小票地区称呼');
-      for (const [id, name] of REGION_PICKS) regionWrap.append(choice(name + '朋友', state.region === id, () => { state.region = id; }));
+      regionWrap.setAttribute('aria-label', regionLabel.textContent);
+      for (const [id, name] of REGION_PICKS) regionWrap.append(choice(name, state.region === id, () => { state.region = id; }));
       regionWrap.append(choice('不显示', state.region === 'off', () => { state.region = 'off'; }));
-      side.append(meme, heading, darioNote, ticket, holderSummary, quote, note, adviceBox, matrix, ctaWrap, regionWrap, holderField, actions, disclaimer);
+      side.append(heading, chips, quote, note, darioNote, adviceBox, regionLabel, regionWrap, holderRow, holderSummary, actions, ctaWrap, disclaimer);
       const imageWrap = doc.createElement('figure');
       imageWrap.className = 'receipt-preview';
       const image = doc.createElement('img');
       image.alt = 'CLAUDE 风控体检小票';
       image.src = png;
       imageWrap.append(image);
-      wrap.append(side, imageWrap, copyArea, feedback);
+      wrap.append(side, imageWrap);
       return wrap;
     };
     function render() {
@@ -878,27 +868,54 @@
       }
       readoutBox.append(title, list);
       const hideUsage = state.banned || state.planKey === 'prospect';
-      const onlyEntry = state.entries.size === 1;
       const entryGroup = group('① 你平时从哪些端用 Claude？（可多选）', Object.entries(ENTRIES).map(([id, item]) => choice(item.label, state.entries.has(id), () => {
         if (state.entries.has(id)) { if (state.entries.size > 1) state.entries.delete(id); }
         else state.entries.add(id);
-      }, { disabled: onlyEntry && state.entries.has(id) })));
+      })));
       entryGroup.dataset.quizBlock = 'entry';
       const env = group('② 环境风控线索：以下哪些你电脑上有？（可多选，看不懂直接勾最后一项）', [
-        ...ENV_TOGGLES.map((id) => {
-          const toggle = anthro.simulator.toggles.find((item) => item.id === id);
-          return choice(toggle.label + (ENV_EXAMPLES[id] || ''), state.env.has(id), () => { state.env.has(id) ? state.env.delete(id) : state.env.add(id); });
-        }),
+        ...ENV_TOGGLES.map((id) => choice(ENV_LABELS[id], state.env.has(id), () => { state.env.has(id) ? state.env.delete(id) : state.env.add(id); })),
         choice(UNSURE_LABEL, state.env.has(UNSURE_ID), () => { state.env.has(UNSURE_ID) ? state.env.delete(UNSURE_ID) : state.env.add(UNSURE_ID); }, { className: 'btn-unsure' }),
       ]);
       env.dataset.quizBlock = 'env';
       env.lastChild.classList.add('env');
+      if (state.env.has(UNSURE_ID)) {
+        const bar = doc.createElement('div');
+        bar.className = 'unsure-cta';
+        const desc = doc.createElement('p');
+        desc.textContent = '不用懂术语：把指令贴给任意 Agent，就能自动跑只读体检，出带真实出口地区和账单的红钢印小票。';
+        const barActions = doc.createElement('div');
+        barActions.className = 'unsure-cta-actions';
+        const copyBtn = doc.createElement('button');
+        copyBtn.type = 'button';
+        copyBtn.className = 'btn ticket-button';
+        copyBtn.textContent = '一键复制给 Agent 替我查';
+        const copyStatus = doc.createElement('span');
+        copyStatus.className = 'copy-feedback';
+        copyStatus.setAttribute('role', 'status');
+        const copyFallback = doc.createElement('textarea');
+        copyFallback.className = 'copy-text';
+        copyFallback.readOnly = copyFallback.hidden = true;
+        copyFallback.setAttribute('aria-label', 'Agent 指令');
+        copyBtn.addEventListener('click', () => {
+          const promptEl = doc.getElementById('agent-prompt');
+          const text = promptEl?.value || agentPrompt('intrusive', { network: true, bill: true, planUsd: 200 });
+          copy(text, copyFallback, copyStatus, true);
+        });
+        const jump = doc.createElement('a');
+        jump.className = 'btn';
+        jump.href = '#agent-copy';
+        jump.textContent = '去 03 细选档位 ↓';
+        barActions.append(copyBtn, jump, copyStatus);
+        bar.append(desc, barActions, copyFallback);
+        env.append(bar);
+      }
       const note = doc.createElement('p');
       note.className = 'env-note';
-      note.textContent = '勾 0–1 类已知项＝环境清爽，2 类及以上＝环境显眼；勾选「看不懂 / 不确定」且已知项 ≤1 时判为「环境未知」，绝不误判清爽。';
+      note.textContent = '勾 0–1 类已知项＝环境清爽，2 类及以上＝环境显眼；勾选「看不懂」且已知项 ≤1 时判为「环境未知」，绝不误判清爽。';
       env.append(note);
       const personal = !!(PLAN_MENU.find((item) => item.key === state.planKey) || {}).personal;
-      const planButtons = PLAN_MENU.map((item) => choice(item.hint ? `${item.button} · ${item.hint}` : item.button, item.key === state.planKey, () => { state.planKey = item.key; }));
+      const planButtons = PLAN_MENU.map((item) => choice(item.button, item.key === state.planKey, () => { state.planKey = item.key; }));
       const planGroup = group('③ 当前账号状态或订阅档位', planButtons);
       planGroup.dataset.quizBlock = 'plan';
       const flags = doc.createElement('div');
@@ -922,14 +939,12 @@
       extraInput.addEventListener('input', () => {
         state.extraRaw = extraInput.value;
         const live = currentModel(!!state.holder);
-        const eyebrow = stage.querySelector('.ticket-eyebrow');
-        if (eyebrow) eyebrow.textContent = `${live.environment} · ${live.ticket} · ${live.paid}`;
+        const chips = stage.querySelectorAll('.status-chips .status-chip');
+        if (chips[1]) chips[1].textContent = live.ticket;
         const liveQuote = stage.querySelector('.receipt-quote');
         if (liveQuote) liveQuote.textContent = live.quote;
         const liveNote = stage.querySelector('.receipt-note');
         if (liveNote) liveNote.textContent = live.note;
-        const liveCta = stage.querySelector('.quiz-cta a');
-        if (liveCta) liveCta.textContent = live.usd ? `去 03 体检（实付 $${live.usd}/月）↓` : '去 03 体检 ↓';
         repaint();
       });
       extraLabel.append(doc.createTextNode('每月额外配套成本（可选，+$'), extraInput, doc.createTextNode('/月）'));
@@ -975,7 +990,7 @@
       if (item.key === 'prospect') continue;
       const option = doc.createElement('option');
       option.value = item.key;
-      option.textContent = item.hint ? `${item.button}（${item.hint}）` : item.button;
+      option.textContent = item.button;
       planSelect.append(option);
     }
     const defaultPlan = PLAN_MENU.find((item) => item.personal && item.base === anthro.model_pricing.default_plan_usd);
