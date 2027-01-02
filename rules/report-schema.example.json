@@ -22,6 +22,7 @@
       "checked": true, "window_days": 30, "plan_usd": 200, "estimated_api_usd": 180,
       "roi_multiple": 0.9, "roi_band": "under_plan", "deduped_responses": 240,
       "total_tokens_m": 78, "unpriced_responses": 0, "read_errors": 0,
+      "truncated_files": 0, "synthetic_ignored": 0,
       "by_family": {"opus": 130, "sonnet": 50, "haiku": 0, "fable": 0, "mythos": 0, "other": 0}
     },
     "network_quality": {

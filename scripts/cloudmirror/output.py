@@ -142,7 +142,8 @@ def render_redacted_card(report, rules):
                       f"Network type (public hint): {network['network_type_hint']}"))
     if bill := report.get('token_bill'):
         lines.append(f"{bill['window_days']}-day estimated API cost: ${bill['estimated_api_usd']:.2f} / ${bill['plan_usd']:g} plan")
-        lines.append(f"Unpriced responses: {bill['unpriced_responses']} | incomplete files: {bill['read_errors']}")
+        note = f" | truncated: {bill['truncated_files']}" if bill.get('truncated_files') else ''
+        lines.append(f"Unpriced responses: {bill['unpriced_responses']} | incomplete files: {bill['read_errors']}{note}")
     if report['redaction_mode'] == 'local_digests':
         lines.append('LOCAL DIGESTS REQUESTED - DO NOT SHARE THIS REPORT')
     return '\n'.join([border, *(f'| {line:<68} |' for line in lines), border])

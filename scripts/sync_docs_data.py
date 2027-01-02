@@ -176,7 +176,12 @@ def project_token_bill(raw, spec):
     plan = number('plan_usd') or spec['default_plan_usd']
     cost = number('estimated_api_usd')
     ratio = cost / plan
-    band = ('no_usage' if not number('total_tokens_m') else 'under_plan' if ratio < 1 else
+    counts = {key: _count(raw.get(key)) for key in (
+        'deduped_responses', 'unpriced_responses', 'read_errors', 'truncated_files', 'synthetic_ignored')}
+    partial = counts['read_errors'] > 0 or counts['unpriced_responses'] > 0 or counts['truncated_files'] > 0
+    band = ('no_usage' if not number('total_tokens_m') else
+            'partial' if partial and ratio < 1 else
+            'under_plan' if ratio < 1 else
             'break_even' if ratio < 2 else 'feast' if ratio < 5 else 'bankrupt_dario')
     family = raw.get('by_family')
     family = family if isinstance(family, dict) else {}
@@ -184,19 +189,20 @@ def project_token_bill(raw, spec):
                 roi_multiple=ratio if math.isfinite(ratio) else None, roi_band=band,
                 total_tokens_m=number('total_tokens_m'),
                 by_family={key: family[key] if _nonnegative(family.get(key)) else 0 for key in MODEL_FAMILIES},
-                **{key: _count(raw.get(key)) for key in ('deduped_responses', 'unpriced_responses', 'read_errors')})
+                **counts)
 
 
 def _validate_pricing(spec):
     where = 'model_pricing'
     _closed(spec, where, pricing_as_of=str, evidence_level=str, source_note=str, window_days=int,
-            default_plan_usd=int, plans=dict, rate_order=list, models=dict)
+            default_plan_usd=int, plans=dict, rate_order=list, ignored_models=list, models=dict)
     _require(re.fullmatch(r'\d{4}-\d{2}-\d{2}', spec['pricing_as_of']) and spec['evidence_level'] == 'C', where)
     _require(spec['window_days'] == 30 and spec['plans'].keys() == {'Pro', 'Max', 'Ultra'} and
              all(type(plan) is int and plan > 0 for plan in spec['plans'].values()) and
              spec['default_plan_usd'] == spec['plans']['Ultra'], where + '.plans')
     _require(spec['rate_order'] == ['input', 'output', 'cache_read', 'cache_write_5m', 'cache_write_1h'] and
              bool(spec['models']), where + '.rate_order')
+    _strings(spec['ignored_models'], where + '.ignored_models')
     for model, rates in spec['models'].items():
         _require(re.fullmatch(r'claude-(' + '|'.join(MODEL_FAMILIES[:-1]) + r')-[45](?:-\d)?', model)
                  and isinstance(rates, list) and len(rates) == 5 and

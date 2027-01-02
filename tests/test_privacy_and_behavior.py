@@ -439,6 +439,9 @@ runpy.run_path(sys.argv[0], run_name='__main__')
             lambda d: d['receipt_quotes'].pop('scan_only_steady'),
             lambda d: d['receipt_quotes']['lv2_steady'].pop(),
             lambda d: d['receipt_quotes']['lv0'].__setitem__(0, '  '),
+            lambda d: d['model_pricing'].pop('ignored_models'),
+            lambda d: d['model_pricing'].update(ignored_models=[]),
+            lambda d: d['model_pricing'].update(ignored_models=['  ']),
             lambda d: d['semantic_audit']['categories'][0]['patterns'].append('a{99999999999999999999}'),
         ):
             copy_dir = self.root / 'bad-rules'
@@ -451,6 +454,39 @@ runpy.run_path(sys.argv[0], run_name='__main__')
             with self.assertRaises(SystemExit) as ctx:
                 sync_docs_data.load_rules(copy_dir)
             self.assertIn('RULES-INVALID', str(ctx.exception))
+
+    def test_token_bill_projection_and_card_handle_partial_and_synthetic(self):
+        import sync_docs_data
+        spec = self.rules['vendors']['anthropic']['model_pricing']
+        legacy = dict(checked=True, plan_usd=200, estimated_api_usd=100, total_tokens_m=10,
+                      deduped_responses=5, unpriced_responses=0, read_errors=0, by_family={'opus': 100})
+        proj = sync_docs_data.project_token_bill(legacy, spec)
+        self.assertEqual((proj['truncated_files'], proj['synthetic_ignored'], proj['roi_band']), (0, 0, 'under_plan'))
+        for field in ('read_errors', 'unpriced_responses', 'truncated_files'):
+            with self.subTest(field=field):
+                partial = sync_docs_data.project_token_bill({**legacy, field: 1}, spec)
+                self.assertEqual(partial['roi_band'], 'partial')
+        no_usage = sync_docs_data.project_token_bill({**legacy, 'estimated_api_usd': 0, 'total_tokens_m': 0,
+                                                      'deduped_responses': 0, 'synthetic_ignored': 3}, spec)
+        self.assertEqual((no_usage['roi_band'], no_usage['synthetic_ignored']), ('no_usage', 3))
+        report = dict(self.examples['scan'], token_bill=sync_docs_data.project_token_bill({**legacy, 'truncated_files': 4}, spec))
+        card = output.render_redacted_card(report, self.rules)
+        self.assertIn('truncated: 4', card)
+        self.assertTrue(card.isascii())
+        self.assertNotIn('truncated:', output.render_redacted_card(dict(self.examples['scan'], token_bill=proj), self.rules))
+        # Real CLI run with only <synthetic> zero-usage record produces no_usage and no degradation.
+        projects = self.root / 'syn-projects' / 'proj'
+        projects.mkdir(parents=True)
+        (projects / 'syn.jsonl').write_text(json.dumps(dict(type='assistant', message=dict(
+            model='<synthetic>', usage=dict(input_tokens=0, output_tokens=0)))) + '\n', encoding='utf-8')
+        child = subprocess.run([sys.executable, str(ROOT / 'scripts/client_check.py'), '--scan', '--offline',
+                                '--no-star-prompt', '--claude-dir', str(projects.parent), '--token-bill'],
+                               capture_output=True, encoding='utf-8', timeout=90)
+        self.assertEqual(child.returncode, 0, child.stderr)
+        self.assertNotIn('TOKEN-BILL-DEGRADED', child.stderr)
+        bill = json.loads(child.stdout)['token_bill']
+        self.assertEqual((bill['synthetic_ignored'], bill['unpriced_responses'], bill['read_errors'], bill['truncated_files'], bill['roi_band']),
+                         (1, 0, 0, 0, 'no_usage'))
 
     def test_real_cli_network_payloads_redact_injected_fields(self):
         canaries = ('198.51.100.42', '2001:db8::42', 'http://canaryuser:canarypass@proxy.example:8080',
