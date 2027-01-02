@@ -45,7 +45,7 @@ def managed(target, root):
 
 def copy_skill(root, directory):
     files = [Path(name) for name in (
-        'VERSION', 'SKILL.md', 'README.md', 'CHANGELOG.md', 'LICENSE', 'scripts/client_check.py',
+        'VERSION', 'SKILL.md', 'README.md', 'CHANGELOG.md', 'SECURITY.md', 'LICENSE', 'scripts/client_check.py',
         'scripts/install_skill.py', 'scripts/behavior_check.py', 'scripts/sync_docs_data.py',
         'docs/report.html', 'docs/styles.css', 'docs/data.js', 'docs/receipt.js', 'docs/app.js',
     )]

@@ -63,7 +63,7 @@ class Fixture(unittest.TestCase):
                         GIT_COMMITTER_NAME='Fixture', GIT_COMMITTER_EMAIL='fixture@example.invalid')
         for name in ('scripts', 'rules', 'docs', 'references'):
             shutil.copytree(ROOT / name, self.app / name, ignore=shutil.ignore_patterns('__pycache__'))
-        for name in ('VERSION', 'SKILL.md', 'README.md', 'CHANGELOG.md', 'LICENSE', '.gitattributes', '.gitignore'):
+        for name in ('VERSION', 'SKILL.md', 'README.md', 'CHANGELOG.md', 'SECURITY.md', 'LICENSE', '.gitattributes', '.gitignore'):
             shutil.copyfile(ROOT / name, self.app / name)
 
     def run_cmd(self, *args, cwd=None, code=0, env=None):

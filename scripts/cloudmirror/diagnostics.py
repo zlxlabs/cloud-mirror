@@ -20,9 +20,64 @@ _SEMVER_RE = re.compile(
 )
 _RULES_VERSION_RE = re.compile(r'^[0-9]{4}\.[0-9]{2}\.[1-9][0-9]*$')
 _HEX_SHA_RE = re.compile(r'^[0-9a-f]{40}$|^[0-9a-f]{64}$')
-_ERROR_CODE_RE = re.compile(r'^[A-Za-z0-9:_-]{1,64}$')
 _SAFE_TOKEN_RE = re.compile(r'^[A-Za-z0-9._-]{1,32}$')
 _MAJOR_VERSION_RE = re.compile(r'^(\d+)')
+
+_ALLOWED_ERROR_CODES = frozenset({
+    'RULES-MISSING',
+    'RULES-JSON',
+    'RULES-INVALID',
+    'RULES-PATH',
+    'RULES-PERMISSION',
+    'RULES-IO',
+    'RULES-MARKERS',
+    'RULES-STALE-OUTPUT',
+    'RULES-SYNC-DRIFT',
+    'OUTPUT-EXISTS',
+    'UNSUPPORTED-PYTHON',
+    'PYTHON-VERSION-UNSUPPORTED',
+    'LOCAL-IO-ERROR',
+    'CLI-USAGE',
+    'RUNTIME-ERROR',
+    'UNKNOWN',
+    'INVALID-PROFILE',
+    'INVALID-SNAPSHOT-TIME',
+    'INVALID-SNAPSHOT-FILE',
+    'INVALID-SNAPSHOT-SCHEMA',
+    'INVALID-SNAPSHOT-ANCHORS',
+    'INVALID-SNAPSHOT-TIME-ORDER',
+    'INVALID-SNAPSHOT-ANCHOR',
+    'VERSION-INVALID',
+    'MAINTENANCE-ERROR',
+    'SKILL-INSTALL-ERROR',
+    'UPDATE-CHECK-FAILED',
+    'NETWORK-QC-DEGRADED',
+    'SEMANTIC-AUDIT-DEGRADED',
+    'TOKEN-BILL-DEGRADED',
+})
+_LOCAL_IO_ERROR_RE = re.compile(
+    r'^LOCAL-IO-ERROR:(?:rules|version|snapshot|diff|scan|write_html|stdout):'
+    r'(?:OSError|PermissionError|FileNotFoundError|IsADirectoryError|NotADirectoryError|'
+    r'FileExistsError|UnicodeError|UnicodeDecodeError|UnicodeEncodeError|TimeoutError|'
+    r'BrokenPipeError|IOError)$'
+)
+_REQUIRED_MEMES = (
+    'check_under.webp',
+    'check_over.webp',
+    'steady_under.webp',
+    'steady_over.webp',
+)
+_REQUIRED_ASSETS = (
+    'rules/anthropic.json',
+    'docs/data.js',
+    'docs/receipt.js',
+    'docs/report.html',
+    'docs/app.js',
+    'docs/memes/check_under.webp',
+    'docs/memes/check_over.webp',
+    'docs/memes/steady_under.webp',
+    'docs/memes/steady_over.webp',
+)
 
 _ALLOWED_FLAGS = frozenset({
     '--scan',
@@ -143,20 +198,11 @@ def _check_rules_ok(rules_dir):
 
 
 def _assets_ok(root, rules_dir):
-    memes_dir = root / 'docs' / 'memes'
-    try:
-        memes_present = memes_dir.is_dir() and any(memes_dir.glob('*.webp'))
-    except OSError:
-        memes_present = False
-    assets = {
-        'rules': _check_rules_ok(rules_dir),
-        'report_html': (root / 'docs' / 'report.html').is_file(),
-        'app_js': (root / 'docs' / 'app.js').is_file(),
-        'memes': memes_present,
-    }
-    receipt_js = root / 'docs' / 'receipt.js'
-    if receipt_js.exists():
-        assets['receipt_js'] = receipt_js.is_file()
+    assets = {'rules': _check_rules_ok(rules_dir)}
+    for rel in _REQUIRED_ASSETS:
+        target = (rules_dir / 'anthropic.json') if rel == 'rules/anthropic.json' else (root / rel)
+        assets[rel] = target.is_file()
+    assets['memes'] = all(assets[f'docs/memes/{name}'] for name in _REQUIRED_MEMES)
     return assets
 
 
@@ -242,9 +288,10 @@ def _proxy_info():
     raw_all = folded.get('all_proxy', '').strip()
     raw_http = folded.get('http_proxy', '').strip()
     no_proxy_set = bool(folded.get('no_proxy', '').strip())
+    https_active = bool(raw_https or raw_all)
     chosen = raw_https or raw_all or raw_http
     if not chosen:
-        return False, 'none', no_proxy_set
+        return False, 'none', False, no_proxy_set
     if '://' in chosen:
         scheme = chosen.split('://', 1)[0].strip().lower()
         if scheme == 'http':
@@ -257,7 +304,7 @@ def _proxy_info():
             enum = 'other'
     else:
         enum = 'other'
-    return True, enum, no_proxy_set
+    return True, enum, https_active, no_proxy_set
 
 
 def sanitize_failed_cmd(raw):
@@ -285,15 +332,17 @@ def sanitize_error_code(raw):
     if raw is None or not str(raw).strip():
         return 'none'
     value = str(raw).strip()
-    return value if _ERROR_CODE_RE.fullmatch(value) else 'invalid'
+    if value in _ALLOWED_ERROR_CODES or _LOCAL_IO_ERROR_RE.fullmatch(value):
+        return value
+    return 'invalid'
 
 
 def collect_diagnostics(root, rules_dir, *, error_code=None, failed_cmd=None):
-    """Collect the 12 whitelisted fields with zero network and zero disk writes."""
+    """Collect the whitelisted diagnostic fields with zero network and zero disk writes."""
     root = Path(root)
     rules_dir = Path(rules_dir)
     os_name, os_release_short, arch = _os_info()
-    proxy_present, proxy_scheme, no_proxy_set = _proxy_info()
+    proxy_present, proxy_scheme, https_active, no_proxy_set = _proxy_info()
     assets = _assets_ok(root, rules_dir)
     return {
         'tool_version': _safe_tool_version(root),
@@ -309,10 +358,31 @@ def collect_diagnostics(root, rules_dir, *, error_code=None, failed_cmd=None):
         'console_encoding': _console_encoding(),
         'proxy_env_present': proxy_present,
         'proxy_scheme': proxy_scheme,
+        'https_proxy_active': https_active,
         'no_proxy_set': no_proxy_set,
         'failed_cmd_sanitized': sanitize_failed_cmd(failed_cmd),
         'error_code': sanitize_error_code(error_code),
     }
+
+
+def _compact_diagnostics(data):
+    assets = data.get('assets_ok') or {}
+    missing = [key for key in _REQUIRED_ASSETS if not assets.get(key)]
+    if assets.get('rules') is False and 'rules' not in missing:
+        missing.insert(0, 'rules')
+    enc = data.get('console_encoding') or {}
+    return '\n'.join((
+        f'tool={data.get("tool_version", "unknown")} rules={data.get("rules_version", "unknown")} '
+        f'head={data.get("git_head_short", "none")} mode={data.get("install_mode", "unknown")}',
+        f'os={data.get("os", "unknown")}/{data.get("os_release_short", "unknown")}/{data.get("arch", "unknown")} '
+        f'wsl_or_ct={str(bool(data.get("in_container_or_wsl"))).lower()} py={data.get("python_version", "unknown")}',
+        f'enc={enc.get("stdout", "unknown")}/{enc.get("stderr", "unknown")}',
+        f'proxy={str(bool(data.get("proxy_env_present"))).lower()} scheme={data.get("proxy_scheme", "none")} '
+        f'https_active={str(bool(data.get("https_proxy_active"))).lower()} no_proxy={str(bool(data.get("no_proxy_set"))).lower()}',
+        f'rules_ok={str(bool(assets.get("rules"))).lower()} missing_assets={",".join(missing) if missing else "none"}',
+        f'error_code={sanitize_error_code(data.get("error_code"))}',
+        f'cmd={data.get("failed_cmd_sanitized", "none")}',
+    ))
 
 
 def format_markdown(data):
@@ -327,7 +397,7 @@ def format_markdown(data):
         f'- install_mode: `{data["install_mode"]}`\n'
         f'- os: `{data["os"]}` ({data["os_release_short"]}, `{data["arch"]}`, container_or_wsl={str(data["in_container_or_wsl"]).lower()})\n'
         f'- python_version: `{data["python_version"]}`\n'
-        f'- proxy_env_present: `{str(data["proxy_env_present"]).lower()}` (scheme=`{data["proxy_scheme"]}`, no_proxy_set=`{str(data["no_proxy_set"]).lower()}`)\n'
+        f'- proxy_env_present: `{str(data["proxy_env_present"]).lower()}` (scheme=`{data["proxy_scheme"]}`, https_proxy_active=`{str(data["https_proxy_active"]).lower()}`, no_proxy_set=`{str(data["no_proxy_set"]).lower()}`)\n'
         f'- error_code: `{data["error_code"]}`\n'
         f'- failed_cmd_sanitized: `{data["failed_cmd_sanitized"]}`\n\n'
         '```json\n'
@@ -339,11 +409,13 @@ def format_markdown(data):
 def build_issue_url(data, markdown):
     """Build a prefilled GitHub Issue URL capped strictly at <= 2,000 ASCII characters."""
     fallback = f'{REPO_ISSUES_URL}?{urlencode({"template": TEMPLATE_NAME})}'
-    title_code = data['error_code'] if data['error_code'] not in ('none', 'invalid') else 'Bug'
+    safe_code = sanitize_error_code(data.get('error_code'))
+    title_code = safe_code if safe_code not in ('none', 'invalid') else 'Bug'
+    diagnostics_text = _compact_diagnostics(data) if ('assets_ok' in data and 'os' in data) else (markdown or '')
     params = {
         'template': TEMPLATE_NAME,
         'title': f'[Bug]: {title_code}',
-        'diagnostics': markdown,
+        'diagnostics': diagnostics_text,
     }
     url = f'{REPO_ISSUES_URL}?{urlencode(params)}'
     if len(url) <= MAX_PREFILL_URL_LEN and url.isascii():

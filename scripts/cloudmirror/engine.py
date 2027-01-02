@@ -957,8 +957,8 @@ def _network(spec, system, diagnostics):
 
 
 def _user_texts(record):
-    """Yield user-authored text of one transcript record; tool results and other roles are not user prose."""
-    if not isinstance(record, dict) or record.get('type') != 'user':
+    """Yield one merged logical user message per transcript record; exclude assistant, tool_result, and isMeta."""
+    if not isinstance(record, dict) or record.get('type') != 'user' or record.get('isMeta'):
         return
     message = record.get('message')
     if not isinstance(message, dict) or message.get('role') != 'user':
@@ -967,9 +967,13 @@ def _user_texts(record):
     if isinstance(content, str):
         yield content
     elif isinstance(content, list):
-        for block in content:
-            if isinstance(block, dict) and block.get('type') == 'text' and isinstance(block.get('text'), str):
-                yield block['text']
+        parts = [
+            block['text']
+            for block in content
+            if isinstance(block, dict) and block.get('type') == 'text' and isinstance(block.get('text'), str)
+        ]
+        if parts:
+            yield '\n'.join(parts)
 
 
 def _recent_transcripts(projects_dir, cutoff):

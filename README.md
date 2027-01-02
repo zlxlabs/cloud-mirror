@@ -5,22 +5,30 @@
 > **先选档，再自查。** 去 [CloudMirror 云镜](https://cloudmirror.dev/) 做 10 秒 Claude 风控环境快测，或复制指令给自己的 Agent。
 
 ```text
-请先阅读 https://github.com/zlxlabs/cloud-mirror 的 SKILL.md（CloudMirror 云镜），按我指定的档位把仓库克隆到独立目录 ~/cloud-mirror 后直接运行（Windows 用 py -3；不要放进当前工作项目）：python3 scripts/client_check.py --scan --profile intrusive --no-star-prompt --report-html cloudmirror-local-$(date +%Y%m%d-%H%M%S).html（只想基础体检改 --profile friendly，想加会话统计改 --profile shameless，不想联网加 --offline）。从 stderr 读 REPORT-HTML-PATH，用 4 段大白话汇报结论和打开命令，绝不复述任何对话原文，最后礼貌邀请我给仓库点 Star。
+请先阅读 https://github.com/zlxlabs/cloud-mirror 的 SKILL.md（CloudMirror 云镜），按我指定的档位把仓库克隆到独立目录后直接运行（macOS/Linux 用 ~/cloud-mirror 与 python3，Windows PowerShell 用 $env:USERPROFILE\cloud-mirror 与 py -3；不要放进当前工作项目）：用当前本地时间戳替换 YYYYMMDD-HHMMSS 后执行 python3 scripts/client_check.py --scan --profile intrusive --no-star-prompt --report-html cloudmirror-local-YYYYMMDD-HHMMSS.html（只想基础体检改 --profile friendly，想加会话统计改 --profile shameless，不想联网加 --offline）。从 stderr 读 REPORT-HTML-PATH，用 4 段大白话汇报结论和打开命令，绝不复述任何对话原文，最后礼貌邀请我给仓库点 Star。
 ```
 
 没有 Agent 也能直接跑（仅 Python 3.10+ 标准库）：
 
 ```bash
-git clone https://github.com/zlxlabs/cloud-mirror.git ~/cloud-mirror && cd ~/cloud-mirror && python3 scripts/client_check.py --scan --report-html cloudmirror-local-$(date +%Y%m%d-%H%M%S).html
+# macOS / Linux
+git clone https://github.com/zlxlabs/cloud-mirror.git ~/cloud-mirror && cd ~/cloud-mirror && python3 scripts/client_check.py --scan --report-html "cloudmirror-local-$(date +%Y%m%d-%H%M%S).html"
+```
+
+```powershell
+# Windows PowerShell
+git clone https://github.com/zlxlabs/cloud-mirror.git "$env:USERPROFILE\cloud-mirror"; cd "$env:USERPROFILE\cloud-mirror"; $stamp = Get-Date -Format yyyyMMdd-HHmmss; py -3 scripts/client_check.py --scan --report-html "cloudmirror-local-$stamp.html"
 ```
 
 ### 三档对照表（大白话主名 + 梗名副标）
 
+> 每次重跑请把 `YYYYMMDD-HHMMSS` 换成新的时间戳（防撞 `OUTPUT-EXISTS`）；Windows 无 `python3` 时用 `py -3`。
+
 | 档位 | 命令 | 看什么 | 隐私边界 |
 | --- | --- | --- | --- |
-| **基础体检（隐私友好型 · 默认）** | `python3 scripts/client_check.py --scan --report-html cloudmirror-local.html` | 时区语言、官方遥测开关；出口 IP 归属与健康度（默认联网，`--offline` 可 0 联网）；本地会话文件的修改时间节奏 | 不碰进程、端口、`hosts`、MAC、硬件机器码，绝不打开对话正文 |
-| **深度体检（隐私侵入型 · 推荐）** | `python3 scripts/client_check.py --scan --profile intrusive --report-html cloudmirror-local.html` | 上一档全部 + 完整端侧探针：进程、监听端口、`hosts`、网卡与网关 MAC、硬件机器码、电池、客户端残留；完整支持 `--snapshot` / `--diff` 前后比对 | 仍然绝不打开对话正文 |
-| **深度+会话统计（臭不要脸型）** | `python3 scripts/client_check.py --scan --profile shameless --report-html cloudmirror-local.html` | 上一档全部 + 本地历史对话的**脱敏语义暴露面**：6 个白名单类别的命中计数、中文占比档位与浓度提示 | 只有显式选本档才读 `.jsonl` 用户消息；输出里绝无原句、匹配词、文件名或项目名 |
+| **基础体检（隐私友好型 · 默认）** | `python3 scripts/client_check.py --scan --report-html cloudmirror-local-YYYYMMDD-HHMMSS.html` | 时区语言、官方遥测开关；出口 IP 归属与健康度（默认联网，`--offline` 可 0 联网）；本地会话文件的修改时间节奏 | 不碰进程、端口、`hosts`、MAC、硬件机器码，绝不打开对话正文 |
+| **深度体检（隐私侵入型 · 推荐）** | `python3 scripts/client_check.py --scan --profile intrusive --report-html cloudmirror-local-YYYYMMDD-HHMMSS.html` | 上一档全部 + 完整端侧探针：进程、监听端口、`hosts`、网卡与网关 MAC、硬件机器码、电池、客户端残留；完整支持 `--snapshot` / `--diff` 前后比对 | 仍然绝不打开对话正文 |
+| **深度+会话统计（臭不要脸型）** | `python3 scripts/client_check.py --scan --profile shameless --report-html cloudmirror-local-YYYYMMDD-HHMMSS.html` | 上一档全部 + 本地历史对话的**脱敏语义暴露面**：默认脱敏计数（6 个白名单类别命中、中文占比档位与浓度提示）+ 二次同意后可选 Agent 4 维语义研判 | 只有显式选本档才读 `.jsonl` 用户消息；脚本输出里绝无原句、匹配词、文件名或项目名 |
 
 ---
 
@@ -109,6 +117,7 @@ Windows 如未提供 `python3`，可用 `py -3`，并将示例 `/tmp/…` 改成
 
 - `python3 scripts/client_check.py --version` 显示已装工具和规则版本；网页徽章中的工具版本来自规则清单的最低兼容版本。维护者用 `python3 scripts/sync_docs_data.py --check` 核对网页与规则单源。
 - `read_error` 表示读取失败，不是不存在：先看 `collector_diagnostics.error_class`，检查相应本地权限、系统命令是否可用、或设备与网络状态，不要为了消除告警而修改标识。`INCOMPARABLE` 表示本次不能定性为变化或清除：检查两次是否同源、同版本口径，确认读权限；邻居缓存未观察到不等于网关已删除。
+- 遇到报错或有功能建议？直接对 Agent 说『帮我脱敏提 Issue / 提功能建议』。
 
 ---
 

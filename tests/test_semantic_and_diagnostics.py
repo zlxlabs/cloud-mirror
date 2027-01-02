@@ -137,6 +137,171 @@ class SamplerTests(unittest.TestCase):
         self.assertNotIn('u:p', s3)
         self.assertNotIn('sk-1234567890abcd', s3)
 
+    def test_scrub_text_wipes_crlf_unclosed_fences_kv_github_pat_paths_and_phones(self):
+        # CRLF closed fence and unclosed ``` / ~~~ fences drop secrets safely.
+        crlf_closed = '请帮我看这段：\r\n```python\r\n# 中文注释\r\nsecret = 1\r\n```\r\n收尾说明'
+        cleaned, has_cjk, has_code_cjk = sampler.scrub_text(crlf_closed)
+        self.assertTrue(has_cjk)
+        self.assertTrue(has_code_cjk)
+        self.assertIn('[CODE_BLOCK lines=2 has_cjk=1]', cleaned)
+        self.assertIn('收尾说明', cleaned)
+        self.assertNotIn('secret = 1', cleaned)
+
+        for fence in ('```', '~~~'):
+            with self.subTest(fence=fence):
+                raw = f'检查一下前面的提示文本\r\n{fence}python\r\napi_key = "LEAK_IN_UNCLOSED"\r\nmore_secret = 42'
+                out, _, _ = sampler.scrub_text(raw)
+                self.assertIsNotNone(out)
+                self.assertIn('检查一下前面的提示文本', out)
+                self.assertNotIn('LEAK_IN_UNCLOSED', out)
+                self.assertNotIn('more_secret', out)
+
+        # Forward-slash Windows path, spaced Windows path, quoted POSIX spaced path.
+        win_slash = 'C:' + '/Work/secret/file.py'
+        win_spaced = 'C:' + '\\Program Files\\My App\\config.ini'
+        win_spaced_x86 = 'C:' + '\\Program Files (x86)\\My App\\run.exe'
+        posix_spaced = '/' + 'Users/' + CANARY_USER + '/My Project/a.txt'
+        raw_paths = f'a {win_slash} b {win_spaced} c {win_spaced_x86} d "{posix_spaced}" end'
+        out_paths, _, _ = sampler.scrub_text(raw_paths)
+        for leak in (win_slash, win_spaced, win_spaced_x86, posix_spaced, CANARY_USER, 'Program Files'):
+            self.assertNotIn(leak, out_paths, leak)
+        self.assertEqual(out_paths.count('[PATH]'), 4)
+        self.assertIn('end', out_paths)
+
+        # Key-value secrets (case-insensitive) and github_pat_ tokens.
+        kv_raw = (
+            'Password=PASS_CANARY_1 passwd="PASS CANARY 2" PWD=\'PASS_CANARY_3\' '
+            'client_secret=SEC_CANARY_4 token=TOK_CANARY_5 API_KEY=KEY_CANARY_6 '
+            'github_pat_CANARYPAT1234567890'
+        )
+        out_kv, _, _ = sampler.scrub_text(kv_raw)
+        for leak in (
+            'PASS_CANARY_1', 'PASS CANARY 2', 'PASS_CANARY_3',
+            'SEC_CANARY_4', 'TOK_CANARY_5', 'KEY_CANARY_6',
+            'github_pat_CANARYPAT1234567890',
+        ):
+            self.assertNotIn(leak, out_kv, leak)
+        self.assertEqual(out_kv.count('[SECRET]'), 7)
+
+        # Separated Chinese mobile numbers.
+        for phone in ('138 1234 5678', '138-1234-5678', '+86 138-1234-5678'):
+            with self.subTest(phone=phone):
+                out_phone, _, _ = sampler.scrub_text(f'请联系我 {phone} 谢谢配合')
+                self.assertNotIn(phone, out_phone)
+                self.assertNotIn('1234', out_phone)
+                self.assertIn('[PHONE]', out_phone)
+
+    def test_logical_message_aggregation_is_meta_and_timestamp_filtering(self):
+        import datetime as dt
+
+        now = dt.datetime.now(dt.timezone.utc)
+        recent_ts = (now - dt.timedelta(days=2)).isoformat().replace('+00:00', 'Z')
+        old_ts = (now - dt.timedelta(days=45)).isoformat().replace('+00:00', 'Z')
+
+        spec = engine.load_rules(ROOT / 'rules')['vendors']['anthropic']['semantic_audit']
+        with tempfile.TemporaryDirectory() as tmp:
+            p_dir = Path(tmp) / 'proj'
+            p_dir.mkdir()
+            multi_block = {
+                'type': 'user',
+                'timestamp': recent_ts,
+                'message': {
+                    'role': 'user',
+                    'content': [
+                        {'type': 'text', 'text': 'First text block message alpha'},
+                        {'type': 'text', 'text': 'Second text block message beta'},
+                        {'type': 'text', 'text': 'Third text block message gamma'},
+                    ],
+                },
+            }
+            meta_rec = {
+                'type': 'user',
+                'isMeta': True,
+                'timestamp': recent_ts,
+                'message': {'role': 'user', 'content': 'META_RECORD_MUST_BE_EXCLUDED'},
+            }
+            old_rec = {
+                'type': 'user',
+                'timestamp': old_ts,
+                'message': {'role': 'user', 'content': 'OLD_MESSAGE_MUST_BE_FILTERED'},
+            }
+            no_ts_rec = {
+                'type': 'user',
+                'message': {'role': 'user', 'content': 'Missing timestamp message kept transparently'},
+            }
+            (p_dir / 'a.jsonl').write_text(
+                '\n'.join(json.dumps(r, ensure_ascii=False) for r in (multi_block, meta_rec, old_rec, no_ts_rec)) + '\n',
+                encoding='utf-8',
+            )
+            sample_res = sampler.collect_semantic_samples(tmp, window_days=30)
+            self.assertEqual(sample_res['coverage']['candidate_messages'], 2)
+            self.assertEqual(sample_res['coverage']['returned_messages'], 2)
+            self.assertEqual(sample_res['coverage']['skipped_old_messages'], 1)
+            self.assertEqual(sample_res['coverage']['unknown_timestamp_messages'], 1)
+            self.assertEqual(sample_res['coverage']['permission_denied'], 0)
+            self.assertFalse(sample_res['coverage']['dir_missing'])
+            joined_samples = json.dumps(sample_res, ensure_ascii=False)
+            self.assertNotIn('META_RECORD_MUST_BE_EXCLUDED', joined_samples)
+            self.assertNotIn('OLD_MESSAGE_MUST_BE_FILTERED', joined_samples)
+            # Merged block contains all 3 segments inside a single returned sample.
+            self.assertIn('First text block', joined_samples)
+            self.assertIn('Second text block', joined_samples)
+
+            # engine.semantic_exposure also excludes isMeta and counts multi-block record as 1 message.
+            exp_res = engine.semantic_exposure(Path(tmp), spec, [])
+            # multi_block (1) + old_rec (1, engine filters by file mtime) + no_ts_rec (1) = 3; meta_rec excluded!
+            self.assertEqual(exp_res['sampled_user_messages'], 3)
+
+            # 1 record with 3 blocks alone counts as 1 logical message (not 3).
+            single_dir = Path(tmp) / 'single'
+            single_proj = single_dir / 'p'
+            single_proj.mkdir(parents=True)
+            (single_proj / 'one.jsonl').write_text(
+                json.dumps(multi_block, ensure_ascii=False) + '\n',
+                encoding='utf-8',
+            )
+            self.assertEqual(engine.semantic_exposure(single_dir, spec, [])['sampled_user_messages'], 1)
+            self.assertEqual(sampler.collect_semantic_samples(single_dir)['coverage']['candidate_messages'], 1)
+
+    def test_scan_error_classification_and_tail_seek_alignment(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            missing = Path(tmp) / 'does_not_exist'
+            res_missing = sampler.collect_semantic_samples(missing)
+            self.assertTrue(res_missing['coverage']['dir_missing'])
+            self.assertEqual(res_missing['coverage']['permission_denied'], 0)
+            self.assertEqual(res_missing['coverage']['read_errors'], 0)
+
+            with patch.object(sampler.os, 'scandir', side_effect=PermissionError('denied')):
+                res_denied = sampler.collect_semantic_samples(tmp)
+            self.assertFalse(res_denied['coverage']['dir_missing'])
+            self.assertEqual(res_denied['coverage']['permission_denied'], 1)
+            self.assertEqual(res_denied['coverage']['read_errors'], 0)
+
+            # Tail seek alignment: craft a file where offset = size - HALF_FILE_BYTES lands right after '\n'.
+            proj = Path(tmp) / 'align_proj'
+            proj.mkdir()
+            half = sampler.HALF_FILE_BYTES
+            prefix_line = json.dumps(_user_record('头部边界消息用于对齐测试'), ensure_ascii=False).encode('utf-8') + b'\n'
+            # Pad prefix so total bytes before tail == half + 100 and ends with '\n'.
+            before_tail_len = half + 100
+            filler_len = before_tail_len - len(prefix_line) - 1
+            filler = b'#' * filler_len + b'\n'
+            # Exact line starting at offset == size - half.
+            boundary_line = json.dumps(_user_record('精确行首对齐消息绝不能丢弃'), ensure_ascii=False).encode('utf-8') + b'\n'
+            tail_pad = b' ' * (half - len(boundary_line))
+            aligned_path = proj / 'aligned.jsonl'
+            aligned_path.write_bytes(prefix_line + filler + boundary_line + tail_pad)
+            self.assertEqual(aligned_path.stat().st_size - half, len(prefix_line + filler))
+            lines = sampler._read_head_tail_lines(aligned_path)
+            decoded_boundary = boundary_line.decode('utf-8').rstrip('\n')
+            self.assertIn(decoded_boundary, lines)
+
+            # Shift by +1 byte so offset lands mid-line: partial first line must be dropped.
+            shifted_path = proj / 'shifted.jsonl'
+            shifted_path.write_bytes(prefix_line + filler + boundary_line + tail_pad + b'x')
+            shifted_lines = sampler._read_head_tail_lines(shifted_path)
+            self.assertNotIn(decoded_boundary, shifted_lines)
+
     def test_code_block_log_collapse_short_dedup_and_truncation(self):
         fence_msg = '请帮我看下这段代码：\n```python\n# 中文注释\nx = 1\ny = 2\n```'
         cleaned, has_cjk, has_code_cjk = sampler.scrub_text(fence_msg)
@@ -304,33 +469,82 @@ class DiagnosticsTests(unittest.TestCase):
 
     def test_proxy_scheme_hostname_exclusion_error_code_and_url_fallback(self):
         cases = [
-            ({}, False, 'none', False),
-            ({'HTTP_PROXY': 'http://u:p@secret-host:8080'}, True, 'http', False),
-            ({'HTTPS_PROXY': 'https://u:p@secret-host:8443', 'NO_PROXY': 'localhost'}, True, 'https', True),
-            ({'ALL_PROXY': 'socks5h://u:p@secret-host:1080'}, True, 'socks', False),
-            ({'HTTPS_PROXY': 'ftp://secret-host:21'}, True, 'other', False),
+            ({}, False, 'none', False, False),
+            ({'HTTP_PROXY': 'http://u:p@secret-host:8080'}, True, 'http', False, False),
+            ({'HTTPS_PROXY': 'https://u:p@secret-host:8443', 'NO_PROXY': 'localhost'}, True, 'https', True, True),
+            ({'ALL_PROXY': 'socks5h://u:p@secret-host:1080'}, True, 'socks', True, False),
+            ({'HTTPS_PROXY': 'ftp://secret-host:21'}, True, 'other', True, False),
         ]
-        for env_map, present, scheme, no_proxy in cases:
+        for env_map, present, scheme, https_active, no_proxy in cases:
             with self.subTest(scheme=scheme):
                 with patch.dict(os.environ, env_map, clear=True), \
                      patch('platform.node', return_value='CANARY-HOSTNAME-XYZ'), \
                      patch('socket.gethostname', side_effect=AssertionError('socket.gethostname must not be called')):
-                    report = diagnostics.render_bug_report(ROOT, ROOT / 'rules', error_code='CANARY invalid code!')
-                    data = diagnostics.collect_diagnostics(ROOT, ROOT / 'rules', error_code='CANARY invalid code!')
+                    report = diagnostics.render_bug_report(ROOT, ROOT / 'rules', error_code='sk-canary-SECRET99999')
+                    data = diagnostics.collect_diagnostics(ROOT, ROOT / 'rules', error_code='sk-canary-SECRET99999')
                 self.assertNotIn('secret-host', report)
                 self.assertNotIn('u:p', report)
                 self.assertNotIn('CANARY-HOSTNAME-XYZ', report)
-                self.assertNotIn('CANARY invalid code!', report)
+                self.assertNotIn('sk-canary-SECRET99999', report)
                 self.assertEqual(data['proxy_env_present'], present)
                 self.assertEqual(data['proxy_scheme'], scheme)
+                self.assertEqual(data['https_proxy_active'], https_active)
                 self.assertEqual(data['no_proxy_set'], no_proxy)
                 self.assertEqual(data['error_code'], 'invalid')
+
+        self.assertEqual(diagnostics.sanitize_error_code('RULES-MISSING'), 'RULES-MISSING')
+        self.assertEqual(diagnostics.sanitize_error_code('LOCAL-IO-ERROR:write_html:PermissionError'),
+                         'LOCAL-IO-ERROR:write_html:PermissionError')
+        self.assertEqual(diagnostics.sanitize_error_code('sk-ant-api03-LEAK123456'), 'invalid')
+
+        # Long failed command keeps compact prefill URL well under 1500 chars.
+        long_cmd = ' '.join(['--scan', '--profile', 'shameless', '--claude-dir', POSIX_CANARY_DIR + '/secret',
+                             '--report-html', 'cloudmirror-local-20270102-120000.html', '--token-bill', '--plan-usd', '20',
+                             '--no-star-prompt', '--include-digests', '--offline', '--force', '--card'])
+        full_data = diagnostics.collect_diagnostics(ROOT, ROOT / 'rules', error_code='OUTPUT-EXISTS', failed_cmd=long_cmd)
+        compact_url, truncated = diagnostics.build_issue_url(full_data, diagnostics.format_markdown(full_data))
+        self.assertFalse(truncated)
+        self.assertLess(len(compact_url), 1500)
+        self.assertLessEqual(len(compact_url), 1400)
+        self.assertTrue(compact_url.isascii())
+        self.assertNotIn('CANARY', compact_url)
 
         huge_md = 'X' * 3000
         url, truncated = diagnostics.build_issue_url({'error_code': 'E1'}, huge_md)
         self.assertTrue(truncated)
         self.assertEqual(url, 'https://github.com/zlxlabs/cloud-mirror/issues/new?template=bug-report.yml')
         self.assertLessEqual(len(url), 2000)
+
+    def test_assets_ok_always_lists_required_assets_and_marks_missing_false(self):
+        required = (
+            'rules/anthropic.json',
+            'docs/data.js',
+            'docs/receipt.js',
+            'docs/report.html',
+            'docs/app.js',
+            'docs/memes/check_under.webp',
+            'docs/memes/check_over.webp',
+            'docs/memes/steady_under.webp',
+            'docs/memes/steady_over.webp',
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            app = Path(tmp) / 'app'
+            self._copy_app(app)
+            ok_data = diagnostics.collect_diagnostics(app, app / 'rules')
+            for rel in required:
+                self.assertIn(rel, ok_data['assets_ok'])
+                self.assertTrue(ok_data['assets_ok'][rel], rel)
+            self.assertTrue(ok_data['assets_ok']['memes'])
+
+            (app / 'docs' / 'receipt.js').unlink()
+            (app / 'docs' / 'memes' / 'check_over.webp').unlink()
+            missing_data = diagnostics.collect_diagnostics(app, app / 'rules')
+            for rel in required:
+                self.assertIn(rel, missing_data['assets_ok'])
+            self.assertFalse(missing_data['assets_ok']['docs/receipt.js'])
+            self.assertFalse(missing_data['assets_ok']['docs/memes/check_over.webp'])
+            self.assertTrue(missing_data['assets_ok']['docs/memes/check_under.webp'])
+            self.assertFalse(missing_data['assets_ok']['memes'])
 
     def test_windows_branch_avoids_platform_uname_and_socket_gethostname(self):
         from types import SimpleNamespace
@@ -547,6 +761,7 @@ raise SystemExit(code)
             install_skill.copy_skill(ROOT, dest)
             self.assertTrue((dest / 'scripts/cloudmirror/sampler.py').is_file())
             self.assertTrue((dest / 'scripts/cloudmirror/diagnostics.py').is_file())
+            self.assertTrue((dest / 'SECURITY.md').is_file())
 
         templates_dir = ROOT / '.github' / 'ISSUE_TEMPLATE'
         for name in ('bug-report.yml', 'feature-request.yml', 'config.yml', 'probe-update.yml'):
