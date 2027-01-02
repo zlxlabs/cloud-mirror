@@ -1,0 +1,26 @@
+name: 功能建议
+description: 提出新功能或体验改进建议，请说明对隐私边界的影响。
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: 痛点与使用场景
+      description: 你在什么场景下遇到不便？
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 期望方案
+      description: 你希望 CloudMirror 如何解决？
+    validations:
+      required: true
+  - type: textarea
+    id: privacy_impact
+    attributes:
+      label: 隐私边界变化
+      description: 是否新增读取项、本地写盘、联网端点或外发字段？若无变化请填写「无变化」。
+    validations:
+      required: true

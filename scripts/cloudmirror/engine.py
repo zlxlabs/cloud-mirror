@@ -1014,10 +1014,15 @@ def semantic_exposure(projects_dir, spec, diagnostics):
         result['sampled_files'] += 1
         try:
             with open(path, 'rb') as stream:
-                text = stream.read(spec['max_file_bytes']).decode('utf-8')
-        except (OSError, UnicodeError):
+                raw = stream.read(spec['max_file_bytes'] + 1)
+        except OSError:
             result['read_errors'] += 1
             continue
+        if len(raw) > spec['max_file_bytes']:
+            raw = raw[:spec['max_file_bytes']]
+            last_nl = raw.rfind(b'\n')
+            raw = raw[:last_nl] if last_nl != -1 else b''
+        text = raw.decode('utf-8', errors='replace')
         broken = False
         for line in text.splitlines():
             if not line.strip() or result['sampled_user_messages'] >= spec['max_messages']:

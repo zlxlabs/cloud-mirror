@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 私密漏洞报告（Security Advisory）
+    url: https://github.com/zlxlabs/cloud-mirror/security/advisories/new
+    about: 涉及隐私泄露或安全漏洞请走私密通道，勿提交公开 Issue。
+  - name: CloudMirror 云镜官网
+    url: https://cloudmirror.dev/
+    about: 查看在线交互图解与三档自查说明。

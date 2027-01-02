@@ -1,0 +1,46 @@
+name: Bug 反馈（脱敏）
+description: 提交脱敏诊断信息反馈问题，勿贴对话原文、本机路径、IP 或凭据。
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: scenario
+    attributes:
+      label: 发生场景
+      description: 请选择遇到问题的操作入口。
+      options:
+        - "--scan 扫描"
+        - "--snapshot / --diff 快照与对比"
+        - "--report-html 本地报告生成"
+        - "--semantic-sample 本地语义抽样"
+        - "--check-update / --upgrade 更新检查与升级"
+        - "安装或启动"
+        - "其他"
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: 脱敏诊断块
+      description: 运行 `python3 scripts/client_check.py --bug-report --no-star-prompt` 生成并粘贴上方 Markdown 诊断块；若脚本无法启动，仅手工填写 Python 版本、OS 大版本和短 SHA。
+      placeholder: |
+        ## CloudMirror 脱敏诊断信息（仅白名单字段）
+        ...
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: 复现步骤与预期/实际行为
+      description: 简述你做了什么、期望发生什么、实际看到什么；请勿贴完整堆栈或终端历史。
+    validations:
+      required: true
+  - type: checkboxes
+    id: privacy_check
+    attributes:
+      label: 隐私与安全自检（必选）
+      options:
+        - label: 已移除对话原文、完整报错堆栈、本机路径、用户名、主机名、IP、代理凭据和 API Key
+          required: true
+        - label: 确认这不是安全漏洞或隐私泄露问题（安全漏洞请走 SECURITY.md 私密报告通道）
+          required: true
