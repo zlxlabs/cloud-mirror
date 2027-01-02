@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' file:; script-src 'self' file:; img-src data: blob:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' file:; script-src 'self' file:; img-src 'self' file: data: blob:; base-uri 'none'; form-action 'none'">
 <title>CloudMirror 云镜 · 本机离线报告</title>
 <link rel="stylesheet" href="styles.css">
 </head>
@@ -22,7 +22,7 @@
 </main>
 <div id="wechat-overlay" class="overlay" role="dialog" aria-modal="true" aria-label="小票预览">
   <div class="overlay-box">
-    <p><strong>电脑：右键图片 → 复制图像，直接粘贴到微信 / 飞书 / X；手机：长按图片保存</strong></p>
+    <p><strong>高清小票已就绪：电脑右键复制图片 / 手机长按保存</strong></p>
     <img id="wechat-image" alt="CLAUDE 风控体检小票 · 本机实测版">
     <button id="wechat-close" type="button" class="btn">关闭</button>
   </div>

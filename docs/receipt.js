@@ -7,7 +7,59 @@
   var QUADRANT_ORDER = ['steady_under', 'steady_over', 'check_under', 'check_over'];
   var AXIS_LINE = '上：环境清爽  下：环境显眼  ｜  ← 纯纯送钱   机房干冒烟 →';
   var FONT = '"Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", sans-serif';
-  var INK = '#25221c', RED = '#a52e1c', GREEN = '#1f6f43', MUTED = '#5c5244', PAPER = '#f9f0dc', CARD = '#fff9ed';
+  var INK = '#25221c', RED = '#a52e1c', GREEN = '#1f6f43', MUTED = '#5c5244', NEUTRAL = '#7b6f5e', PAPER = '#f9f0dc', CARD = '#fff9ed';
+  var ENV_CLEAN_CLAIM = /干净|一尘不染|拖过地|刚拆封|像圣人/;
+  var MINIMAL_FALLBACK_QUOTE = '钱还在自己兜里，先看清楚再决定。';
+  var TIER_THRESHOLDS = [0.3, 1, 3, 6, 12, 25, 50];
+  var TIER_DEFS = [
+    [0.3, 0, 'Lv.0 慈善家'], [1, 1, 'Lv.1 续费股东'], [3, 2, 'Lv.2 回本新手'], [6, 3, 'Lv.3 羊毛老手'],
+    [12, 4, 'Lv.4 烧卡大户'], [25, 5, 'Lv.5 显卡杀手'], [50, 6, 'Lv.6 羊毛王者'], [Infinity, 7, 'Lv.7 机房终结者'],
+  ];
+
+  function sanitizeHolder(raw) {
+    return Array.from(String(raw == null ? '' : raw).replace(/[\u0000-\u001f\u007f]/g, '').replace(/\s+/gu, ' ').trim()).slice(0, 24).join('');
+  }
+  function formatMoney(n) {
+    var v = Math.round(Number(n) * 100) / 100;
+    return Number.isInteger(v) ? String(v) : v.toFixed(2);
+  }
+  function cleanExtraUsd(extraUsd) {
+    var n = typeof extraUsd === 'number' ? extraUsd : Number(String(extraUsd == null ? '' : extraUsd).trim());
+    return !isFinite(n) || n < 0 || n > 5000 ? 0 : Math.floor(n);
+  }
+  function computeMonthlyCost(planKey, baseUsd, appleTax, extraUsd) {
+    var personal = planKey === 'Pro' || planKey === 'Max' || planKey === 'Ultra';
+    var base = Number(baseUsd), safeBase = isFinite(base) && base > 0 ? base : 0;
+    var taxed = !!(appleTax && personal), sub = taxed ? Math.round(safeBase * 1.25) : safeBase;
+    var extra = cleanExtraUsd(extraUsd);
+    return { planKey: planKey, baseUsd: safeBase, appleTax: taxed, extraUsd: extra, subscriptionUsd: sub, totalUsd: sub + extra };
+  }
+  function getReceiptQuotes(explicit) {
+    if (explicit && typeof explicit === 'object') return explicit;
+    var r = typeof globalThis !== 'undefined' ? globalThis : global;
+    return r.CLOUDMIRROR_RULES && r.CLOUDMIRROR_RULES.vendors && r.CLOUDMIRROR_RULES.vendors.anthropic
+      ? r.CLOUDMIRROR_RULES.vendors.anthropic.receipt_quotes || null : null;
+  }
+  function filterNeutralQuotes(pool) {
+    var neutral = pool.filter(function (line) { return !ENV_CLEAN_CLAIM.test(line); });
+    return neutral.length ? neutral : pool;
+  }
+  function formatQuote(template, usdValue) {
+    return usdValue == null ? String(template || MINIMAL_FALLBACK_QUOTE)
+      : String(template || MINIMAL_FALLBACK_QUOTE).replace(/\{usd\}/g, '$' + formatMoney(usdValue));
+  }
+  function pickQuote(pool, index) {
+    var list = Array.isArray(pool) && pool.length ? pool : [MINIMAL_FALLBACK_QUOTE];
+    return list[Math.abs(Math.floor(Number(index) || 0)) % list.length];
+  }
+  function computePowerTier(ratio, explicitQuotes) {
+    var n = Number(ratio), r = isFinite(n) && n > 0 ? n : 0;
+    var hit = TIER_DEFS.filter(function (row) { return r < row[0]; })[0];
+    var lv = hit[1], q = getReceiptQuotes(explicitQuotes);
+    var calm = !q ? [MINIMAL_FALLBACK_QUOTE] : lv <= 1 ? (q['lv' + lv] || [MINIMAL_FALLBACK_QUOTE]) : (q['lv' + lv + '_steady'] || [MINIMAL_FALLBACK_QUOTE]);
+    var loud = !q ? [MINIMAL_FALLBACK_QUOTE] : lv <= 1 ? (q['lv' + lv] || [MINIMAL_FALLBACK_QUOTE]) : (q['lv' + lv + '_check'] || [MINIMAL_FALLBACK_QUOTE]);
+    return { level: lv, name: hit[2], ratio: r, calm: calm, loud: loud };
+  }
 
   function beijingTime(ms) {
     var d = new Date((Number.isFinite(ms) ? ms : Date.now()) + 288e5);
@@ -17,13 +69,15 @@
     return { label: ymd + ' ' + hm + ' 北京时间', fileStamp: ymd.replace(/-/g, '') + '-' + hm.replace(':', '') };
   }
 
+  // Standard 4-module quiet zone on integer pixel grid for reliable WeChat compression scans.
   function drawQr(ctx, spec, x, y, size) {
-    var n = spec.size, m = size / (n + 4);
-    ctx.fillStyle = '#fff'; ctx.fillRect(x, y, size, size);
+    var n = spec.size, total = n + 8, m = Math.max(1, Math.floor(size / total));
+    var span = total * m, ox = Math.floor(x + (size - span) / 2), oy = Math.floor(y + (size - span) / 2);
+    ctx.fillStyle = '#fff'; ctx.fillRect(Math.floor(x), Math.floor(y), Math.ceil(size), Math.ceil(size));
     ctx.fillStyle = INK;
     for (var r = 0; r < n; r += 1) {
       for (var c = 0; c < n; c += 1) {
-        if (spec.rows[r][c] === '1') ctx.fillRect(x + (c + 2) * m, y + (r + 2) * m, Math.ceil(m), Math.ceil(m));
+        if (spec.rows[r][c] === '1') ctx.fillRect(ox + (c + 4) * m, oy + (r + 4) * m, m, m);
       }
     }
   }
@@ -55,7 +109,10 @@
     var cv = global.document.createElement('canvas');
     cv.width = 1080; cv.height = 1440;
     var ctx = cv.getContext('2d');
-    var ac = spec.tone === 'check' ? RED : spec.tone === 'steady' ? GREEN : '#7b6f5e';
+    var chipText = String(spec.envChip || '');
+    var isPending = /待确认|未知/.test(chipText);
+    var isBanned = /封号/.test(chipText);
+    var ac = isBanned ? RED : isPending ? NEUTRAL : spec.tone === 'check' ? RED : spec.tone === 'steady' ? GREEN : NEUTRAL;
     var setF = function (sz, w) { ctx.font = (w || 700) + ' ' + sz + 'px ' + FONT; };
     var fit = function (v, sz, max, w) {
       setF(sz, w);
@@ -109,25 +166,40 @@
         box(90, 592, 360, 44, 'rgba(37,34,28,.82)');
         ctx.textAlign = 'center'; put(spec.memeNote, 19, 270, 621, PAPER, 330, 700); ctx.textAlign = 'left';
       }
-    } else put('梗图加载中', 28, 196, 466, MUTED, 200, 500);
+    } else put('配图未加载', 28, 196, 466, MUTED, 200, 500);
     box(90, 276, 360, 360, null, INK, 2.5);
     box(476, 276, 514, 360, CARD, '#b5a48b');
     box(476, 276, 10, 360, ac);
-    var cbg = ac === RED ? 'rgba(165,46,28,.10)' : ac === GREEN ? 'rgba(31,111,67,.10)' : 'rgba(123,111,94,.12)';
-    var px = pill(spec.envChip, 508, 298, cbg, ac, ac, 20);
+    var chipFg = isBanned ? RED : isPending ? NEUTRAL : ac;
+    var cbg = chipFg === RED ? 'rgba(165,46,28,.10)' : chipFg === GREEN ? 'rgba(31,111,67,.10)' : 'rgba(123,111,94,.12)';
+    var px = pill(chipText, 508, 298, cbg, chipFg, chipFg, fit(chipText, 20, 280, 700));
     px = pill(spec.costChip, px, 298, PAPER, '#b5a48b', INK, fit(spec.costChip, 19, 250, 700));
     if (spec.extraChip && px < 870) pill(spec.extraChip, px, 298, PAPER, RED, RED, 17);
     put(spec.heroEyebrow, 21, 508, 368, MUTED, 456, 700);
     put(spec.heroValue, 78, 508, 456, ac, 456, 900);
-    put(spec.rankLabel, 36, 508, 516, RED, 456, 800);
+    put(spec.rankLabel, 36, 508, 516, isPending && !isBanned ? NEUTRAL : RED, 456, 800);
     put(spec.subLine, 24, 508, 568, INK, 456, 700);
     put(spec.cardFoot, 19, 508, 608, MUTED, 456, 500);
 
-    // 3. Center bold quote (zero refund clutter)
+    // 3. Center bold quote (step down font size to avoid orphan closing quotes/short tails)
     box(90, 660, 900, 232, CARD, '#d5c6ae');
     box(90, 660, 10, 232, RED);
     var qt = '“' + spec.quote + '”', qs = 42, ql = [];
-    [42, 40, 38, 36, 34].some(function (t) { qs = t; setF(t, 800); ql = wrapTokens(ctx, qt, 836); return ql.length <= 2; });
+    var orphanTail = function (lines) {
+      if (lines.length < 2) return false;
+      var last = lines[lines.length - 1].trim();
+      return last.length <= 2 || /^[」”’。！？，；：）》】]+$/.test(last);
+    };
+    var sizes = [42, 40, 38, 36, 34, 32], best = null;
+    for (var s = 0; s < sizes.length; s += 1) {
+      setF(sizes[s], 800);
+      var wrapped = wrapTokens(ctx, qt, 836);
+      if (wrapped.length <= 2 && !orphanTail(wrapped)) { qs = sizes[s]; ql = wrapped; best = wrapped; break; }
+      if (!best || (orphanTail(best) && !orphanTail(wrapped)) || wrapped.length < best.length) {
+        qs = sizes[s]; ql = wrapped; best = wrapped;
+      }
+    }
+    setF(qs, 800);
     ql = ql.slice(0, 3);
     var lh = qs * 1.38, qy = 776 - (ql.length - 1) * lh / 2 + qs * 0.32;
     ctx.fillStyle = RED;
@@ -142,7 +214,7 @@
     });
     ctx.strokeStyle = '#9b8d78'; ctx.lineWidth = 2; ctx.setLineDash([10, 7]);
     ctx.beginPath(); ctx.moveTo(90, 1174); ctx.lineTo(990, 1174); ctx.stroke(); ctx.setLineDash([]);
-    put(spec.ctaLabel || '扫码测测你在哪一格 →', 25, 90, 1230, INK, 700, 800);
+    put(spec.ctaLabel || '长按或扫码测测你在哪一格', 25, 90, 1230, INK, 700, 800);
     put(spec.siteLabel || '', 38, 90, 1284, RED, 700, 900);
     put('Dario = Claude 母公司 Anthropic CEO', 20, 90, 1326, MUTED, 700, 600);
     put(spec.disclaimer || '', 18, 90, 1362, MUTED, 700, 500);
@@ -150,7 +222,15 @@
     return cv.toDataURL('image/png');
   }
 
-  var api = { QUADRANT_ORDER: QUADRANT_ORDER, AXIS_LINE: AXIS_LINE, beijingTime: beijingTime, drawQr: drawQr, wrapTokens: wrapTokens, drawReceipt: drawReceipt };
+  var api = {
+    QUADRANT_ORDER: QUADRANT_ORDER, AXIS_LINE: AXIS_LINE, TIER_THRESHOLDS: TIER_THRESHOLDS,
+    MINIMAL_FALLBACK_QUOTE: MINIMAL_FALLBACK_QUOTE, ENV_CLEAN_CLAIM: ENV_CLEAN_CLAIM,
+    beijingTime: beijingTime, drawQr: drawQr, wrapTokens: wrapTokens, drawReceipt: drawReceipt,
+    sanitizeHolder: sanitizeHolder, formatMoney: formatMoney, cleanExtraUsd: cleanExtraUsd,
+    computeMonthlyCost: computeMonthlyCost, getReceiptQuotes: getReceiptQuotes,
+    filterNeutralQuotes: filterNeutralQuotes, formatQuote: formatQuote, pickQuote: pickQuote,
+    computePowerTier: computePowerTier,
+  };
   global.CLOUDMIRROR_RECEIPT = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

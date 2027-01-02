@@ -45,7 +45,14 @@
 .sample-chip { font-size: .68rem; font-weight: 700; padding: 1px 6px; border: 1px solid #b5a48b; background: #f9f0dc; color: var(--ink); }
 .sample-chip.is-hot { border-color: var(--rust); background: rgba(165, 50, 33, .1); color: var(--rust); }
 .sample-metric-label { font-size: .74rem; font-weight: 700; color: #5c5244; margin: 6px 0 0; line-height: 1.25; }
-.sample-hero-val { font-size: 2.05rem; font-weight: 900; color: var(--rust); line-height: 1.05; letter-spacing: -.03em; font-variant-numeric: tabular-nums; margin: 2px 0; }
+.sample-hero-val { font-size: 2.05rem; font-weight: 900; color: var(--rust); line-height: 1.05; letter-spacing: -.03em; font-variant-numeric: tabular-nums; margin: 2px 0; display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 6px; }
+.sample-val-tag { font-size: .68rem; font-weight: 800; color: #fff9ed; background: var(--rust); padding: 1px 6px; border-radius: 3px; letter-spacing: 0; vertical-align: middle; }
+.appeal-card, .prospect-region-tip { margin-top: 10px; padding: 10px 12px; border: 1.5px solid var(--rust); border-radius: 4px; background: rgba(165, 50, 33, .06); font-size: .88rem; }
+.appeal-card h4 { margin: 0 0 6px; color: var(--rust); font-size: .92rem; }
+.appeal-card ul { margin: 0; padding-left: 1.2em; display: grid; gap: 4px; }
+.appeal-card a, .prospect-region-tip a { color: var(--rust); font-weight: 700; }
+.region-quick-hide { border-style: dashed; border-color: var(--rust); color: var(--rust); font-size: .82rem; }
+.quiz-result-side { min-width: 0; }
 .sample-sub { font-size: .78rem; font-weight: 700; color: #463d31; margin: 2px 0 0; }
 .sample-quote { margin: 0 0 12px; padding: 10px 12px; border: 1px solid #d5c6ae; border-left: 6px solid var(--rust); background: var(--cream); color: var(--rust); font-size: .95rem; font-weight: 800; line-height: 1.42; }
 .sample-foot-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; padding-top: 8px; border-top: 1px dashed #b5a48b; font-size: .8rem; font-weight: 700; }
@@ -166,6 +173,14 @@
   .quiz-options.usage-picks { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .tab { flex: 1 1 auto; justify-content: center; padding: 6px 8px; }
   .dict-search input { min-width: 0; width: 100%; }
+}
+@media (max-width: 640px) {
+  .quiz-result { display: flex; flex-direction: column; gap: 12px; }
+  .quiz-result-side { display: contents; }
+  .quiz-result .receipt-preview { order: -3; width: 100%; }
+  .quiz-actions { order: -2; width: 100%; }
+  .region-quick-hide-wrap { order: -1; width: 100%; }
+  .quiz-result-side > :not(.quiz-actions):not(.region-quick-hide-wrap) { order: 1; }
 }
 @media (max-width: 680px) {
   .sample-visual { grid-template-columns: 104px minmax(0, 1fr); gap: 10px; }
