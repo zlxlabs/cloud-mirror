@@ -222,7 +222,7 @@ def main():
                 permissions = output.write_snapshot(path, snapshot, force=args.force)
                 snapshot_path = path.resolve()
             print('SNAPSHOT-PATH: ' + str(snapshot_path), file=sys.stderr)
-            result = {'permissions': permissions, 'snapshot_path': str(snapshot_path)}
+            result = {'permissions': permissions}
         else:
             if args.diff:
                 stage = 'diff'
