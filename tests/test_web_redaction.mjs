@@ -63,8 +63,14 @@ test('holder sanitization and receipt models', () => {
   const { model_pricing: { plans }, buffet_quadrants: quadrants } = rules.vendors.anthropic;
   const emptyPublic = receiptModel(plans, quadrants, 'Pro', 'under', [], 'cli');
   assert.equal(emptyPublic.holder, '');
-  assert.equal(emptyPublic.shares.some((share) => share.startsWith('｜')), false);
-  assert.ok(emptyPublic.shares[0].startsWith('Claude Code 月付 $20｜'));
+  const emptyLines = emptyPublic.shares[0].split('\n');
+  assert.equal(emptyLines.length, 5);
+  assert.ok(emptyLines[0].startsWith('「') && emptyLines[0].endsWith('」'));
+  assert.equal(emptyLines[1], '');
+  assert.match(emptyLines[2], /^自测结果：/);
+  assert.match(emptyLines[3], /^月付 \$20｜/);
+  assert.match(emptyLines[4], /cloudmirror\.dev$/);
+  assert.doesNotMatch(emptyPublic.shares[0], /[#*]|持票人/);
   const xss = '<script>alert(1)</script>';
   const expectedXss = Array.from(xss).slice(0, 24).join('');
   for (const raw of [name, xss]) {
@@ -72,7 +78,12 @@ test('holder sanitization and receipt models', () => {
     const publicSigned = receiptModel(plans, quadrants, 'Pro', 'under', [], 'cli', raw);
     assert.equal(publicSigned.holder, expected);
     assert.equal(publicSigned.shares.length, 3);
-    assert.ok(publicSigned.shares.every((share) => share.startsWith(`${expected}｜`)));
+    const signedLines = publicSigned.shares[0].split('\n');
+    assert.equal(signedLines.length, 5);
+    assert.ok(signedLines[0].startsWith('「') && signedLines[0].endsWith('」'));
+    assert.equal(signedLines[1], '');
+    assert.equal(signedLines[0].startsWith(`${expected}｜`), false);
+    assert.ok(signedLines[3].includes(`持票人：${expected}`));
   }
 });
 
@@ -183,11 +194,17 @@ test('public and offline templates have separate active assets', () => {
     assert.equal(meme.subarray(0, 4).toString(), 'RIFF');
     assert.ok(read('docs/landing.js').includes('memes/${key}.webp'), 'every meme is addressed by the landing script');
   }
-  for (const article of ['', 'posts/260328-claude-code-risk-model-philosophy/', 'posts/260331-claude-code-telemetry-dont-disable/', 'posts/261008-claude-code-high-cost-maintenance/']) {
+  const mainBlogUrl = 'https://zj1123581321.com/posts/270102-claude-risk-panorama-and-cloudmirror/';
+  for (const article of ['', 'posts/270102-claude-risk-panorama-and-cloudmirror/', 'posts/260328-claude-code-risk-model-philosophy/', 'posts/260331-claude-code-telemetry-dont-disable/', 'posts/261008-claude-code-high-cost-maintenance/']) {
     assert.ok(landing.includes(`href="https://zj1123581321.com/${article}"`), article);
   }
+  const articleGrid = landing.match(/<div class="door-grid article-grid">([\s\S]*?)<\/div>/)[1];
+  assert.match(articleGrid, /^\s*<a class="paper" href="https:\/\/zj1123581321\.com\/posts\/270102-claude-risk-panorama-and-cloudmirror\/" target="_blank" rel="noopener noreferrer"><strong>全景主文 · 185 个监控字段，到底哪一条会让你封号？ ↗<\/strong>/);
+  const heroSources = landing.match(/<p class="small muted hero-sources">([\s\S]*?)<\/p>/)[1];
+  assert.ok(heroSources.includes(`href="${mainBlogUrl}" target="_blank" rel="noopener noreferrer"`), 'hero-sources includes main blog post link');
+  assert.ok(read('README.md').includes(mainBlogUrl), 'README includes main blog post link');
   const externalAnchors = landing.match(/<a\b[^>]*href="https:\/\/[^"]+"[^>]*>/g) || [];
-  assert.equal(externalAnchors.length, 10, `expected 10 external anchors in index.html, got ${externalAnchors.length}`);
+  assert.equal(externalAnchors.length, 12, `expected 12 external anchors in index.html, got ${externalAnchors.length}`);
   for (const tag of externalAnchors) {
     assert.match(tag, /\btarget="_blank"/, `external link missing target="_blank": ${tag}`);
     assert.match(tag, /\brel="noopener noreferrer"/, `external link missing rel="noopener noreferrer": ${tag}`);
@@ -200,7 +217,7 @@ test('public and offline templates have separate active assets', () => {
   const js = read('docs/app.js');
   assert.doesNotMatch(html, /type="module"|og:|id="simulator"|landing\.js/);
   for (const asset of [html, read('docs/data.js'), receiptJs, js]) assert.doesNotMatch(asset, /https?:\/\/|a7s\.ai/);
-  assert.doesNotMatch(receiptJs, /cloudmirror\.dev|\binnerHTML\b|\bfetch\(|XMLHttpRequest|^\s*(import|export)\s/m, 'receipt.js stays offline, domain-free, and DOM-safe');
+  assert.doesNotMatch(receiptJs, /cloudmirror\.dev|\binnerHTML\b|url\(|\bfetch\(|XMLHttpRequest|^\s*(import|export)\s/m, 'receipt.js stays offline, domain-free, and DOM-safe');
   assert.match(receiptJs, /北京时间/);
   assert.equal(html.split('</script>').length - 1, 5, 'report.html has exactly 5 script tags');
   assert.equal(/https?:\/\//.test(css), false, 'styles.css must not reference external URLs');
@@ -228,6 +245,7 @@ test('front-end assets stay within the size budget', () => {
 
 test('shared receipt module exposes pure UTC+8 Beijing time and core renderer API', () => {
   const receipt = require(path.join(ROOT, 'docs/receipt.js'));
+  assert.equal(typeof receipt.buildCaption, 'function');
   assert.equal(typeof receipt.drawReceipt, 'function');
   assert.equal(typeof receipt.drawQr, 'function');
   assert.equal(typeof receipt.wrapTokens, 'function');
@@ -315,7 +333,8 @@ test('self-check receipts, environment readout and Agent prompts follow the lock
       assert.ok(receipt.advice.length >= 2 && receipt.advice.length <= 3, 'receipt emits 2-3 advice tips');
       for (const secret of ['clash', 'v2ray']) assert.equal(JSON.stringify(receipt).includes(secret), false, 'receipt prints counts, not choices');
       assert.ok(receipt.shares[0].includes(receipt.quote) && receipt.shares[1].includes(receipt.ticket) && receipt.shares[1].includes(title));
-      assert.ok(receipt.shares[0].includes('Claude Code 月付') && receipt.shares[0].includes(receipt.tierName));
+      assert.ok(receipt.shares[0].startsWith('「') && receipt.shares[0].includes('\n\n') && receipt.shares[0].includes(`月付 $${usd}`) && receipt.shares[0].includes(receipt.tierName));
+      assert.doesNotMatch(receipt.shares[0], /[#*]/);
     }
   }
   const unsureReceipt = receiptModel(plans, quadrants, 'Pro', 'under', ['unsure'], 'cli', '', { region: 'SG' });
@@ -339,6 +358,7 @@ test('self-check receipts, environment readout and Agent prompts follow the lock
   assert.equal(prospectReceipt.envChip, '示例预览');
   assert.equal(prospectReceipt.regionGreeting, '你好，我的新加坡朋友');
   assert.equal(prospectReceipt.regionHot, false);
+  assert.match(prospectReceipt.shares[0], /^「[^」]+」\n\n当前状态：观望中 · 先看付款前避坑清单\n你买了以后真觉得值吗？\n10 秒风控快测：cloudmirror\.dev$/);
   assert.ok(prospectReceipt.advice.length >= 2 && prospectReceipt.advice.length <= 3);
   const bannedReceipt = receiptModel(plans, quadrants, 'banned', 'over', ['unsure'], 'cli');
   assert.equal(bannedReceipt.key, 'banned');
@@ -357,6 +377,7 @@ test('self-check receipts, environment readout and Agent prompts follow the lock
   assert.equal(freeBanned.regionHot, false);
   assert.equal(freeBanned.costChip, '免费号 $0');
   assert.equal(freeBanned.appleTax, false);
+  assert.match(freeBanned.shares[0], /^「[^」]+」\n\n封号记录：免费号 \$0 秒封（Dario 天使投资人）\n你好，我的新加坡朋友\n刚被封或准备买？10 秒查雷点：cloudmirror\.dev$/);
   assert.match(freeBanned.note, /无需退款/);
   assert.doesNotMatch(freeBanned.note, /不退月费|比例退款/);
   const freeBannedBusted = receiptModel(plans, quadrants, 'prospect', 'under', ['local_tools', 'virtual_host'], 'cli', '', { banned: true, region: 'SG' });
@@ -493,11 +514,22 @@ test('default report card exposes only a coarse pass, and incomplete measurement
   assert.match(passText, /Dario 天使投资人/);
   assert.doesNotMatch(passText, /clash|SJC|claude\.ai|\bUS\b|2027-01-01|语义暴露|活跃|198\.51\.100|2001:db8/);
   assertNoCanary(passText, 'default pass');
-  // Clean 3-line social caption has no Markdown noise.
+  // Clean multi-line social caption leads with quote, blank line, and no Markdown noise.
   const cap = receiptCaption(buildShareCardModel({ type: 'report', kind: 'scan', report: raw }, rules));
-  assert.equal(cap.split('\n').length, 3);
-  assert.doesNotMatch(cap, /[#*]/);
-  assert.doesNotMatch(cap, /undefined/);
+  const capLines = cap.split('\n');
+  assert.equal(capLines.length, 5);
+  assert.ok(capLines[0].startsWith('「') && capLines[0].endsWith('」'));
+  assert.equal(capLines[1], '');
+  assert.match(capLines[2], /^实测战绩：Dario 天使投资人（Lv\.1 续费股东 · 0\.9×）$/);
+  assert.match(capLines[3], /^月付 \$200 吃回 \$180｜模拟美国穿帮 · 你好，我的中国朋友$/);
+  assert.match(capLines[4], /^你在哪一格？10 秒自测：cloudmirror\.dev$/);
+  assert.doesNotMatch(cap, /[#*]|undefined/);
+  assertNoCanary(cap, 'receipt caption');
+  // Hidden region switches line 3 to envStatus; >= $1,000 formats with commas.
+  const hiddenBillRaw = { ...raw, token_bill: { ...raw.token_bill, estimated_api_usd: 3200 } };
+  const hiddenBillCap = receiptCaption(buildShareCardModel({ type: 'report', kind: 'scan', report: hiddenBillRaw }, rules, '@xx', false));
+  assert.match(hiddenBillCap, /实测战绩：在 Dario 红线上蹦迪（Lv\.5 显卡杀手 · 16\.0×）\n月付 \$200 吃回 \$3,200｜环境显眼 · 持票人：@xx\n/);
+  assert.doesNotMatch(hiddenBillCap, /你好，我的|[#*]/);
   // Scan-only receipt draws from scan_only_* pool, never prospect.
   const anthro = rules.vendors.anthropic;
   const sgClean = JSON.parse(JSON.stringify(examples.scan));
@@ -507,10 +539,19 @@ test('default report card exposes only a coarse pass, and incomplete measurement
   const noBillCard = buildShareCardModel({ type: 'report', kind: 'scan', report: { ...sgClean, token_bill: undefined } }, rules);
   assert.ok(anthro.receipt_quotes.scan_only_steady.includes(noBillCard.heroQuote));
   assert.equal(anthro.receipt_quotes.prospect.includes(noBillCard.heroQuote), false);
+  const scanOnlyCap = receiptCaption(noBillCard);
+  assert.match(scanOnlyCap, /^「[^」]+」\n\n本机风控体检：环境清爽（臭不要脸型）\n本机只读自查，0 上传｜你好，我的新加坡朋友\n刚被封或准备买？10 秒查雷点：cloudmirror\.dev$/);
+  assert.doesNotMatch(scanOnlyCap, /[#*]/);
+  // Local banned paid caption via receipt.buildCaption directly.
+  const { buildCaption } = require(path.join(ROOT, 'docs/receipt.js'));
+  const bannedLocalCap = buildCaption({ source: 'local', kind: 'banned', quote: '扣款秒封', plan: 250, free: false, region: '', host: 'cloudmirror.dev' });
+  assert.equal(bannedLocalCap, '「扣款秒封」\n\n封号战损：血亏 $250（Dario 天使投资人）\n已跑完本机环境排雷\n刚被封或准备买？10 秒查雷点：cloudmirror.dev');
   // Partial bill caption includes 仅已计价部分.
   const partialBillRaw = { ...raw, token_bill: { ...raw.token_bill, unpriced_responses: 2 } };
   const partialCap = receiptCaption(buildShareCardModel({ type: 'report', kind: 'scan', report: partialBillRaw }, rules));
+  assert.match(partialCap, /^「[^」]+」\n\n/);
   assert.match(partialCap, /仅已计价部分/);
+  assert.doesNotMatch(partialCap, /[#*]/);
   // QR draws with 4-module quiet zone on integer pixel grid.
   const qrRects = [];
   const qrCtx = { fillStyle: '', fillRect: (...a) => qrRects.push(a) };

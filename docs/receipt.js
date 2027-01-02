@@ -231,11 +231,45 @@
     return cv.toDataURL('image/png');
   }
 
+  function moneyCommas(n) {
+    return formatMoney(n).replace(/\d+/, function (d) { return d.replace(/\B(?=(\d{3})+(?!\d))/g, ','); });
+  }
+  function buildCaption(spec) {
+    var s = spec || {}, host = s.host || '', isPub = s.source === 'public';
+    var holder = sanitizeHolder(s.holder);
+    var attach = function (t) { return holder ? (t ? t + ' · 持票人：' + holder : '持票人：' + holder) : t; };
+    var line2, line3, line4;
+    if (s.kind === 'prospect') {
+      line2 = '当前状态：观望中 · 先看付款前避坑清单';
+      line3 = attach('你买了以后真觉得值吗？');
+      line4 = '10 秒风控快测：' + host;
+    } else if (s.kind === 'banned') {
+      var rank = s.rank || 'Dario 天使投资人';
+      line2 = s.free ? '封号记录：免费号 $0 秒封（' + rank + '）'
+        : '封号战损：' + (Number(s.plan) > 0 ? '血亏 $' + moneyCommas(s.plan) : '血本无归') + '（' + rank + '）';
+      line3 = attach(s.region || (isPub ? '刚跑完 10 秒风控快测' : '已跑完本机环境排雷'));
+      line4 = '刚被封或准备买？10 秒查雷点：' + host;
+    } else if (s.kind === 'bill') {
+      var meta = [s.tierName, s.ratio ? (isPub ? '自估 ' : '') + s.ratio : ''].filter(Boolean).join(' · ');
+      line2 = (isPub ? '自测结果：' : '实测战绩：') + (s.title || s.envStatus || '') + (meta ? '（' + meta + '）' : '');
+      var cost = '月付 $' + moneyCommas(s.plan) + (isPub ? '' : ' 吃回 $' + moneyCommas(s.usd) + (s.partial ? '（仅已计价部分）' : ''));
+      var tail = attach(s.region || s.envStatus || '');
+      line3 = tail ? cost + '｜' + tail : cost;
+      line4 = '你在哪一格？10 秒自测：' + host;
+    } else {
+      line2 = '本机风控体检：' + (s.envStatus || '资料不足') + (s.profile ? '（' + s.profile + '）' : '');
+      var extra = attach(s.region || '');
+      line3 = '本机只读自查，0 上传' + (extra ? '｜' + extra : '');
+      line4 = '刚被封或准备买？10 秒查雷点：' + host;
+    }
+    return ['「' + String(s.quote || FALLBACK_QUOTE) + '」', '', line2, line3, line4].join('\n');
+  }
+
   var api = {
     QUADRANT_ORDER, AXIS_LINE, TIER_THRESHOLDS, MINIMAL_FALLBACK_QUOTE: FALLBACK_QUOTE, ENV_CLEAN_CLAIM,
     beijingTime, drawQr, wrapTokens, drawReceipt, sanitizeHolder, formatMoney, cleanExtraUsd,
     computeMonthlyCost, getReceiptQuotes, filterNeutralQuotes, formatQuote, pickQuote, computePowerTier,
-    dataUrlToBlob, copyText,
+    dataUrlToBlob, copyText, buildCaption,
   };
   global.CLOUDMIRROR_RECEIPT = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
