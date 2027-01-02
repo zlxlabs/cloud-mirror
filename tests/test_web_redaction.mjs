@@ -1320,6 +1320,10 @@ test('full state-space formal invariant check (I1-I8) across landing and offline
     assert.ok(rightCardTexts.length > 0 && rightCardTexts.every(([, , , , maxW]) => typeof maxW === 'number' && maxW <= 456), `${label} I7 right-card line missing maxW <= 456`);
     const footCompactLen = String(spec.cardFoot || '').replace(/\s+/g, '').length;
     assert.ok(footCompactLen <= 30, `${label} I7 cardFoot too long (${footCompactLen}): ${spec.cardFoot}`);
+    const rightCardRects = drawn.rects.filter(([, x, y]) => x >= 476 && x < 990 && y >= 276 && y < 636);
+    assert.ok(rightCardRects.length > 0 && rightCardRects.every(([, x, , w]) => x + w <= 990), `${label} I7 right-card rect overflows x=990`);
+    const pillRects = drawn.rects.filter(([, , y]) => y === 298);
+    assert.ok(pillRects.length > 0 && pillRects.every(([, x, , w]) => x + w <= 974), `${label} I7 pill overflows x=974`);
     const qLines = wrapTokens({ measureText: (s) => ({ width: Array.from(String(s)).length * 36 }) }, '“' + spec.quote + '”', 836);
     for (const line of qLines.slice(1)) {
       assert.doesNotMatch(line, /^[，。！？；：、]/, `${label} I7 leading punctuation: ${line}`);
@@ -1443,7 +1447,7 @@ test('full state-space formal invariant check (I1-I8) across landing and offline
           stampBottom: m.manual ? '风控实测 · 战绩自填' : m.verified ? '本机实测钢印' : '离线载入 · 未核验',
           memeNote: '', tone: m.envRow === 'check' ? 'check' : m.envRow === 'steady' ? 'steady' : 'unknown',
           envChip: m.envStatus,
-          costChip: ban ? (m.isFree ? '免费号 $0' : hasOh ? (bc > 1 ? `已封 ${bc} 号 · 总投入 $${loss}` : `总投入 $${loss}`) : (bc > 1 ? `已封 ${bc} 个号 · 单号 $${m.singleUsd}` : `实付 $${m.singleUsd}`))
+          costChip: ban ? (m.isFree ? '免费号 $0' : hasOh ? (bc > 1 ? `封 ${bc} 号 · 实掏 $${loss}` : `总投入 $${loss}`) : (bc > 1 ? `已封 ${bc} 个号 · 单号 $${m.singleUsd}` : `实付 $${m.singleUsd}`))
             : roi ? (hasOh ? `总投入 $${m.manualPlanUsd}` : m.manualDetail)
             : b ? (hasOh ? `总投入 $${b.plan}` : b.detail) : (m.profileLabel || '本机实测'),
           extraChip: hasOh ? `官价 $${m.baseUsd} · 损耗 $${oh}` : (!m.isFree && !pure && m.appleTax ? '含苹果税' : ''),

@@ -846,7 +846,7 @@
       tone: model.envRow === 'check' ? 'check' : model.envRow === 'steady' ? 'steady' : 'unknown',
       envChip: model.envStatus,
       costChip: ban ? (free ? (bc > 1 ? '已封 ' + bc + ' 个号 · 免费号 $0' : '免费号 $0')
-          : hasOh ? (bc > 1 ? '已封 ' + bc + ' 号 · 总投入 $' + loss : '总投入 $' + loss)
+          : hasOh ? (bc > 1 ? '封 ' + bc + ' 号 · 实掏 $' + loss : '总投入 $' + loss)
           : (bc > 1 ? '已封 ' + bc + ' 个号 · 单号 $' + single : '实付 $' + single))
         : roi ? (hasOh ? '总投入 $' + formatMoney(model.manualPlanUsd) : model.manualDetail)
         : b ? (hasOh ? '总投入 $' + formatMoney(b.plan) : b.detail) : (model.profileLabel || '本机实测'),

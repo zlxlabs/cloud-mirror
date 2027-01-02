@@ -151,11 +151,12 @@
       if (f) { ctx.fillStyle = f; ctx.fillRect(x, y, w, h); }
       if (st) { ctx.strokeStyle = st; ctx.lineWidth = lw || 1.5; ctx.strokeRect(x, y, w, h); }
     };
-    var pill = function (lbl, x, y, bg, bd, fg, sz) {
+    var pill = function (lbl, x, y, bg, bd, fg, sz, maxRight) {
       setF(sz || 20, 700);
-      var w = Math.ceil(ctx.measureText(lbl).width) + 26;
+      var rawW = Math.ceil(ctx.measureText(lbl).width) + 26;
+      var w = maxRight ? Math.max(40, Math.min(rawW, maxRight - x)) : rawW;
       box(x, y, w, 40, bg, bd, 2);
-      ctx.fillStyle = fg; ctx.textBaseline = 'middle'; ctx.fillText(lbl, x + 13, y + 21);
+      ctx.fillStyle = fg; ctx.textBaseline = 'middle'; ctx.fillText(lbl, x + 13, y + 21, Math.max(14, w - 26));
       ctx.textBaseline = 'alphabetic';
       return x + w + 10;
     };
@@ -193,9 +194,9 @@
     box(476, 276, 10, 360, ac);
     var chipFg = isBanned ? RED : isPending ? NEU : ac;
     var cbg = chipFg === RED ? 'rgba(165,46,28,.10)' : chipFg === GREEN ? 'rgba(31,111,67,.10)' : 'rgba(123,111,94,.12)';
-    var px = pill(chipText, 508, 298, cbg, chipFg, chipFg, fit(chipText, 20, 280, 700));
-    px = pill(spec.costChip, px, 298, PAPER, '#b5a48b', INK, fit(spec.costChip, 19, spec.extraChip ? 200 : 250, 700));
-    if (spec.extraChip && px < 890) pill(spec.extraChip, px, 298, PAPER, RED, RED, fit(spec.extraChip, 17, Math.max(80, 976 - px - 26), 700));
+    var px = pill(chipText, 508, 298, cbg, chipFg, chipFg, fit(chipText, 20, 260, 700), 974);
+    px = pill(spec.costChip, px, 298, PAPER, '#b5a48b', INK, fit(spec.costChip, 19, spec.extraChip ? 190 : 250, 700), 974);
+    if (spec.extraChip && px < 860) pill(spec.extraChip, px, 298, PAPER, RED, RED, fit(spec.extraChip, 17, Math.max(60, 974 - px - 26), 700), 974);
     put(spec.heroEyebrow, 21, 508, 368, MUTED, 456, 700);
     put(spec.heroValue, 78, 508, 456, ac, 456, 900);
     put(spec.rankLabel, 36, 508, 516, isPending && !isBanned ? NEU : RED, 456, 800);
