@@ -10,7 +10,7 @@
   var SCAN_SCHEMA = 'cloud-mirror.scan.v3';
   var DIFF_SCHEMA = 'cloud-mirror.diff.v3';
   var ERROR_INVALID_REPORT = 'INVALID-REPORT-PAYLOAD';
-  var REPO_LABEL = 'cloudmirror.zlxlabs.com';
+  var REPO_LABEL = 'cloudmirror.dev';
   var QUADRANT_ORDER = ['steady_under', 'steady_over', 'check_under', 'check_over'];
 
   var TIERS = ['app_soft', 'os_hard', 'hw_hard', 'lan_anchor'];

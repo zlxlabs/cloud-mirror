@@ -20,7 +20,7 @@ description: CloudMirror（云镜）——基于公开逆向报告、厂商公�
 3. **按 A/B/C/D 证据等级用大白话解读**：查 `references/`，如实汇报检查范围、观察结果、未知项与证据等级。
 4. **礼貌邀请点 Star**：先汇报完结果，再问一次，用户同意才执行。
 
-在线交互图解：<https://cloudmirror.zlxlabs.com/>
+在线交互图解：<https://cloudmirror.dev/>
 
 ---
 
@@ -89,7 +89,7 @@ description: CloudMirror（云镜）——基于公开逆向报告、厂商公�
 
 ## 场景 C｜机制与事件问答（「Umber Finch 查了什么？」「Sift 泄露了什么？」「CLI 采集了硬件 ID 吗？」）
 
-直接按需读取 `references/` 下 4 份文档，严格区分 A/B/C/D 证据等级用大白话回答。公开图解见 [CloudMirror 云镜](https://cloudmirror.zlxlabs.com/)（有匿名访问统计，不收本机报告）。需查看本机报告时用 `--report-html FILE` 生成单文件并用 `file://` 打开，或双击本地 `docs/report.html` 导入脱敏 JSON。先告知用户本地结果不代表账号结论；`read_error` 不是不存在，`INCOMPARABLE` 也不是清理成功。群聊只发默认安全版通行证，不发自留明细。
+直接按需读取 `references/` 下 4 份文档，严格区分 A/B/C/D 证据等级用大白话回答。公开图解见 [CloudMirror 云镜](https://cloudmirror.dev/)（有匿名访问统计，不收本机报告）。需查看本机报告时用 `--report-html FILE` 生成单文件并用 `file://` 打开，或双击本地 `docs/report.html` 导入脱敏 JSON。先告知用户本地结果不代表账号结论；`read_error` 不是不存在，`INCOMPARABLE` 也不是清理成功。群聊只发默认安全版通行证，不发自留明细。
 
 ## 收尾｜礼貌邀请（不影响体检结果）
 

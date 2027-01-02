@@ -65,10 +65,15 @@ test('public and offline templates have separate active assets', () => {
   assert.equal(landing.split('https://a7s.ai/js/a7s-privacy.js').length - 1, 1);
   assert.ok(landing.match(/<head>[\s\S]*?<\/head>/)[0].includes(analytics));
   assert.doesNotMatch(landing, /integrity=|src="app.js"|type="file"|cloudmirror-report-data/);
-  assert.match(landing, /<link rel="canonical" href="https:\/\/cloudmirror\.zlxlabs\.com\/">/);
-  assert.match(landing, /property="og:image" content="https:\/\/cloudmirror\.zlxlabs\.com\/og-card\.png"/);
+  assert.match(landing, /<link rel="canonical" href="https:\/\/cloudmirror\.dev\/">/);
+  assert.match(landing, /property="og:image" content="https:\/\/cloudmirror\.dev\/og-card\.png"/);
+  assert.match(landing, /property="og:url" content="https:\/\/cloudmirror\.dev\/"/);
+  assert.match(landing, /name="twitter:image" content="https:\/\/cloudmirror\.dev\/og-card\.png"/);
+  for (const file of ['docs/index.html', 'docs/landing.js', 'docs/app.js', 'docs/CNAME', 'README.md', 'SKILL.md']) {
+    assert.doesNotMatch(read(file), /cloudmirror\.zlxlabs\.com/, file);
+  }
   assert.match(landing, /name="twitter:card" content="summary_large_image"/);
-  assert.equal(read('docs/CNAME'), 'cloudmirror.zlxlabs.com\n');
+  assert.equal(read('docs/CNAME'), 'cloudmirror.dev\n');
   const og = readFileSync(path.join(ROOT, 'docs/og-card.png'));
   assert.equal(og.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
   assert.deepEqual([og.readUInt32BE(16), og.readUInt32BE(20)], [1200, 630]);
@@ -208,7 +213,7 @@ test('self-check receipts, environment readout and Agent prompts follow the lock
   assert.equal(DICTIONARY.length, 8);
   for (const entry of entries) assert.ok(DICTIONARY.some((group) => group.id === entry.group), `${entry.key} falls into a bucket`);
   assert.equal(rules.vendors.anthropic.share_qr.rows.length, 29);
-  assert.doesNotMatch(read('docs/data.js'), /symbolic\.software|zlxlabs|anthropic\.com\/legal/);
+  assert.doesNotMatch(read('docs/data.js'), /symbolic\.software|zlxlabs|cloudmirror\.dev|anthropic\.com\/legal/);
 });
 
 test('default report card exposes only a coarse pass, and incomplete measurements stay unknown', () => {

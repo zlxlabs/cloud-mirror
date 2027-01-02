@@ -411,6 +411,7 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     assert.ok(png.length > 1024);
     const drawn = await js(`cardText.join(' ')`);
     assert.match(drawn, /CloudMirror/);
+    assert.match(drawn, /cloudmirror\.dev/);
     assert.match(drawn, /禁止直接对外转发/);
     noCanaries(drawn);
     assert.deepEqual(await js('cspViolations'), []);
@@ -581,7 +582,7 @@ runpy.run_path(sys.argv[0], run_name='__main__')
       }
       const drawn = await js(`cardText.splice(0).join(' | ')`);
       assert.ok(drawn.includes(title) && drawn.includes(ticket), 'receipt prints title and ticket');
-      assert.ok(drawn.includes('CLAUDE 风控体检小票') && drawn.includes('CLOUDMIRROR 云镜 · RISK CHECK') && drawn.includes('Dario = Claude 母公司 Anthropic CEO') && drawn.includes('cloudmirror.zlxlabs.com'));
+      assert.ok(drawn.includes('CLAUDE 风控体检小票') && drawn.includes('CLOUDMIRROR 云镜 · RISK CHECK') && drawn.includes('Dario = Claude 母公司 Anthropic CEO') && drawn.includes('cloudmirror.dev'));
       assert.equal(drawn.includes('环境：环境'), false, 'receipt must not duplicate 环境： prefix');
       assert.equal(drawn.includes('印 · '), false, 'receipt must use ✓ instead of 印 · ');
       assert.ok(drawn.indexOf('环境') < drawn.indexOf('账号/套餐：') && drawn.indexOf('账号/套餐：') < drawn.indexOf('顺手算账：'), 'receipt lists environment before account and bonus bill');

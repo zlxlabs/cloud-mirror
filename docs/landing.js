@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  const host = 'cloudmirror.zlxlabs.com';
+  const host = 'cloudmirror.dev';
   const repo = 'https://github.com/zlxlabs/cloud-mirror';
   // Row-major, "clean environment on top, loud environment below; unpaid on the left, paid-off on the right".
   const QUADRANT_ORDER = ['steady_under', 'steady_over', 'check_under', 'check_over'];
