@@ -91,6 +91,35 @@ function assertNoCanary(text, label) {
   for (const needle of CANARIES) assert.equal(text.includes(needle), false, `${label} leaks ${needle}`);
 }
 
+const OFFLINE_ALLOWED_URLS = [
+  'https://cloudmirror.dev/',
+  'https://cloudmirror.dev/guide/',
+  'https://x.com/bylixing',
+  'https://github.com/zlxlabs/cloud-mirror',
+];
+function assertOfflineHtmlLinksOnly(html, label) {
+  assert.equal(html.includes('a7s.ai'), false, `${label} must not contain a7s.ai`);
+  for (const match of html.matchAll(/<(script|style)\b[^>]*>([\s\S]*?)<\/\1>/gi)) {
+    assert.doesNotMatch(match[2], /https?:\/\//i, `${label} <${match[1]}> must not contain URLs`);
+  }
+  const stripped = html.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, '');
+  const seen = new Set();
+  const remainder = stripped.replace(/<a\b[^>]*>/gi, (tag) => {
+    const hrefMatch = tag.match(/\bhref="(https?:\/\/[^"]*)"/i);
+    if (!hrefMatch) return tag;
+    const url = hrefMatch[1];
+    assert.ok(OFFLINE_ALLOWED_URLS.includes(url), `${label} unexpected link URL: ${url}`);
+    assert.match(tag, /\btarget="_blank"/, `${label} link missing target="_blank": ${tag}`);
+    assert.match(tag, /\brel="noopener noreferrer"/, `${label} link missing rel="noopener noreferrer": ${tag}`);
+    seen.add(url);
+    return tag.replace(/\bhref="https?:\/\/[^"]*"/gi, '');
+  });
+  assert.doesNotMatch(remainder, /https?:\/\//i, `${label} contains URL outside allowed <a> tags`);
+  for (const url of OFFLINE_ALLOWED_URLS) {
+    assert.ok(seen.has(url), `${label} missing expected whitelisted link: ${url}`);
+  }
+}
+
 function withCanaries(base) {
   const report = JSON.parse(JSON.stringify(base));
   report.tool_version = '1.0.0';
@@ -210,14 +239,25 @@ test('public and offline templates have separate active assets', () => {
   assert.match(landing, /<a class="nav-desktop-only" href="\.\/guide\/">深度长文<\/a>/);
   const articleGrid = landing.match(/<div class="door-grid article-grid">([\s\S]*?)<\/div>/)[1];
   assert.match(articleGrid, /^\s*<a class="paper" href="\.\/guide\/"><strong>全景长文 · 185 个监控字段，到底哪一条会让你封号？<\/strong><span>站内图文完整版（11 张图解 · 不跳出站外）<\/span><\/a>/);
+  assert.equal((articleGrid.match(/<a class="paper"/g) || []).length, 6, 'article grid has 6 cards');
+  assert.ok(articleGrid.includes('href="https://x.com/bylixing"'), 'article grid includes X card');
+  assert.equal(landing.split('https://x.com/bylixing').length - 1, 3, 'index.html includes 3 X follow links');
   const heroSources = landing.match(/<p class="small muted hero-sources">([\s\S]*?)<\/p>/)[1];
   assert.ok(heroSources.includes('href="./guide/">185 个监控字段拆解</a>'), 'hero-sources links locally to ./guide/');
   assert.ok(read('README.md').includes(mainBlogUrl), 'README includes main blog post link');
   const externalAnchors = landing.match(/<a\b[^>]*href="https:\/\/[^"]+"[^>]*>/g) || [];
-  assert.equal(externalAnchors.length, 10, `expected 10 external anchors in index.html, got ${externalAnchors.length}`);
+  assert.equal(externalAnchors.length, 13, `expected 13 external anchors in index.html, got ${externalAnchors.length}`);
   for (const tag of externalAnchors) {
     assert.match(tag, /\btarget="_blank"/, `external link missing target="_blank": ${tag}`);
     assert.match(tag, /\brel="noopener noreferrer"/, `external link missing rel="noopener noreferrer": ${tag}`);
+  }
+  const guideHtml = read('docs/guide/index.html');
+  assert.equal(guideHtml.split('https://x.com/bylixing').length - 1, 3, 'guide/index.html includes 3 X follow links');
+  const guideExternalAnchors = guideHtml.match(/<a\b[^>]*href="https?:\/\/[^"]+"[^>]*>/g) || [];
+  assert.ok(guideExternalAnchors.length >= 3, 'guide/index.html has external anchors');
+  for (const tag of guideExternalAnchors) {
+    assert.match(tag, /\btarget="_blank"/, `guide external link missing target="_blank": ${tag}`);
+    assert.match(tag, /\brel="noopener noreferrer"/, `guide external link missing rel="noopener noreferrer": ${tag}`);
   }
   const landingJs = read('docs/landing.js');
   for (const evt of ['quiz_started', 'receipt_shared', 'receipt_quote_rerolled', 'agent_prompt_copied', 'ban_help_clicked', 'lab_tab_switched']) {
@@ -230,7 +270,8 @@ test('public and offline templates have separate active assets', () => {
   const receiptJs = read('docs/receipt.js');
   const js = read('docs/app.js');
   assert.doesNotMatch(html, /type="module"|og:|id="simulator"|landing\.js/);
-  for (const asset of [html, read('docs/data.js'), receiptJs, js]) assert.doesNotMatch(asset, /https?:\/\/|a7s\.ai/);
+  assertOfflineHtmlLinksOnly(html, 'docs/report.html');
+  for (const asset of [read('docs/data.js'), receiptJs, js]) assert.doesNotMatch(asset, /https?:\/\/|a7s\.ai/);
   assert.doesNotMatch(receiptJs, /cloudmirror\.dev|\binnerHTML\b|url\(|\bfetch\(|XMLHttpRequest|^\s*(import|export)\s/m, 'receipt.js stays offline, domain-free, and DOM-safe');
   assert.match(receiptJs, /北京时间/);
   assert.equal(html.split('</script>').length - 1, 5, 'report.html has exactly 5 script tags');
@@ -901,7 +942,7 @@ test('real CLI scan, snapshot and diff publish the expected browser payloads', {
     const embedded = html.match(/<script id="cloudmirror-report-data" type="application\/json">([^<]+)<\/script>/);
     assert.ok(embedded, 'report must reach the real page mount point');
     assert.deepEqual(JSON.parse(embedded[1]), JSON.parse(stdout));
-    assert.doesNotMatch(html, /https?:\/\/|a7s\.ai/);
+    assertOfflineHtmlLinksOnly(html, `${kind}.html`);
     const card = buildShareCardModel({ type: 'report', kind, report: result.report }, rules);
     for (const text of [stdout, html, JSON.stringify(card), renderShareMarkdown(card)]) {
       assertNoCanary(text, kind);

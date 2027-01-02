@@ -541,7 +541,18 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     await open(fileUrl(networkPath));
     assert.equal(await activeView(), 'report');
     assert.equal(await js(`document.querySelectorAll('.net-matrix tbody tr').length`), 4);
-    assert.equal(await js(`document.querySelectorAll('.star-link, a[href^="http"], script[src], link[href]').length`), 0);
+    assert.equal(await js(`document.querySelectorAll('.star-link, script[src], link[href]').length`), 0);
+    const offlineLinks = await js(`(() => {
+      const allowed = ['https://cloudmirror.dev/', 'https://cloudmirror.dev/guide/', 'https://x.com/bylixing', 'https://github.com/zlxlabs/cloud-mirror'];
+      const links = [...document.querySelectorAll('a[href^="http"]')];
+      return {
+        urls: [...new Set(links.map((a) => a.href))].sort(),
+        allowed: [...allowed].sort(),
+        bad: links.filter((a) => !allowed.includes(a.href) || a.target !== '_blank' || a.rel !== 'noopener noreferrer').map((a) => a.outerHTML),
+      };
+    })()`);
+    assert.deepEqual(offlineLinks.bad, []);
+    assert.deepEqual(offlineLinks.urls, offlineLinks.allowed);
     assert.equal(await js(`document.querySelectorAll('.brand-icon').length`), 1);
     assert.equal(await js(`Object.keys(JSON.parse(document.getElementById('cloudmirror-memes').textContent)).length`), 4);
     assert.deepEqual(await js(`JSON.parse(document.getElementById('cloudmirror-report-data').textContent).network_quality`), networkReport.network_quality);
@@ -1274,6 +1285,7 @@ runpy.run_path(sys.argv[0], run_name='__main__')
         heroHref: heroLink?.getAttribute('href'),
         heroTarget: heroLink?.getAttribute('target'),
         extCount: allExt.length,
+        xCount: document.querySelectorAll('a[href="https://x.com/bylixing"]').length,
         badExt: allExt.filter(a => a.target !== '_blank' || a.rel !== 'noopener noreferrer').map(a => a.href),
       };
     })()`);
@@ -1283,7 +1295,8 @@ runpy.run_path(sys.argv[0], run_name='__main__')
       firstTitle: '全景长文 · 185 个监控字段，到底哪一条会让你封号？',
       firstSub: '站内图文完整版（11 张图解 · 不跳出站外）',
       heroHref: './guide/', heroTarget: null,
-      extCount: 11,
+      extCount: 14,
+      xCount: 3,
       badExt: [],
     });
     assert.ok(uxPolish.drawn220.some(line => line.includes('$220')), '$220 stays intact in a single canvas line');
@@ -1509,6 +1522,16 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
     await open(guideUrl);
     assertCleanBodyText(await js(`document.body.innerText`), 'guide/index.html');
+    const guideLinks = await js(`(() => {
+      const allExt = [...document.querySelectorAll('a[href^="http"]')];
+      return {
+        xCount: document.querySelectorAll('a[href="https://x.com/bylixing"]').length,
+        badExt: allExt.filter(a => a.target !== '_blank' || a.rel !== 'noopener noreferrer').map(a => a.href),
+      };
+    })()`);
+    assert.deepEqual(guideLinks, { xCount: 3, badExt: [] });
+    await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+    assert.equal(await fits(), true, 'guide mobile: no horizontal overflow');
     assert.deepEqual(errors, []);
   } finally {
     await browser.dispose();

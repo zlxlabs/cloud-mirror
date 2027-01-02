@@ -139,7 +139,33 @@ class PrivacyTests(unittest.TestCase):
         html = output.render_offline_html(report, self.assets)
         self.assertIn(f'http-equiv="Content-Security-Policy" content="{output.CSP}"', html)
         self.assertEqual(output.CSP, "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data: blob:; base-uri 'none'; form-action 'none'")
-        self.assertNotRegex(html, r'https?://|a7s\.ai')
+        self.assertNotIn('a7s.ai', html)
+        for match in re.finditer(r'<(script|style)\b[^>]*>([\s\S]*?)</\1>', html, re.I):
+            self.assertNotRegex(match.group(2), r'https?://', f'<{match.group(1)}> must not contain URLs')
+        allowed_urls = {
+            'https://cloudmirror.dev/',
+            'https://cloudmirror.dev/guide/',
+            'https://x.com/bylixing',
+            'https://github.com/zlxlabs/cloud-mirror',
+        }
+        seen_urls = set()
+        stripped = re.sub(r'<(script|style)\b[^>]*>[\s\S]*?</\1>', '', html, flags=re.I)
+
+        def _strip_allowed_anchor(match):
+            tag = match.group(0)
+            href = re.search(r'\bhref="(https?://[^"]*)"', tag, re.I)
+            if not href:
+                return tag
+            url = href.group(1)
+            self.assertIn(url, allowed_urls, f'unexpected offline link URL: {url}')
+            self.assertRegex(tag, r'\btarget="_blank"')
+            self.assertRegex(tag, r'\brel="noopener noreferrer"')
+            seen_urls.add(url)
+            return re.sub(r'\bhref="https?://[^"]*"', '', tag, flags=re.I)
+
+        remainder = re.sub(r'<a\b[^>]*>', _strip_allowed_anchor, stripped, flags=re.I)
+        self.assertNotRegex(remainder, r'https?://')
+        self.assertEqual(seen_urls, allowed_urls)
         self.assertNotIn('Dario 的算力自助餐厅', html)
         data = re.search(r'<script id="cloudmirror-report-data" type="application/json">(.*?)</script>', html, re.S)[1]
         memes_raw = re.search(r'<script id="cloudmirror-memes" type="application/json">(.*?)</script>', html, re.S)[1]
