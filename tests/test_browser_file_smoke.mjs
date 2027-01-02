@@ -661,7 +661,18 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     assert.doesNotMatch(await js('document.title'), /月费吃回本了吗/);
     assert.match(await js('document.querySelector("h1").innerText'), /容易触发风控吗？/);
     assert.deepEqual(await js(`[document.querySelector('link[rel="icon"]')?.getAttribute('href'), document.querySelectorAll('.landing-brand svg.brand-icon').length, (() => { const img = document.querySelector('.hero-sample img.sample-meme'); return [img?.getAttribute('src'), img?.complete && img?.naturalWidth > 0]; })()]`), ['favicon.svg', 1, ['memes/check_under.webp', true]], 'public landing loads favicon, brand SVG, and hero sample meme');
-    assert.match(await js('document.querySelector(".hero-sample").innerText'), /CLOUDMIRROR 云镜[\s\S]*\d{4}-\d{2}-\d{2} \d{2}:\d{2} 北京时间[\s\S]*CLAUDE 风控体检小票[\s\S]*你好，我的中国朋友[\s\S]*LOCAL VERIFIED[\s\S]*环境显眼[\s\S]*核查 9 项[\s\S]*封号战损（通常不退月费）[\s\S]*血亏 \$200[\s\S]*刚交月费就撞风控 · 还没回本[\s\S]*扣款短信跟封号邮件[\s\S]*Dario 天使投资人[\s\S]*去 02 拿同款小票/);
+    assert.match(await js('document.querySelector(".hero-sample").innerText'), /CLOUDMIRROR 云镜[\s\S]*\d{4}-\d{2}-\d{2} \d{2}:\d{2} 北京时间[\s\S]*CLAUDE 风控体检小票[\s\S]*你好，我的中国朋友[\s\S]*LOCAL VERIFIED[\s\S]*环境显眼[\s\S]*核查 9 项[\s\S]*封号战损（通常不退月费）[\s\S]*血亏 \$200[\s\S]*刚交月费就撞风控 · 还没回本[\s\S]*「.+」[\s\S]*Dario 天使投资人[\s\S]*去 02 拿同款小票/);
+    const heroQuoteCheck = await js(`(() => {
+      const pool = window.CLOUDMIRROR_RULES.vendors.anthropic.receipt_quotes.banned_paid.map((q) => '「' + q.replace(/\\{usd\\}/g, '$200') + '」');
+      const heroText = document.querySelector('.hero-sample .sample-quote')?.textContent || '';
+      const quizPool = window.CLOUDMIRROR_RULES.vendors.anthropic.receipt_quotes.prospect;
+      const before = document.querySelector('.receipt-quote')?.textContent || '';
+      const btn = [...document.querySelectorAll('.holder-row button')].find((b) => b.textContent.includes('换一句吐槽'));
+      btn.click();
+      const after = document.querySelector('.receipt-quote')?.textContent || '';
+      return { heroInPool: pool.includes(heroText), beforeInPool: quizPool.includes(before), afterInPool: quizPool.includes(after), changed: before !== after };
+    })()`);
+    assert.deepEqual(heroQuoteCheck, { heroInPool: true, beforeInPool: true, afterInPool: true, changed: true }, 'hero and quiz quotes pick from pool and reshuffle to a distinct line');
     assert.match(await js('document.querySelector(".hero-copy").innerText'), /不是玄学猜封号[\s\S]*有据可查[\s\S]*两条用法[\s\S]*只读开源/);
     assert.equal(await js('document.querySelectorAll(".hero .faq, .hero-lead").length'), 0, 'hero drops the dense lead and the three FAQ cards');
     const heroBox = async (width, height = 900, mobile = false) => {

@@ -1123,7 +1123,7 @@
     let planKey = bill ? (STANDARD_BASE[bill.plan] || 'custom') : 'Ultra';
     let appleOn = false;
     let extraRaw = '0';
-    let quoteIndex = 0;
+    let quoteIndex = Math.floor(Math.random() * 1000);
     let bannedOn = false;
     let freeOn = false;
     let detailed = false;

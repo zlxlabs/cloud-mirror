@@ -678,7 +678,7 @@
       return [key, image];
     }));
     const stage = doc.getElementById('quiz-stage');
-    const state = { status: 'prospect', touched: false, planKey: 'Ultra', usage: 'lv2', env: new Set(), envNone: false, entries: new Set(['cli']), holder: '', appleTax: false, extraRaw: '', region: 'SG', quoteIndex: 0 };
+    const state = { status: 'prospect', touched: false, planKey: 'Ultra', usage: 'lv2', env: new Set(), envNone: false, entries: new Set(['cli']), holder: '', appleTax: false, extraRaw: '', region: 'SG', quoteIndex: Math.floor(Math.random() * 1000) };
     let paintSeq = 0;
     const defaults = Object.entries(plans).find(([, usd]) => usd === anthro.model_pricing.default_plan_usd);
     if (defaults) state.planKey = defaults[0];
@@ -1044,6 +1044,11 @@
     const rules = window.CLOUDMIRROR_RULES;
     const anthro = rules.vendors.anthropic;
     const quadrants = anthro.buffet_quadrants;
+    const heroQuote = doc.querySelector('.hero-sample .sample-quote');
+    const heroPool = anthro.receipt_quotes?.banned_paid;
+    if (heroQuote && Array.isArray(heroPool) && heroPool.length) {
+      heroQuote.textContent = `「${formatQuote(pickLine(heroPool, Math.floor(Math.random() * heroPool.length)), 200)}」`;
+    }
     initAgent(doc, anthro);
     initLab(doc, anthro, rules.manifest);
     initQuiz(doc, anthro, quadrants, anthro.share_qr);
