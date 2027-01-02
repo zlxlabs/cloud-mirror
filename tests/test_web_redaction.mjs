@@ -253,8 +253,8 @@ test('front-end assets stay within the size budget', () => {
     .reduce((sum, rel) => sum + readFileSync(path.join(ROOT, rel)).length, 0);
   const publicOnly = ['docs/index.html', 'docs/landing.js', 'docs/landing.css', 'docs/CNAME', 'docs/favicon.svg']
     .reduce((sum, rel) => sum + Buffer.byteLength(read(rel)), 0);
-  assert.ok(offline < 172_000, `offline assets total ${offline} bytes`);
-  assert.ok(offline + publicOnly <= 276_000, `public + offline assets total ${offline + publicOnly} bytes`);
+  assert.ok(offline < 175_000, `offline assets total ${offline} bytes`);
+  assert.ok(offline + publicOnly <= 280_000, `public + offline assets total ${offline + publicOnly} bytes`);
 });
 
 test('shared receipt module exposes pure UTC+8 Beijing time and core renderer API', () => {
@@ -1079,16 +1079,31 @@ test('dual-mode risk grid, pure-risk caption, and drawReceipt riskGrid branch st
   assert.equal(gridBoxes.length, 6);
   assert.ok(gridBoxes.every(([, x, y, w, h]) => x >= 90 && x + w <= 990 && y + h <= 1150));
   const stampedDraw = runDraw({ ...baseSpec, stampedKey: 'check_under', riskGrid: alertGrid });
-  assert.ok(stampedDraw.texts.some(([t]) => t === AXIS_LINE));
+  assert.ok(stampedDraw.rects.some(([k, , y, w, h]) => k === 'fill' && y === 654 && w === 900 && h === 150), 'combo quote box is 654..804');
+  assert.ok(stampedDraw.texts.some(([t, , y]) => t === '本机 6 类风控因素红绿灯（0 隐私明细）' && y === 830), 'combo grid heading at y=830');
+  const comboGridBoxes = stampedDraw.rects.filter(([k, , y, w, h]) => k === 'fill' && w === 292 && h === 50 && y >= 842);
+  assert.equal(comboGridBoxes.length, 6);
+  assert.ok(comboGridBoxes.every(([, x, y, w, h]) => x >= 90 && x + w <= 990 && y + h <= 950));
+  for (const item of alertGrid) {
+    assert.ok(stampedDraw.texts.some(([t]) => t === item.label), `combo draws ${item.label}`);
+    assert.ok(stampedDraw.texts.some(([t]) => t === item.status), `combo draws ${item.status}`);
+  }
+  assert.ok(stampedDraw.texts.some(([t, , y]) => t === AXIS_LINE && y === 980), 'combo axis line at y=980');
+  const comboQuadBoxes = stampedDraw.rects.filter(([k, , y, w, h]) => k === 'fill' && w === 450 && h === 76 && y >= 994);
+  assert.equal(comboQuadBoxes.length, 4);
+  assert.ok(comboQuadBoxes.every(([, , y, , h]) => y + h <= 1146));
   assert.ok(stampedDraw.texts.some(([t]) => t.startsWith('✓ ')));
+  const stampedOnly = runDraw({ ...baseSpec, stampedKey: 'check_under', riskGrid: null });
+  assert.ok(stampedOnly.rects.some(([k, , y, w, h]) => k === 'fill' && y === 660 && w === 900 && h === 232), 'stamped-only keeps original quote box');
+  assert.ok(stampedOnly.texts.some(([t, , y]) => t === AXIS_LINE && y === 942));
 
-  // Public quiz unstamped models return 6-item preview riskGrid; stamped models return null.
+  // Public quiz always emits the 6-item preview riskGrid (both unstamped and stamped modes).
   const { model_pricing: { plans }, buffet_quadrants: quadrants } = rules.vendors.anthropic;
   const prospect = receiptModel(plans, quadrants, 'prospect', 'under', ['local_tools'], 'cli', '', { envAnswered: true });
   assert.equal(prospect.riskGrid.length, 6);
   assert.deepEqual(prospect.riskGrid[0], { label: '① 本机进程', status: '已勾代理工具', state: 'alert' });
   assert.deepEqual(prospect.riskGrid[2], { label: '③ 设备指纹', status: '实测后留档 · 非告警', state: 'neutral' });
-  assert.equal(receiptModel(plans, quadrants, 'Pro', 'under', [], 'cli').riskGrid, null);
+  assert.equal(receiptModel(plans, quadrants, 'Pro', 'under', [], 'cli').riskGrid.length, 6);
 
   // wrapTokens keeps closing CJK/ASCII punctuation attached so wrapped lines never start with it.
   const { wrapTokens } = require(path.join(ROOT, 'docs/receipt.js'));

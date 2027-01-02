@@ -588,6 +588,7 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     })()`);
     assert.ok(stampedPreview[0].some(([src, w, x, y, dw, dh]) => src.startsWith('data:image/webp;base64,') && w > 0 && [x, y, dw, dh].join() === '90,276,360,360'));
     assert.equal(stampedPreview[1].includes('示例配图 · 非账号判定'), false, 'stamped offline canvas omits pending-check caption');
+    assert.match(stampedPreview[1], /本机 6 类风控因素红绿灯（0 隐私明细）/);
     assert.match(stampedPreview[1], /你好，我的中国朋友/);
     assert.match(stampedPreview[1], /扫码测测你在哪一格/);
     assert.doesNotMatch(stampedPreview[1], /198\.51\.100|HKG|RAW_CANARY|退款找 Apple/);
@@ -1116,7 +1117,7 @@ runpy.run_path(sys.argv[0], run_name='__main__')
       if (key === 'banned') assert.ok(drawn.includes('血亏 $20'), 'banned receipt prints giant loss value');
       if (stamped) {
         assert.ok(drawn.includes(`✓ ${title}`), 'receipt canvas stamps the hit quadrant');
-        assert.equal(drawn.includes('10 秒快测 6 类风控因素预览'), false, 'stamped quiz receipt uses 2x2 quadrants');
+        assert.ok(drawn.includes('10 秒快测 6 类风控因素预览') && drawn.includes('实测后留档 · 非告警'), 'stamped quiz receipt keeps 6-grid preview above 2x2 quadrants');
       } else {
         assert.equal(drawn.includes('✓ '), false, 'unstamped receipt omits ✓ stamp');
         assert.ok(drawn.includes('10 秒快测 6 类风控因素预览') && drawn.includes('实测后留档 · 非告警'), 'unstamped quiz receipt draws 6-grid preview');

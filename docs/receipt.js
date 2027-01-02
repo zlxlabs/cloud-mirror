@@ -193,15 +193,24 @@
     put(spec.subLine, 24, 508, 568, INK, 456, 700);
     put(spec.cardFoot, 19, 508, 608, MUTED, 456, 500);
 
-    box(90, 660, 900, 232, CARD, '#d5c6ae');
-    box(90, 660, 10, 232, RED);
-    var qt = '“' + spec.quote + '”', qs = 42, ql = [];
+    var hasGrid = Array.isArray(spec.riskGrid) && spec.riskGrid.length === 6;
+    var combo = hasGrid && !!spec.stampedKey;
+    var toneMap = {
+      alert: ['rgba(165,46,28,.10)', RED, RED],
+      ok: ['rgba(31,111,67,.09)', GREEN, GREEN],
+      neutral: [CARD, '#b5a48b', '#9b8d78', MUTED],
+    };
+
+    var qTop = combo ? 654 : 660, qH = combo ? 150 : 232;
+    box(90, qTop, 900, qH, CARD, '#d5c6ae');
+    box(90, qTop, 10, qH, RED);
+    var qt = '“' + spec.quote + '”', qs = combo ? 38 : 42, ql = [];
     var orphanTail = function (lines) {
       if (lines.length < 2) return false;
       var last = lines[lines.length - 1].trim();
       return last.length <= 2 || /^[」”’。！？，；：）》】]+$/.test(last);
     };
-    var sizes = [42, 40, 38, 36, 34, 32], best = null;
+    var sizes = combo ? [38, 36, 34, 32] : [42, 40, 38, 36, 34, 32], best = null;
     for (var s = 0; s < sizes.length; s += 1) {
       setF(sizes[s], 800);
       var wrapped = wrapTokens(ctx, qt, 836);
@@ -212,17 +221,37 @@
     }
     setF(qs, 800);
     ql = ql.slice(0, 3);
-    var lh = qs * 1.38, qy = 776 - (ql.length - 1) * lh / 2 + qs * 0.32;
+    var lh = qs * 1.38, qy = (qTop + qH / 2) - (ql.length - 1) * lh / 2 + qs * 0.32;
     ctx.fillStyle = RED;
     for (var i = 0; i < ql.length; i += 1) { ctx.fillText(ql[i], 126, qy); qy += lh; }
 
-    if (Array.isArray(spec.riskGrid) && spec.riskGrid.length === 6 && !spec.stampedKey) {
-      put(spec.gridHeading || '本机 6 类风控因素红绿灯（0 隐私明细）', 20, 90, 942, MUTED, 900, 600);
-      var toneMap = {
-        alert: ['rgba(165,46,28,.10)', RED, RED],
-        ok: ['rgba(31,111,67,.09)', GREEN, GREEN],
-        neutral: [CARD, '#b5a48b', '#9b8d78', MUTED],
-      };
+    var gridHead = spec.gridHeading || '本机 6 类风控因素红绿灯（0 隐私明细）';
+    if (combo) {
+      put(gridHead, 18, 90, 830, MUTED, 900, 600);
+      spec.riskGrid.forEach(function (item, i) {
+        var x = 90 + (i % 3) * 304, y = 842 + Math.floor(i / 3) * 58;
+        var t = toneMap[item && item.state] || toneMap.neutral;
+        var lbl = String(item && item.label || ''), st = String(item && item.status || '');
+        box(x, y, 292, 50, t[0], t[1], 1.5);
+        box(x, y, 6, 50, t[2]);
+        ctx.textBaseline = 'middle';
+        put(lbl, 17, x + 16, y + 26, MUTED, 140, 600);
+        var lw = ctx.measureText(lbl).width;
+        ctx.textAlign = 'right';
+        var stSz = 19, stMax = Math.max(80, 256 - lw);
+        setF(stSz, 800);
+        while (stSz > 13 && ctx.measureText(st).width > stMax) setF(stSz -= 1, 800);
+        ctx.fillStyle = t[3] || t[1]; ctx.fillText(st, x + 280, y + 26);
+        ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+      });
+      put(AXIS_LINE, 19, 90, 980, MUTED, 900, 600);
+      QUADRANT_ORDER.forEach(function (k, i) {
+        var x = 90 + (i % 2) * 450, y = 994 + Math.floor(i / 2) * 76, hit = k === spec.stampedKey;
+        box(x, y, 450, 76, hit ? RED : CARD, '#9b8d78');
+        put((hit ? '✓ ' : '') + spec.quadrants[k], 26, x + 22, y + 47, hit ? PAPER : INK, 406, 700);
+      });
+    } else if (hasGrid) {
+      put(gridHead, 20, 90, 942, MUTED, 900, 600);
       spec.riskGrid.forEach(function (item, i) {
         var x = 90 + (i % 3) * 304, y = 960 + Math.floor(i / 3) * 100;
         var t = toneMap[item && item.state] || toneMap.neutral;

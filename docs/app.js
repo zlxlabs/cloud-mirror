@@ -857,7 +857,7 @@
       quote: model.heroQuote || MINIMAL_FALLBACK_QUOTE,
       quadrants: model.quadrants,
       stampedKey: model.quadrant,
-      riskGrid: !model.quadrant ? model.riskGrid : null,
+      riskGrid: model.riskGrid,
       siteLabel: REPO_LABEL,
       disclaimer: '本机单设备估算，非官方安全或封禁判定',
       qr: model.qr,
@@ -1127,46 +1127,29 @@
     const MANUAL_RATIOS = [[0.5, '0.5× 纯送钱'], [2, '2× 回本新手'], [5, '5× 羊毛老手'], [15, '15× 显卡杀手'], [50, '50× 机房终结者']];
     const initMetrics = bill ? billView(clean, bill.plan) : null;
     const hasFullBill = !!(clean.kind === 'scan' && bill && initMetrics && initMetrics.hasUsage && !initMetrics.lowP);
-    let mode = hasFullBill ? 'bill' : 'risk';
-    let manualTab = 'banned';
+    let mode = hasFullBill ? 'bill' : 'risk', manualTab = 'banned', bannedCount = 1, manualRatio = 2;
     let planKey = bill ? (STANDARD_BASE[bill.plan] || 'custom') : 'Ultra';
-    let bannedCount = 1, manualRatio = 2;
-    let appleOn = false, extraRaw = '0', quoteIndex = Math.floor(Math.random() * 1000);
-    let detailed = false, holder = '', regionOn = true;
+    let appleOn = false, extraRaw = '0', quoteIndex = Math.floor(Math.random() * 1000), detailed = false, holder = '', regionOn = true;
     let safeModel, viewModel, paintSeq = 0;
     const pillBtn = (text, attrs, onClick) => el(doc, 'button', { type: 'button', className: 'btn', text, onClick, ...attrs });
-    const modeGroup = el(doc, 'div', { className: 'mode-switch', role: 'radiogroup', 'aria-label': '小票模式' });
     const modeDefs = [['risk', '纯风控体检'], ...(hasFullBill ? [['bill', '本地实测账单']] : []), ['manual', '手动拼战绩 / 封号战损']];
     const modeButtons = modeDefs.map(([k, t]) => pillBtn(t, { role: 'radio', 'data-mode': k }, () => { mode = k; updateCard(); }));
-    modeGroup.append(...modeButtons);
-    const manualTabs = el(doc, 'div', { className: 'manual-tabs', role: 'tablist', 'aria-label': '自填战绩类型' });
+    const modeGroup = el(doc, 'div', { className: 'mode-switch', role: 'radiogroup', 'aria-label': '小票模式' }, modeButtons);
     const manualTabButtons = [['banned', '累计封号战损'], ['roi', '自填体感回本']].map(([k, t]) => pillBtn(t, { role: 'tab', 'data-manual-tab': k }, () => { manualTab = k; if (k === 'roi' && planKey === 'free') planKey = 'Ultra'; updateCard(); }));
-    manualTabs.append(...manualTabButtons);
-    const banCountWrap = h('div', 'ban-count-wrap');
-    const banCountRow = el(doc, 'div', { className: 'ban-count-row', role: 'group', 'aria-label': '被封号个数' });
+    const manualTabs = el(doc, 'div', { className: 'manual-tabs', role: 'tablist', 'aria-label': '自填战绩类型' }, manualTabButtons);
     const banCountInput = el(doc, 'input', { id: 'manual-ban-count', type: 'number', min: '1', max: '99', step: '1', value: '1', 'aria-label': '自定义被封号个数' });
     const setBanCount = (v) => { bannedCount = clampBan(v); updateCard(); };
     const banQuickButtons = [1, 2, 3, 5].map((n) => pillBtn(n + ' 个', { 'data-ban-count': String(n) }, () => { banCountInput.value = String(n); setBanCount(n); }));
     banCountInput.addEventListener('input', () => setBanCount(banCountInput.value));
-    banCountRow.append(...banQuickButtons, h('label', 'small', 0, ['自定义 ', banCountInput, ' 个']));
-    banCountWrap.append(h('p', 'manual-sub-label', '被封号个数（1–99）'), banCountRow);
-    const roiWrap = h('div', 'roi-wrap');
-    const roiRow = el(doc, 'div', { className: 'plan-pills', role: 'group', 'aria-label': '体感用量倍率' });
+    const banCountWrap = h('div', 'ban-count-wrap', 0, [h('p', 'manual-sub-label', '被封号个数（1–99）'), el(doc, 'div', { className: 'ban-count-row', role: 'group', 'aria-label': '被封号个数' }, [...banQuickButtons, h('label', 'small', 0, ['自定义 ', banCountInput, ' 个'])])]);
     const roiButtons = MANUAL_RATIOS.map(([val, t]) => pillBtn(t, { 'data-ratio': String(val) }, () => { manualRatio = val; updateCard(); }));
-    roiRow.append(...roiButtons);
-    roiWrap.append(h('p', 'manual-sub-label', '体感用量倍率'), roiRow);
+    const roiWrap = h('div', 'roi-wrap', 0, [h('p', 'manual-sub-label', '体感用量倍率'), el(doc, 'div', { className: 'plan-pills', role: 'group', 'aria-label': '体感用量倍率' }, roiButtons)]);
     const planButtons = el(doc, 'div', { className: 'plan-pills', role: 'group', 'aria-label': '月费档位' });
-    const ratioText = h('strong', 'bill-ratio');
-    ratioText.setAttribute('aria-live', 'polite');
-    const appleInput = chk('offline-apple');
-    appleInput.setAttribute('aria-label', 'Apple App Store 苹果税（×1.25）');
+    const ratioText = h('strong', 'bill-ratio'); ratioText.setAttribute('aria-live', 'polite');
+    const appleInput = chk('offline-apple'); appleInput.setAttribute('aria-label', 'Apple App Store 苹果税（×1.25）');
     const extraInput = el(doc, 'input', { id: 'offline-extra', type: 'number', min: '0', max: '5000', step: '1', value: '0', 'aria-label': '额外配套月成本' });
-    const costKicker = h('p', 'kicker');
-    const costTitle = h('h3');
-    const costMeta = h('p', 'muted small');
-    const costHint = h('p', 'bill-hint');
-    const costBody = h('div', 'bill-body');
-    const costPanel = h('section', 'panel bill-panel');
+    const costKicker = h('p', 'kicker'), costTitle = h('h3'), costMeta = h('p', 'muted small');
+    const costHint = h('p', 'bill-hint'), costBody = h('div', 'bill-body'), costPanel = h('section', 'panel bill-panel');
     const posterImg = el(doc, 'img', { className: 'local-receipt-img', alt: 'CLAUDE 风控体检小票 · 本机实测版' });
     posterImg.style.cssText = 'display:block;width:100%;height:auto;border:1px solid #b5a48b;background:#f9f0dc';
     function offlineCost() {
@@ -1276,27 +1259,16 @@
       shareText.hidden = true;
       shareText.value = '';
     }
-    OFFLINE_PLANS.forEach((item) => planButtons.appendChild(el(doc, 'button', {
-      type: 'button', className: 'btn', text: item.text, 'data-plan': item.key, 'aria-pressed': String(planKey === item.key),
-      onClick: () => {
-        planKey = item.key;
-        updateCard();
-      },
-    })));
+    OFFLINE_PLANS.forEach((item) => planButtons.appendChild(pillBtn(item.text, { 'data-plan': item.key }, () => { planKey = item.key; updateCard(); })));
     appleInput.addEventListener('change', () => { appleOn = planKey === 'free' ? false : appleInput.checked; updateCard(); });
     extraInput.addEventListener('input', () => { extraRaw = extraInput.value; updateCard(); });
     const quoteButton = el(doc, 'button', { id: 'local-quote-shuffle', type: 'button', className: 'btn', text: '🎲 换一句吐槽', onClick: () => { quoteIndex += 1; updateCard(); } });
     const copyTextFallback = (text, msg) => copyText(doc, global.navigator, text, shareText, shareStatus, msg, true);
     const copySafeImage = async () => {
-      const snapshot = safeModel;
-      const ok = await actions.copyPng(snapshot);
+      const snapshot = safeModel, ok = await actions.copyPng(snapshot);
       if (safeModel !== snapshot) return;
-      if (ok) {
-        shareStatus.textContent = '已复制小票图片，可直接粘贴到微信 / 飞书 / X';
-      } else {
-        await actions.previewPng(snapshot);
-        shareStatus.textContent = '高清小票已就绪：电脑右键复制图片 / 手机长按保存';
-      }
+      if (ok) shareStatus.textContent = '已复制小票图片，可直接粘贴到微信 / 飞书 / X';
+      else { await actions.previewPng(snapshot); shareStatus.textContent = '高清小票已就绪：电脑右键复制图片 / 手机长按保存'; }
     };
     shareActions.append(
       exportButton('📋 复制小票图片', copySafeImage, 'btn btn-primary'),
