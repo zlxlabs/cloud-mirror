@@ -33,12 +33,16 @@ description: CloudMirror（云镜）——只读本机风控体检、回本账�
    - `html_open_status == "failed"`：附上 `report_html_path` 绝对路径与 `open_cmd`。
    - `display_env == "headless_ssh"`：**绝不提或执行 `xdg-open`**，明示远端 `report_html_path` 绝对路径与 `remote_retrieval_hint`（`scp` 或编辑器远程文件树下载）。
 3. **最明显 1–3 个问题线索 + 未知项/边界**：大白话讲清踩雷点和没查成的项（直连/非支持区提醒「这是终端出口，可能与浏览器代理不同」；没查成绝不当安全或为零；清缓存只清软标，验效果请做前后快照对比；不堆原始 JSON 与英文枚举，追问证据时再展开 A/B/C/D）。
-4. **跨宿主交互卡片协议（防静默 + 防轰炸）**：
+4. **跨宿主交互卡片协议（防静默 + 防轰炸 + 禁露内部字段）**：
    - 凡需用户拍板或收尾动作时，**若当前宿主提供原生交互提问工具（如 `ask_question`、`AskUserQuestion`、`request_user_input` 等）且当前模式允许，必须调用该工具给出 2–4 个具体选项**；仅当宿主无此类工具或调用失败时，降级为简洁编号选项并停下等待。超时、跳过、空回复均不授权任何额外动作。
-   - **体检汇报完只弹 1 张合并收尾动作卡**（严格按 `CLOUDMIRROR-DELIVERY.next_actions` 组装，最多 3–4 项，绝不单独丢一行纯文本问 Star）：
-     - **仅当命令非零退出（真实报错如 `RULES-JSON` / `LOCAL-IO-ERROR`）或 `diagnostics_tier == "tool_bug_candidate"`** 时（正常 `env_limit` 绝不触发）：先大白话讲清根因，并**置顶**「排查异常并生成脱敏报错 Issue 草稿」（若用户本轮已明确要求上报路径，先按 playbook 跑 `python3 scripts/client_check.py --bug-report --error-code <CODE>` 展示完整冻结草稿，再弹独立二次确认卡决定是否公开提交；绝不未经确认调 `gh issue create`）。
-     - 第三档且有样本（`next_actions` 含 `semantic_eval`）时，提供「追加 Agent 4 维语义研判（脱敏短句进入本次对话上下文，不入小票不上传）」（选中后按 playbook 原样透传 `semantic_command`）。
-     - 提供「拍快照做清缓存/换机前后对比」或「给 `zlxlabs/cloud-mirror` 点个 GitHub Star」与「结束」。
+   - **严禁在给用户的回复或交互卡片标题/选项里露出内部字段或枚举名**（如 `env_limit`、`tool_bug_candidate`、`CLOUDMIRROR-DELIVERY`、`next_actions`、`退出码 0`），一律使用自然大白话（如「体检已完成，接下来需要做哪项后续操作？」）。
+   - **把「后续业务动作」与「最终礼貌邀 Star」彻底拆成前后两步，绝不并列成互斥单选**：
+     - **第一步｜后续业务动作卡**（仅列实际业务动作，绝不混入 Star，最多 3–4 项）：
+       - **仅当命令非零退出（真实报错如 `RULES-JSON` / `LOCAL-IO-ERROR`）或 `diagnostics_tier == "tool_bug_candidate"`** 时（正常环境限制绝不触发）：先大白话讲清根因，并**置顶**「排查异常并生成脱敏报错 Issue 草稿」（选中后按 playbook 跑 `python3 scripts/client_check.py --bug-report --error-code <CODE>` 展示完整冻结草稿，再弹独立二次确认卡决定是否公开提交；绝不未经确认调 `gh issue create`）；
+       - 第三档且有样本（`next_actions` 含 `semantic_eval`）时，提供「追加 Agent 4 维语义研判（脱敏短句进入本次对话上下文，不入小票不上传）」（选中后按 playbook 原样透传 `semantic_command`）；
+       - 提供「拍快照做清缓存/换机前后对比（0 联网）」；
+       - 提供「不用了，先到这里」。
+     - **第二步｜全部动作完成后再单独邀 Star**：若用户选了业务动作（如拍快照、语义研判），先把该动作执行完并交付结果；**只有在所有选定的业务动作全部执行完毕（或用户选择「不用了，先到这里」）、且本次未遇到工具故障时**，才用一张独立的简洁交互卡片礼貌询问一次：「如果这次体检有帮到你，愿意顺手给 `zlxlabs/cloud-mirror` 点个 GitHub Star 吗？」（选项：`好，顺手点个 Star` / `这次先不了`；无原生提问工具时退化为简洁编号选项，绝不自动点 Star）。
 
 ## 4. 不可逾越的 5 条红线
 
