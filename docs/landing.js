@@ -376,6 +376,7 @@
   }
 
   const copy = (text, area, status, hideOnSuccess) => copyText(document, navigator, text, area, status, '', hideOnSuccess);
+  const track = (name, props) => { try { globalThis.a7s?.(name, props); } catch (e) { console.warn('a7s_fail', name); } };
 
   const PLAIN_RULES = {
     R1: {
@@ -470,6 +471,7 @@
     const tabs = [...doc.querySelectorAll('.lab-tabs [role=tab]')];
     const panels = new Map([...doc.querySelectorAll('.lab-panel')].map((node) => [node.id, node]));
     const activate = (tab, focus) => {
+      const prev = tabs.find((other) => other.getAttribute('aria-selected') === 'true');
       for (const other of tabs) {
         const on = other === tab;
         other.classList.toggle('is-active', on);
@@ -477,6 +479,7 @@
         other.tabIndex = on ? 0 : -1;
         panels.get(other.getAttribute('aria-controls')).hidden = !on;
       }
+      if (tab !== prev) track('lab_tab_switched', { tab: tab.dataset.tab });
       if (focus) tab.focus();
     };
     tabs.forEach((tab, index) => {
@@ -487,7 +490,6 @@
         activate(event.key === 'Home' ? tabs[0] : event.key === 'End' ? tabs[tabs.length - 1] : tabs[(index + (event.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length], true);
       });
     });
-    const evidence = (level) => `证据 ${level}`;
     doc.getElementById('rule-cards').replaceChildren(...anthro.rules.filter((rule) => rule.id !== 'SIFT').map((rule) => {
       const card = doc.createElement('article');
       card.className = 'rule-card';
@@ -505,7 +507,7 @@
       normal.firstChild.textContent = '正常也会命中：';
       const meta = doc.createElement('p');
       meta.className = 'small muted';
-      meta.textContent = evidence(rule.evidence_level);
+      meta.textContent = `证据 ${rule.evidence_level}`;
       card.append(head, checks, normal, meta);
       return card;
     }));
@@ -607,7 +609,7 @@
     }));
     const stage = doc.getElementById('quiz-stage');
     const state = { status: 'prospect', touched: false, envAnswered: false, usageAnswered: false, planKey: 'Ultra', usage: 'lv2', env: new Set(), envNone: false, entries: new Set(), holder: '', appleTax: false, extraRaw: '', region: 'SG', quoteIndex: Math.floor(Math.random() * 1000) };
-    let paintSeq = 0;
+    let paintSeq = 0, quizStarted = false;
     const defaults = Object.entries(plans).find(([, usd]) => usd === anthro.model_pricing.default_plan_usd);
     if (defaults) state.planKey = defaults[0];
     const dialog = doc.getElementById('receipt-dialog');
@@ -697,6 +699,7 @@
       const captionFallback = mk('textarea', 'copy-text');
       captionFallback.readOnly = captionFallback.hidden = true;
       captionFallback.setAttribute('aria-label', '社交配文');
+      const trackShare = (method) => track('receipt_shared', { method, quadrant: currentModel(false).key, has_region: state.region !== 'off' });
       const copyImgBtn = mk('button', 'btn ticket-button', '📋 复制小票图片');
       copyImgBtn.type = 'button';
       copyImgBtn.addEventListener('click', async () => {
@@ -705,21 +708,21 @@
         if (navigator.clipboard?.write && typeof ClipboardItem === 'function') {
           try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': dataUrlToBlob(png) })]); ok = true; } catch (error) { /* Open preview dialog. */ }
         }
-        if (ok) actionStatus.textContent = '已复制小票图片，可直接粘贴到微信 / 飞书 / X';
+        if (ok) { actionStatus.textContent = '已复制小票图片，可直接粘贴到微信 / 飞书 / X'; trackShare('copy_png'); }
         else { preview.src = png; dialog.showModal(); actionStatus.textContent = '当前环境受限，已弹出大图：电脑右键复制 / 手机长按保存'; }
       });
       const download = mk('a', 'btn', '⬇ 下载 PNG');
       download.href = png;
       download.download = receiptFilename();
+      download.addEventListener('click', () => { if (png) trackShare('download_png'); });
       const copyCaptionBtn = mk('button', 'btn', '💬 复制配文');
       copyCaptionBtn.type = 'button';
-      copyCaptionBtn.addEventListener('click', () => copy(currentModel(true).shares[0], captionFallback, actionStatus, true));
+      copyCaptionBtn.addEventListener('click', async () => { if (await copy(currentModel(true).shares[0], captionFallback, actionStatus, true)) trackShare('copy_caption'); });
       actions.append(copyImgBtn, download, copyCaptionBtn);
       const reshuffle = mk('button', 'btn', '🎲 换一句吐槽');
       reshuffle.type = 'button';
-      reshuffle.addEventListener('click', () => { state.quoteIndex += 1; render(); });
+      reshuffle.addEventListener('click', () => { state.quoteIndex += 1; track('receipt_quote_rerolled', { quadrant: model.key }); render(); });
       const disclaimer = mk('p', 'small muted', DISCLAIMER);
-      const holderRow = mk('div', 'holder-row');
       const holderField = mk('label', 'holder-field', '小票署名（可选）');
       const holderInput = mk('input');
       Object.assign(holderInput, { id: 'receipt-holder', type: 'text', maxLength: 24, autocomplete: 'off', placeholder: '填昵称或 @ID，仅本地出图，不上传', value: state.holder });
@@ -728,7 +731,6 @@
       holderInput.addEventListener('input', updateHolder);
       holderInput.addEventListener('compositionend', updateHolder);
       holderField.append(holderInput);
-      holderRow.append(holderField, reshuffle);
       const regionLabel = mk('p', 'region-label', '你在假装自己是哪国朋友？（小票顶部玩梗）');
       const regionWrap = mk('div', 'region-picks');
       regionWrap.setAttribute('role', 'group');
@@ -760,18 +762,21 @@
         state.touched = true;
         state.status = item.key;
         if (item.key === 'active' && state.planKey === 'prospect') state.planKey = 'Ultra';
+        if (!quizStarted) { quizStarted = true; track('quiz_started', { account_status: item.key }); }
       })));
       statusGroup.dataset.quizBlock = 'status';
       statusGroup.lastChild.classList.add('status-picks');
 
       const mkExt = (href, txt) => Object.assign(mk('a', '', txt), { href, target: '_blank', rel: 'noopener noreferrer' });
+      const banLink = (el, channel) => (el.addEventListener('click', () => track('ban_help_clicked', { channel })), el);
+      const banJump = (txt, ch) => banLink(Object.assign(mk('a', '', txt), { href: '#agent-copy' }), ch);
       if (state.status === 'banned') {
         const appeal = mk('div', 'appeal-card');
         const list = doc.createElement('ul');
         const addTip = (...parts) => { const li = doc.createElement('li'); li.append(...parts); list.append(li); };
-        addTip('Apple 内购：直接去 ', mkExt('https://reportaproblem.apple.com/', 'reportaproblem.apple.com ↗'), ' 申请退款并取消自动续费。');
-        addTip('官网直购：按封号邮件走官方申诉，参考 ', mkExt('https://www.anthropic.com/legal/consumer-terms', 'Anthropic 消费条款 ↗'), '（违规通常不退，非违规终止可按比例申请）。');
-        addTip('Team 企业号：联系所在团队管理员确认席位与账单状态；免费号：无费用无需退款，先查环境线索再申诉。');
+        addTip('Apple 内购：直接去 ', banLink(mkExt('https://reportaproblem.apple.com/', 'reportaproblem.apple.com ↗'), 'apple'), ' 申请退款并取消自动续费。');
+        addTip('官网直购：按封号邮件走官方申诉，参考 ', banLink(mkExt('https://www.anthropic.com/legal/consumer-terms', 'Anthropic 消费条款 ↗'), 'direct'), '（违规通常不退，非违规终止可按比例申请）。');
+        addTip('Team 企业号：联系管理员确认席位与账单（', banJump('查雷点', 'team'), '）；免费号：无需退款，', banJump('查环境线索', 'free'), '再申诉。');
         appeal.append(mk('h4', '', '封号申诉与退款分流'), list);
         statusGroup.append(appeal);
       } else if (state.status === 'prospect') {
@@ -823,7 +828,7 @@
         copyStatus.setAttribute('role', 'status');
         const copyFallback = Object.assign(mk('textarea', 'copy-text'), { readOnly: true, hidden: true });
         copyFallback.setAttribute('aria-label', 'Agent 指令');
-        copyBtn.addEventListener('click', () => copy(agentPrompt('friendly', { network: true, bill: false, timestamp: reportTimestamp() }), copyFallback, copyStatus, true));
+        copyBtn.addEventListener('click', async () => { if (await copy(agentPrompt('friendly', { network: true, bill: false, timestamp: reportTimestamp() }), copyFallback, copyStatus, true)) track('agent_prompt_copied', { profile: 'friendly', network: 'on', bill: 'off' }); });
         const jump = Object.assign(mk('a', 'btn', '去 03 细选档位 ↓'), { href: '#agent-copy' });
         barActions.append(copyBtn, jump, copyStatus);
         bar.append(mk('p', '', '不用懂术语：点右侧复制轻量基础体检指令给 Agent，不预设 $200 账单。'), barActions, copyFallback);
@@ -952,11 +957,12 @@
       byId('bill-plan-note').textContent = locked ? `第三档固定开加餐 · 合计 $${cost.totalUsd}` : `合计 $${cost.totalUsd}；Team 不计苹果税`;
       byId('bill-apple-note').textContent = picked.personal ? '个人 ×1.25：$20→$25，$100→$125，$200→$250。退款找 Apple。' : 'Team 不计苹果税。';
       status.textContent = '';
+      return { id, network: flags.network ? 'on' : 'off', bill: flags.bill ? 'on' : 'off' };
     }
     for (const id of ['.profile-choices', '.opt-choices']) doc.querySelector(id).addEventListener('change', updateProfile);
     planSelect.addEventListener('change', updateProfile);
     extra.addEventListener('input', updateProfile);
-    byId('copy-agent').addEventListener('click', () => { updateProfile(); copy(prompt.value, prompt, status, false); });
+    byId('copy-agent').addEventListener('click', async () => { const f = updateProfile(); if (await copy(prompt.value, prompt, status, false)) track('agent_prompt_copied', { profile: f.id, network: f.network, bill: f.bill }); });
     updateProfile();
   }
 

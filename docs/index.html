@@ -27,7 +27,7 @@
 <header class="landing-nav wrap">
   <a class="landing-brand" href="#main"><svg class="brand-icon" aria-hidden="true" viewBox="0 0 64 64" width="28" height="28"><rect x="3" y="3" width="58" height="58" rx="14" fill="#a52e1c" stroke="#25221c" stroke-width="4"/><line x1="41" y1="41" x2="51" y2="51" stroke="#f9f0dc" stroke-width="5.5" stroke-linecap="round"/><circle cx="29" cy="29" r="16.5" fill="none" stroke="#f9f0dc" stroke-width="4.5"/><line x1="20" y1="22" x2="24" y2="18" stroke="#f9f0dc" stroke-width="2.5" stroke-linecap="round"/><path d="M22 36h14.5a4.4 4.4 0 00.6-8.8 6.8 6.8 0 00-12.7-1.1 4.9 4.9 0 00-2.4 9.9z" fill="#f9f0dc"/></svg><span>CloudMirror 云镜</span></a>
   <nav aria-label="页面导航">
-    <a href="#quiz"><span class="nav-desktop-only">10 秒风控</span>快测</a><a href="#agent-copy"><span class="nav-desktop-only">本机</span>实测</a><a class="nav-desktop-only" href="#lab">证据考据</a><a class="nav-desktop-only" href="#articles">读原文</a>
+    <a href="#quiz"><span class="nav-desktop-only">10 秒风控</span>快测</a><a href="#agent-copy"><span class="nav-desktop-only">本机</span>实测</a><a class="nav-desktop-only" href="#lab">证据考据</a><a class="nav-desktop-only" href="./guide/">深度长文</a>
     <a href="https://github.com/zlxlabs/cloud-mirror" target="_blank" rel="noopener noreferrer"><span class="nav-desktop-only">GitHub </span>★ Star</a>
   </nav>
 </header>
@@ -150,14 +150,14 @@
       <details class="faq-fold"><summary>网页版、终端 Claude Code 和桌面版一样吗？</summary><p>不一样。网页版受浏览器沙盒限制，拿不到进程表、hosts 或硬件序列号；官方承认曾误传聊天标题（整改中）。终端 Claude Code 不在那轮桌面测试范围内。旧版桌面检查已于 2026-12-27 停采。</p></details>
       <details class="faq-fold"><summary>这里的检测能预测封号吗？准不准？</summary><p>CloudMirror 是在尝试模拟 Anthropic 的端侧与网络侧风控，但只能覆盖其中一部分，跟官方完整风控并不完全等价。<strong>如果连我们这关都亮红灯、判你环境偏显眼，说明本机或出口存在多处可自查的配置冲突或高噪音信号，建议先对照技术明细逐项排查（如代理分流、地区与时区不一致）；反过来，就算我们这关全绿通过，也不代表你一定能稳过</strong>——因为服务端还有我们拿不到的规则（比如你的手机号、支付卡、历史账号关联和真实对话行为）。按官方条款，违规封禁通常不退月费；非违规终止且官网直购可按剩余时间比例申请退款（苹果内购请直接去 <code>reportaproblem.apple.com</code> 找 Apple）。</p></details>
     </div>
-    <p class="small muted hero-sources">全景主文：<a href="https://zj1123581321.com/posts/270102-claude-risk-panorama-and-cloudmirror/" target="_blank" rel="noopener noreferrer">185 个监控字段拆解 ↗</a> · 官方原文：<a href="https://www.anthropic.com/transparency" target="_blank" rel="noopener noreferrer">透明度页 ↗</a> · <a href="https://www.anthropic.com/legal/consumer-terms" target="_blank" rel="noopener noreferrer">消费条款 ↗</a> · 原始逆向报告：<a href="https://symbolic.software/blog/2026-12-29-umber-finch/" target="_blank" rel="noopener noreferrer">Symbolic Software ↗</a></p>
+    <p class="small muted hero-sources">全景主文：<a href="./guide/">185 个监控字段拆解</a> · 官方原文：<a href="https://www.anthropic.com/transparency" target="_blank" rel="noopener noreferrer">透明度页 ↗</a> · <a href="https://www.anthropic.com/legal/consumer-terms" target="_blank" rel="noopener noreferrer">消费条款 ↗</a> · 原始逆向报告：<a href="https://symbolic.software/blog/2026-12-29-umber-finch/" target="_blank" rel="noopener noreferrer">Symbolic Software ↗</a></p>
   </section>
 
   <section id="articles" class="scene" aria-labelledby="articles-title">
     <p class="scene-index">05 / 作者博客与开源仓</p>
     <h2 id="articles-title">来龙去脉与后续更新</h2>
     <div class="door-grid article-grid">
-      <a class="paper" href="https://zj1123581321.com/posts/270102-claude-risk-panorama-and-cloudmirror/" target="_blank" rel="noopener noreferrer"><strong>全景主文 · 185 个监控字段，到底哪一条会让你封号？ ↗</strong><span>完整拆解 Claude 风控全景与 CloudMirror 设计思路</span></a>
+      <a class="paper" href="./guide/"><strong>全景长文 · 185 个监控字段，到底哪一条会让你封号？</strong><span>站内图文完整版（11 张图解 · 不跳出站外）</span></a>
       <a class="paper" href="https://zj1123581321.com/" target="_blank" rel="noopener noreferrer"><strong>作者博客 ↗</strong><span>系列目录与后续更新</span></a>
       <a class="paper" href="https://zj1123581321.com/posts/260328-claude-code-risk-model-philosophy/" target="_blank" rel="noopener noreferrer"><strong>01 · 风控模型的底层逻辑 ↗</strong><span>平台在区分什么</span></a>
       <a class="paper" href="https://zj1123581321.com/posts/260331-claude-code-telemetry-dont-disable/" target="_blank" rel="noopener noreferrer"><strong>02 · 别急着关遥测 ↗</strong><span>哪些说法靠证据，哪些靠脑补</span></a>
