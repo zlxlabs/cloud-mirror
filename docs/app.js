@@ -465,6 +465,36 @@
     return clean.processState === 'seen' || routeFlag ? 'check' : clean.processState === 'clear' && checked ? 'steady' : null;
   }
 
+  function cleanExtraUsd(extraUsd) {
+    var n = typeof extraUsd === 'number' ? extraUsd : Number(String(extraUsd == null ? '' : extraUsd).trim());
+    if (!isFinite(n) || n < 0 || n > 5000) return 0;
+    return Math.floor(n);
+  }
+  function computeMonthlyCost(planKey, baseUsd, appleTax, extraUsd) {
+    var personal = planKey === 'Pro' || planKey === 'Max' || planKey === 'Ultra';
+    var base = Number(baseUsd);
+    var safeBase = isFinite(base) && base > 0 ? base : 0;
+    var taxed = !!(appleTax && personal);
+    var subscriptionUsd = taxed ? Math.round(safeBase * 1.25) : safeBase;
+    var extra = cleanExtraUsd(extraUsd);
+    return { planKey: planKey, baseUsd: safeBase, appleTax: taxed, extraUsd: extra, subscriptionUsd: subscriptionUsd, totalUsd: subscriptionUsd + extra };
+  }
+  function computePowerTier(ratio) {
+    var n = Number(ratio), r = isFinite(n) && n > 0 ? n : 0;
+    var raw = [
+      '0.3|纯纯慈善家|钱按月扣，风扇没转。~这月吃灰。~花钱买安慰。|别问，问就是又给资本主义做贡献了。~活没干。~显眼没用。',
+      '1|Dario 续费股东|每月准时打款还没用够本，Dario 做梦都能笑醒。~还差一口气。~算力没用完。|钱交了活没干。~没回本。~纯凑融资。',
+      '3|算力斗师 · 刚回本|刚把月费吃回来。~勉强没亏。~环境干净。|能活一天算一天。~先回个本。~好歹回本。',
+      '6|算力斗王 · 狠薅一笔|干出 3 倍起。~花小钱办大事。~环境干净。|显眼好几倍。~红线狠薅。~装兜。',
+      '12|算力斗皇 · 机房冒烟|花两百干出上两千刀。~六倍起步。~风扇直升机。|脚踩红线。~上千刀。~冒烟。',
+      '25|算力斗宗强者 · 恐怖如斯|斗宗强者恐怖如斯。~十几倍。~几千刀。|斗宗强者红线上蹦迪。~勤备份。~干穿机柜。',
+      '50|算力斗尊 · 机房终结者|电表倒转。~算力拉满。~Dario 失眠。|几十倍。~干穿电表。~往死里造。',
+      'inf|算力斗帝 · 恐怖如斯|Dario 提着网线钳赶来。~调度拉闸。~吃穿机房。|斗帝红线蹦迪。~拔网线。~烧穿机房。',
+    ];
+    var hit = raw.map(function (line) { return line.split('|'); }).filter(function (row) { return row[0] === 'inf' || r < Number(row[0]); })[0];
+    return { name: hit[1], ratio: r, calm: hit[2].split('~'), loud: hit[3].split('~') };
+  }
+  var BILL_HONESTY = '仅统计本机单设备 .jsonl 合计，不区分本机多号轮换，也不含其他电脑/网页/手机用量';
   function billView(clean, plan) {
     const bill = clean.tokenBill;
     if (!bill) return null;
@@ -475,7 +505,7 @@
     const column = hasUsage ? (ratio >= 1 ? 'over' : partial ? null : 'under') : null;
     const displayRatio = !hasUsage ? '尚无可计价样本' : !Number.isFinite(ratio) ? '超出显示范围' :
       ratio < 1 && ratio.toFixed(1) === '1.0' ? '< 1.0×' : ratio.toFixed(1) + '×';
-    return { ratio: displayRatio, partial, quadrant: row && column ? row + '_' + column : null };
+    return { ratio: displayRatio, numeric: hasUsage && Number.isFinite(ratio) ? ratio : null, partial, quadrant: row && column ? row + '_' + column : null, hasUsage: hasUsage };
   }
 
   function sanitizeHolder(raw) {
@@ -516,7 +546,7 @@
     };
   }
 
-  function safePass(clean, anthro, plan, verified, holder = '', showRegion = true) {
+  function safePass(clean, anthro, plan, verified, holder = '', showRegion = true, costInfo = null) {
     const who = holderView(clean, holder, showRegion);
     const bill = billView(clean, plan);
     const usage = bill ? clean.tokenBill : null;
@@ -534,9 +564,15 @@
     const profileLabel = clean.profileLabel || (clean.kind === 'diff' ? '快照前后对比' : '档位未记录');
     const sections = [{ role: 'risk', heading: `风控环境状态：${envStatus}`,
       lines: [`完成核查 ${done.length} 项 · 档位：${profileLabel} · 不带环境明细`, envHint] }];
+    var info = costInfo || {};
+    var tier = bill && bill.numeric != null ? computePowerTier(bill.numeric) : null;
+    var tierQuote = tier ? (envRow === 'check' ? tier.loud : tier.calm)[(info.quoteIndex || 0) % 3] : '';
+    var detail = info.detail || ('月费 $' + plan);
+    var month = clean.date && /^\d{4}-\d{2}/.test(clean.date) ? clean.date.slice(0, 7) + ' 实测账单' : '';
     if (bill) {
-      sections.push({ role: 'bill', heading: '锦上添花 · 近 ' + usage.window + ' 天估算 $' + usage.usd.toFixed(2) + ' · 月费 $' + plan + ' · 回本 ' + bill.ratio,
-        lines: [bill.partial ? '有未计价或未读样本；仅按已计价部分算。' : '按本地可读样本的 API 等值估算（不含网页/手机版）。'] });
+      sections.push({ role: 'bill', heading: '锦上添花 · 近 ' + usage.window + ' 天估算 $' + usage.usd.toFixed(2) + ' · ' + detail + ' · 回本 ' + bill.ratio,
+        lines: [month, tier ? '战力段位：' + tier.name : '', tierQuote ? '「' + tierQuote + '」' : '', BILL_HONESTY,
+          bill.partial ? '有未计价或未读样本；仅按已计价部分算。' : '按本地可读样本的 API 等值估算。'].filter(Boolean) });
     }
     if (clean.profile) sections.push({ heading: COURAGE[clean.profile],
       lines: clean.profile === 'shameless' ? ['我查完了。Dario，轮到你了。'] : [] });
@@ -555,7 +591,8 @@
       envRow,
       envStatus,
       envHint,
-      bill: bill ? { window: usage.window, usd: usage.usd, plan: plan, ratio: bill.ratio, partial: bill.partial } : null,
+      bill: bill ? { window: usage.window, usd: usage.usd, plan: plan, ratio: bill.ratio, partial: bill.partial,
+        detail: detail, tierName: tier && tier.name, tierQuote: tierQuote, month: month, honesty: BILL_HONESTY } : null,
       courageHeading: clean.profile ? COURAGE[clean.profile] : null,
       courageQuote: clean.profile === 'shameless' ? '我查完了。Dario，轮到你了。' : null,
       title: 'CLAUDE 风控体检小票 · 本机实测版',
@@ -648,7 +685,7 @@
       out.push('');
     });
     if (model.quadrants) out.push('象限印章：' + (model.quadrants[model.quadrant] || '资料不足，不盖章'),
-      '上：环境清爽 · 下：环境显眼 ｜ ← 左：没吃回月费 · 右：吃回月费 →', '');
+      '上：环境清爽　下：环境显眼　｜　← 左：纯纯送钱　机房干冒烟 →', '');
     model.footer.forEach(function (line) { out.push('> ' + line); });
     return out.join('\n');
   }
@@ -834,30 +871,39 @@
       put('完成核查', 23, 668, 396, muted, 600, 290); put(model.doneCount + ' 项', 48, 668, 456, ink, 800, 290); put('不带环境明细', 20, 668, 488, muted, 500, 290);
       put(model.envHint, 21, tx, 514, ink, 500, 830); put('档位：' + model.profileLabel + ' · ' + noDetail, 19, tx, 545, muted, 500, 830);
     }
-    var stripY = hasMeme ? 636 : 582, stripH = model.bill ? 90 : 66;
+    var richBill = !!(model.bill && model.bill.tierName);
+    var dy = richBill ? 36 : 0;
+    var stripY = hasMeme ? 636 : 582, stripH = model.bill ? 90 + dy : 66;
     box(90, stripY, 900, stripH, '#f2e8d4');
     ctx.save(); ctx.setLineDash([7, 5]); box(90, stripY, 900, stripH, 0, '#b5a48b', 1.5); ctx.restore();
     if (model.bill) {
       var b = model.bill;
-      put('锦上添花 · 近 ' + b.window + ' 天回本账单', 21, 116, stripY + 37, ink, 700, 430);
-      put('本机可读 API 等值估算（不含网页/手机）' + (b.partial ? ' · 含未计价样本' : ''), 17, 116, stripY + 70, muted, 500, 450);
-      ctx.textAlign = 'right'; put('$' + b.usd.toFixed(2) + ' / 月费 $' + b.plan + ' · ' + b.ratio, 27, 964, stripY + 55, red, 800, 400); ctx.textAlign = 'left';
+      if (richBill) {
+        put('锦上添花 · ' + (b.month || ('近 ' + b.window + ' 天')) + ' · 战力段位：' + b.tierName, 18, 110, stripY + 26, ink, 700, 860);
+        put('「' + b.tierQuote + '」', 16, 110, stripY + 50, red, 700, 860);
+        put(b.honesty, 14, 110, stripY + 74, muted, 500, 860);
+        put('$' + b.usd.toFixed(2) + ' · ' + (b.detail || ('月费 $' + b.plan)) + ' · ' + b.ratio + (b.partial ? ' · 含未计价' : ''), 18, 110, stripY + 102, red, 700, 860);
+      } else {
+        put('锦上添花 · 近 ' + b.window + ' 天回本账单', 21, 116, stripY + 37, ink, 700, 430);
+        put(b.honesty, 17, 116, stripY + 70, muted, 500, 450);
+        ctx.textAlign = 'right'; put('$' + b.usd.toFixed(2) + ' / ' + (b.detail || ('月费 $' + b.plan)) + ' · ' + b.ratio, 24, 964, stripY + 55, red, 800, 400); ctx.textAlign = 'left';
+      }
     } else put('锦上添花 · 回本账单未开启（加 --token-bill 可顺便印出近 30 天 API 等值账单）', 19, 116, stripY + 40, muted, 500, 848);
     if (model.courageHeading) {
-      if (hasMeme) put(model.courageQuote ? model.courageHeading + ' · 「' + model.courageQuote + '」' : model.courageHeading, 22, 90, 758, red, 700, 900);
-      else { put(model.courageHeading, 26, 90, 712, red, 700, 900); if (model.courageQuote) put('「' + model.courageQuote + '」', 23, 90, 748, ink, 600, 900); }
+      if (hasMeme) put(model.courageQuote ? model.courageHeading + ' · 「' + model.courageQuote + '」' : model.courageHeading, 22, 90, 758 + dy, red, 700, 900);
+      else { put(model.courageHeading, 26, 90, 712 + dy, red, 700, 900); if (model.courageQuote) put('「' + model.courageQuote + '」', 23, 90, 748 + dy, ink, 600, 900); }
     }
-    dashRule(hasMeme ? 784 : 776);
-    var axisY = hasMeme ? 872 : 868, gridY = hasMeme ? 892 : 888, cellH = 110;
-    put(model.quadrant ? '象限印章 · ' + model.quadrants[model.quadrant] : '象限印章 · 本机/出口或用量资料不足，暂不盖章', 25, 90, hasMeme ? 830 : 824, model.quadrant ? red : muted, 700, 900);
-    put('← 左：没吃回月费', 21, 90, axisY, muted, 600, 440);
-    ctx.textAlign = 'right'; put('右：吃回月费 →', 21, 990, axisY, muted, 600, 440); ctx.textAlign = 'left';
+    dashRule((hasMeme ? 784 : 776) + dy);
+    var axisY = (hasMeme ? 872 : 868) + dy, gridY = (hasMeme ? 892 : 888) + dy, cellH = 110 - dy / 2;
+    put(model.quadrant ? '象限印章 · ' + model.quadrants[model.quadrant] : '象限印章 · 本机/出口或用量资料不足，暂不盖章', 25, 90, (hasMeme ? 830 : 824) + dy, model.quadrant ? red : muted, 700, 900);
+    put('← 左：纯纯送钱', 21, 90, axisY, muted, 600, 440);
+    ctx.textAlign = 'right'; put('机房干冒烟 →', 21, 990, axisY, muted, 600, 440); ctx.textAlign = 'left';
     QUADRANT_ORDER.forEach(function (key, i) {
       var x = 90 + (i % 2) * 450, y = gridY + Math.floor(i / 2) * cellH, hit = key === model.quadrant;
       box(x, y, 450, cellH, hit ? red : '#fff9ed', '#9b8d78');
       put((hit ? '✓ ' : '') + model.quadrants[key], 30, x + 22, y + 66, hit ? paper : ink, 700, 406);
     });
-    put('上两格：环境清爽　·　下两格：环境显眼', 21, 90, 1148, muted, 500, 900);
+    put('上：环境清爽　下：环境显眼', 21, 90, 1148, muted, 500, 900);
 
     dashRule(1184);
 
@@ -1118,27 +1164,51 @@
     const shareStatus = el(doc, 'p', { role: 'status', className: 'copy-feedback' });
     const usd = (value) => '$' + value.toFixed(2);
     const bill = clean.tokenBill;
-    const plans = anthro.model_pricing.plans;
-    let plan = bill?.plan;
+    const OFFLINE_PLANS = [
+      { key: 'Pro', text: 'Pro $20', base: 20, personal: true },
+      { key: 'Max', text: 'Max $100', base: 100, personal: true },
+      { key: 'Ultra', text: 'Ultra $200', base: 200, personal: true },
+      { key: 'TeamStd', text: 'Team $25', base: 25, personal: false },
+      { key: 'TeamPrem', text: 'Team $125', base: 125, personal: false },
+    ];
+    let planKey = (OFFLINE_PLANS.find((item) => item.base === bill?.plan) || OFFLINE_PLANS[2]).key;
+    let appleOn = false;
+    let extraRaw = '0';
+    let quoteIndex = 0;
     let detailed = false;
     let holder = '';
     let regionOn = true;
     let model;
     const planButtons = el(doc, 'div', { className: 'plan-pills', role: 'group', 'aria-label': '月费档位' });
     const ratioText = el(doc, 'strong', { className: 'bill-ratio', 'aria-live': 'polite' });
+    const appleInput = el(doc, 'input', { id: 'offline-apple', type: 'checkbox', 'aria-label': 'Apple App Store 苹果税（×1.25）' });
+    const extraInput = el(doc, 'input', { id: 'offline-extra', type: 'number', min: '0', max: '5000', step: '1', value: '0', 'aria-label': '额外配套月成本' });
+    function offlineCost() {
+      const row = OFFLINE_PLANS.find((item) => item.key === planKey) || OFFLINE_PLANS[2];
+      const cost = computeMonthlyCost(row.key, row.base, appleOn, extraRaw);
+      const name = row.text.split(' ')[0];
+      const detail = cost.appleTax && cost.extraUsd ? name + ' 苹果税 $' + cost.subscriptionUsd + ' + 配套 $' + cost.extraUsd + ' = 实付 $' + cost.totalUsd
+        : cost.appleTax ? name + ' 苹果税 $' + cost.subscriptionUsd
+        : cost.extraUsd ? row.text + ' + 配套 $' + cost.extraUsd + ' = 实付 $' + cost.totalUsd
+        : '月费 $' + cost.totalUsd;
+      return { row: row, cost: cost, detail: detail };
+    }
     function updateCard() {
-      const metrics = billView(clean, plan);
+      const picked = bill ? offlineCost() : null;
+      const pay = picked ? picked.cost.totalUsd : bill?.plan;
+      const metrics = billView(clean, pay);
       const allowRegion = regionOn && !!(clean.networkQuality && clean.networkQuality.egress_country);
-      model = detailed ? reportShareModel(clean, rules) : safePass(clean, anthro, plan, verified, holder, allowRegion);
+      model = detailed ? reportShareModel(clean, rules) : safePass(clean, anthro, pay, verified, holder, allowRegion, picked && { quoteIndex: quoteIndex, detail: picked.detail });
       if (detailed) model.holder = holder;
-      if (bill) ratioText.textContent = '月费 $' + plan + ' · ' + metrics.ratio + (metrics.partial ? '（已计价部分）' : '');
+      if (bill) ratioText.textContent = picked.detail + ' · ' + metrics.ratio + (metrics.partial ? '（已计价部分）' : '');
+      if (appleInput) appleInput.disabled = picked ? !picked.row.personal : false;
       const grid = model.quadrants && el(doc, 'div', { className: 'quadrant-grid' }, [
-        el(doc, 'div', { className: 'axis', text: '← 左：没吃回月费' }),
-        el(doc, 'div', { className: 'axis axis-end', text: '右：吃回月费 →' }),
+        el(doc, 'div', { className: 'axis', text: '← 左：纯纯送钱' }),
+        el(doc, 'div', { className: 'axis axis-end', text: '机房干冒烟 →' }),
         ...QUADRANT_ORDER.map((key) => el(doc, 'div', {
           className: key === model.quadrant ? 'stamped' : null, text: (key === model.quadrant ? '✓ ' : '') + model.quadrants[key],
         })),
-        el(doc, 'div', { className: 'axis axis-row', text: '上两格：环境清爽 · 下两格：环境显眼' }),
+        el(doc, 'div', { className: 'axis axis-row', text: '上：环境清爽　下：环境显眼' }),
       ]);
       const memeSrc = !detailed && model.isReceipt && actions.memeSrc(selectMemeKey(model));
       const sectionNodes = model.sections.map((section) => {
@@ -1167,14 +1237,17 @@
       shareText.hidden = true;
       shareText.value = '';
     }
-    Object.entries(plans).forEach(([name, value]) => planButtons.appendChild(el(doc, 'button', {
-      type: 'button', className: 'btn', text: name + ' $' + value, 'aria-pressed': String(plan === value),
-      onClick: (event) => {
-        plan = value;
-        for (const button of planButtons.children) button.setAttribute('aria-pressed', String(button === event.currentTarget));
+    OFFLINE_PLANS.forEach((item) => planButtons.appendChild(el(doc, 'button', {
+      type: 'button', className: 'btn', text: item.text, 'data-plan': item.key, 'aria-pressed': String(planKey === item.key),
+      onClick: () => {
+        planKey = item.key;
+        for (const button of planButtons.children) button.setAttribute('aria-pressed', String(button.dataset.plan === planKey));
         updateCard();
       },
     })));
+    appleInput.addEventListener('change', () => { appleOn = appleInput.checked; updateCard(); });
+    extraInput.addEventListener('input', () => { extraRaw = extraInput.value; updateCard(); });
+    const quoteButton = el(doc, 'button', { type: 'button', className: 'btn', text: '🎲 换一句吐槽', onClick: () => { quoteIndex += 1; updateCard(); } });
     const exportButton = (label, handler) => el(doc, 'button', { type: 'button', className: 'btn', text: label, onClick: handler });
     shareActions.append(
       exportButton('下载 PNG', () => actions.downloadPng(model, 'dario-local-pass.png')),
@@ -1233,6 +1306,11 @@
     if (bill) body.appendChild(el(doc, 'section', { className: 'panel bill-panel' }, [
       el(doc, 'p', { className: 'kicker', text: `锦上添花 · 近 ${bill.window} 天 · 本地 Claude Code` }),
       el(doc, 'h3', { text: '等值 API 费用 ' + usd(bill.usd) }), ratioText, planButtons,
+      el(doc, 'div', { className: 'cost-extra' }, [
+        el(doc, 'label', {}, [appleInput, 'Apple 税 ×1.25']),
+        el(doc, 'label', {}, ['额外配套 +$', extraInput, '/月']),
+        quoteButton,
+      ]),
       el(doc, 'p', { className: 'muted small', text: `参考价估算，不是订阅实扣｜${bill.responses} 条去重响应 · ${bill.tokens.toFixed(2)} M token · ${bill.unpriced} 条未计价 · ${bill.errors} 个读取异常或超限文件。` }),
       bill.responses === 0 ? el(doc, 'p', { className: 'small', text: '没有可用响应，不代表实际用量为零。' }) : null,
     ]));
@@ -1401,6 +1479,8 @@
       buildShareCardModel: buildShareCardModel,
       renderShareMarkdown: renderShareMarkdown,
       selectMemeKey: selectMemeKey,
+      computeMonthlyCost: computeMonthlyCost,
+      computePowerTier: computePowerTier,
       MAX_REPORT_BYTES: MAX_REPORT_BYTES,
     };
   }

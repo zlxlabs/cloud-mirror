@@ -95,6 +95,8 @@
             <label><input type="checkbox" id="opt-network" checked><span><b>顺便查 5 项匿名出口网络（排查地区/时区冲突与代理分流）</b><small id="opt-network-note">默认已勾：去掉 --offline，访问 4 个 Claude 核心域名与 ipinfo.io；远端会看到你的出口 IP</small></span></label>
             <label><input type="checkbox" id="opt-bill" checked><span><b>锦上添花：顺便算近 30 天 Claude Code 回本账单</b><small id="opt-bill-note">可选加餐，默认已勾：追加 --token-bill --plan-usd 200；只读本机 .jsonl 用量数字，不含网页/手机</small></span></label>
             <label class="plan-select"><span><b>加餐账单按哪档月费算</b><small id="bill-plan-note">仅在开启回本账单加餐时生效</small><select id="bill-plan" aria-label="账单月费档位"></select></span></label>
+            <label class="apple-tax"><input type="checkbox" id="bill-apple"><span><b>Apple 税 ×1.25</b><small id="bill-apple-note">$20→$25，$100→$125，$200→$250。Team 不计。</small></span></label>
+            <label class="extra-cost"><span><b>额外配套（+$/月）</b><small>家宽 / 独享住宅 IP / 云主机 / 代充手续费</small><input id="bill-extra" type="number" min="0" max="5000" step="1" value="0" inputmode="numeric" aria-label="额外配套月成本"></span></label>
           </fieldset>
         </div>
         <div class="agent-prompt-col">
@@ -127,7 +129,7 @@
         <div class="dict-filters" id="dict-filters" role="group" aria-label="按类别筛选"></div>
         <label class="dict-search">关键词 <input id="dict-search" type="search" placeholder="如 clash、one-api、7890" autocomplete="off"></label>
       </div>
-      <p class="small muted">这是<strong>逆向样本里出现过的软件名与端口</strong>，不是「禁用清单」：写开发、测试工具、公司远控都可能对上，命中不等于违规。「样本」＝旧版桌面 WASM 里逆向出的；「本地扩展」＝CloudMirror 自己加的，样本里没有。</p>
+      <p class="small muted">这是<strong>逆向样本里的软件名与端口</strong>，不是禁用清单，命中不等于违规。徽章是类别；「本地补充」是本工具自加，旧样本没有。</p>
       <div id="dict-results" class="dict-results" aria-live="polite"></div>
     </div>
     <div class="lab-panel" id="lab-clients" role="tabpanel" aria-labelledby="tab-clients" hidden><div class="table-scroll"><table class="client-table" id="client-table"></table></div><p class="small muted" id="client-notes"></p></div>

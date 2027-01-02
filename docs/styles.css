@@ -282,6 +282,8 @@ li { margin: 0 0 6px; }
 .bill-panel { margin-top: 18px; margin-bottom: 18px; }
 .bill-ratio, .stamp-text { color: var(--rust); }
 .plan-pills { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+.cost-extra { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin: 8px 0; }
+.cost-extra input[type=number] { width: 6.5em; padding: 6px 8px; font: inherit; }
 .plan-pills .btn { border-radius: 99px; }
 .offline .share-card-head > strong { font-size: 1.22rem; }
 .offline .share-section p { margin: 0; }

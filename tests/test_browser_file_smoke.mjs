@@ -359,7 +359,7 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     assert.deepEqual(await js(`['Ultra', 'Pro', 'Max'].map(name => {
       [...document.querySelectorAll('.plan-pills button')].find(node => node.textContent.startsWith(name)).click();
       return [document.querySelector('.bill-ratio').textContent, document.querySelector('.stamped').textContent];
-    })`), [['月费 $200 · 0.9×', '✓ Dario 天使投资人'], ['月费 $20 · 9.0×', '✓ 顶风干饭人'], ['月费 $100 · 1.8×', '✓ 顶风干饭人']]);
+    })`), [['月费 $200 · 0.9×', '✓ Dario 天使投资人'], ['月费 $20 · 9.0×', '✓ 在 Dario 红线上蹦迪'], ['月费 $100 · 1.8×', '✓ 在 Dario 红线上蹦迪']]);
     assert.equal(await js(`document.querySelector('.share-meme-note')`), null, 'stamped offline receipt omits example-only caption');
     const stampedPreview = await js(`(async () => {
       window.drawnImages.length = 0; cardText.length = 0;
@@ -376,6 +376,37 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     assert.doesNotMatch(stampedPreview[1], /198\.51\.100|HKG|RAW_CANARY/);
     assert.equal(await js(`document.querySelector('.holder-line').classList.contains('is-hot')`), true);
     assert.equal(await js(`getComputedStyle(document.querySelector('.holder-line')).color`), 'rgb(180, 35, 24)');
+    const offlineCost = await js(`(() => {
+      const clickPlan = (name) => [...document.querySelectorAll('.plan-pills button')].find((node) => node.textContent.startsWith(name)).click();
+      const apple = document.querySelector('#offline-apple');
+      const extra = document.querySelector('#offline-extra');
+      clickPlan('Team');
+      const teamDisabled = apple.disabled === true;
+      clickPlan('Ultra');
+      apple.checked = true;
+      apple.dispatchEvent(new Event('change'));
+      extra.focus();
+      extra.value = '40';
+      extra.dispatchEvent(new Event('input'));
+      const focused = document.activeElement === extra;
+      const ratio = document.querySelector('.bill-ratio').textContent;
+      extra.value = '-8';
+      extra.dispatchEvent(new Event('input'));
+      const negative = document.querySelector('.bill-ratio').textContent;
+      extra.value = '5001';
+      extra.dispatchEvent(new Event('input'));
+      const overMax = document.querySelector('.bill-ratio').textContent;
+      extra.value = '40';
+      extra.dispatchEvent(new Event('input'));
+      return { teamDisabled, focused, ratio, negative, overMax, reshuffle: [...document.querySelectorAll('button')].some((node) => node.textContent.includes('换一句吐槽')) };
+    })()`);
+    assert.equal(offlineCost.teamDisabled, true, 'Team disables Apple tax');
+    assert.equal(offlineCost.focused, true, 'extra cost input keeps focus');
+    assert.match(offlineCost.ratio, /实付 \$290/);
+    assert.match(offlineCost.negative, /苹果税 \$250/);
+    assert.doesNotMatch(offlineCost.negative, /配套/);
+    assert.match(offlineCost.overMax, /苹果税 \$250/);
+    assert.equal(offlineCost.reshuffle, true);
     assert.deepEqual(await js(`(async () => {
       const box = document.querySelector('#local-show-region');
       const before = [box.checked, document.querySelector('.share-card').textContent.includes('你好，我的中国朋友')];
@@ -569,7 +600,7 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     }
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
     assert.deepEqual(await js(`[...document.querySelectorAll('#quiz-stage .quiz-block')].map(node => node.dataset.quizBlock)`), ['entry', 'env', 'plan', 'usage'], 'quiz order is entry -> env -> plan -> usage');
-    assert.deepEqual(await js(`[...document.querySelectorAll('.opt-choices input[type=checkbox]')].map(node => node.id)`), ['opt-network', 'opt-bill'], 'network option precedes bill bonus');
+    assert.deepEqual(await js(`[...document.querySelectorAll('.opt-choices input[type=checkbox]')].map(node => node.id)`), ['opt-network', 'opt-bill', 'bill-apple'], 'network option precedes bill bonus and Apple tax');
     assert.match(await js(`document.querySelector('.profile-choices').innerText`), /基础风控体检[\s\S]*深度环境与出口全链路体检[\s\S]*本地对话语义脱敏自查/);
     assert.equal(await js(`document.body.innerText.includes('把上面的指令')`), false);
     assert.equal(await js(`document.body.innerText.includes('专业版：给想较真的你')`), false);
@@ -594,7 +625,7 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     const click = (selector) => `document.querySelector(${JSON.stringify(selector)}).click();`;
     const pickPlan = (value) => `const select = document.querySelector('#bill-plan'); select.value = "${value}"; select.dispatchEvent(new Event("change"));`;
     for (const [id, script] of [
-      ['full-default', ''], ['network-off', click('#opt-network')], ['bill-off', click('#opt-bill')], ['bill-on-20', click('#opt-bill') + pickPlan(20)],
+      ['full-default', ''], ['network-off', click('#opt-network')], ['bill-off', click('#opt-bill')], ['bill-on-20', click('#opt-bill') + pickPlan('Pro')],
       ['network-on', click('#opt-network')], ['friendly', click('input[value=friendly]')], ['shameless', click('input[value=shameless]')],
       ['shameless-offline', click('#opt-network')], ['friendly-again', click('input[value=friendly]')],
     ]) {
@@ -645,7 +676,7 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     })()`), '已复制');
     assert.match(await js(`document.querySelector('#opt-network-note').textContent`), /已取消：指令带 --offline/);
     assert.match(await js(`document.querySelector('#opt-bill-note').textContent`), /已取消：不加账单开关/);
-    assert.equal(await js(`document.querySelector('#bill-plan-note').textContent`), '仅在开启回本账单加餐时生效');
+    assert.match(await js(`document.querySelector('#bill-plan-note').textContent`), /合计 \$20；Team 不计苹果税/);
 
     assert.deepEqual(await js(`(async () => {
       const waitDrawn = async (predicate) => {
@@ -686,15 +717,17 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     assert.deepEqual(await js('cspViolations'), []);
     assert.deepEqual(errors, []);
     // One-screen self-check: entry -> env -> plan -> usage (hidden for prospect/banned).
-    const play = (plan, usage, env) => js(`(async () => {
+    const play = (plan, usage, env, banned = false) => js(`(async () => {
       const stage = document.querySelector('#quiz-stage');
       const block = (name) => stage.querySelector('[data-quiz-block="' + name + '"] .quiz-options');
       const entries = () => [...block('entry').children];
       if (entries()[0].getAttribute('aria-pressed') !== 'true') entries()[0].click();
       for (const button of entries().slice(1)) if (button.getAttribute('aria-pressed') === 'true') button.click();
       block('plan').children[${plan}].click();
+      const bannedBox = document.querySelector('#quiz-banned');
+      if (bannedBox.checked !== ${banned}) bannedBox.click();
       const usageHidden = stage.querySelector('[data-quiz-block="usage"]').hidden;
-      if (${plan} < 3) block('usage').children[${usage}].click();
+      if (!usageHidden) block('usage').children[${usage}].click();
       for (const pressed of [...block('env').querySelectorAll('[aria-pressed=true]')]) pressed.click();
       for (const index of ${JSON.stringify(env)}) block('env').children[index].click();
       await new Promise(resolve => setTimeout(resolve, 300));
@@ -723,20 +756,20 @@ runpy.run_path(sys.argv[0], run_name='__main__')
       [1, 1, [], 'steady_over', 'steady_over', '把 Dario 吃破产宗师', 'Max $100/月', true],
       [2, 0, [0], 'steady_under', 'steady_under', 'Dario 最爱 VIP', 'Ultra $200/月', true],
       [0, 0, [0, 1], 'check_under', 'check_under', 'Dario 天使投资人', 'Pro $20/月', true],
-      [1, 1, [0, 2, 4], 'check_over', 'check_over', '顶风干饭人', 'Max $100/月', true],
+      [1, 1, [0, 2, 4], 'check_over', 'check_over', '在 Dario 红线上蹦迪', 'Max $100/月', true],
       [0, 0, [5], 'unknown_under', 'steady_under', '环境未知 · 建议本机实测', 'Pro $20/月', false],
-      [3, 0, [0], 'prospect', 'steady_under', '先别急，先避坑', '还没买，正在观望', false],
-      [4, 0, [5], 'banned', 'check_under', 'Dario 天使投资人', '刚被封号（血本无归）', true],
+      [5, 0, [0], 'prospect', 'steady_under', '观望党 · 钱包健在', '免费号 / 观望中', false],
+      [0, 0, [0], 'banned', 'check_under', 'Dario 天使投资人', 'Pro $20 = 血亏 $20', true],
     ];
     const pngs = new Set();
     for (const [plan, usage, env, key, memeKey, title, ticket, stamped] of QUADRANTS) {
-      const { first, shares, dialogOpen, dialogImage } = await play(plan, usage, env);
+      const { first, shares, dialogOpen, dialogImage } = await play(plan, usage, env, key === 'banned');
       const [actualKey, actualTitle, width, height, samePng, filename, meme, memeWidth, cells, eyebrow, readout, advice, usageHidden] = first;
-      assert.equal(usageHidden, plan >= 3, `usage block hidden=${plan >= 3} for ${key}`);
+      assert.equal(usageHidden, key === 'prospect' || key === 'banned', `usage block hidden for ${key}`);
       assert.deepEqual([actualKey, actualTitle, width, height, samePng, filename, meme, memeWidth], [key, title, 1080, 1440, true, 'cloudmirror-receipt.png', `${memeKey}.webp`, 420]);
       pngs.add(await js(`document.querySelector('.receipt-preview img').src`));
-      assert.deepEqual(cells.slice(0, 2), ['← 左：没吃回月费', '右：吃回月费 →']);
-      assert.deepEqual(cells.slice(2, 6).map((text) => text.replace('✓ ', '')), ['Dario 最爱 VIP', '把 Dario 吃破产宗师', 'Dario 天使投资人', '顶风干饭人']);
+      assert.deepEqual(cells.slice(0, 2), ['← 左：纯纯送钱', '机房干冒烟 →']);
+      assert.deepEqual(cells.slice(2, 6).map((text) => text.replace('✓ ', '')), ['Dario 最爱 VIP', '把 Dario 吃破产宗师', 'Dario 天使投资人', '在 Dario 红线上蹦迪']);
       if (stamped) {
         assert.equal(cells.filter((text) => text.startsWith('✓ ')).length, 1);
         assert.equal(cells.find((text) => text.startsWith('✓ ')), `✓ ${title}`);
@@ -762,7 +795,7 @@ runpy.run_path(sys.argv[0], run_name='__main__')
       assert.ok(drawn.includes('CLAUDE 风控体检小票') && drawn.includes('CLOUDMIRROR 云镜 · RISK CHECK') && drawn.includes('Dario = Claude 母公司 Anthropic CEO') && drawn.includes('cloudmirror.dev'));
       assert.equal(drawn.includes('环境：环境'), false, 'receipt must not duplicate 环境： prefix');
       assert.equal(drawn.includes('印 · '), false, 'receipt must use ✓ instead of 印 · ');
-      assert.ok(drawn.indexOf('环境') < drawn.indexOf('账号/套餐：') && drawn.indexOf('账号/套餐：') < drawn.indexOf('顺手算账：'), 'receipt lists environment before account and bonus bill');
+      assert.ok(drawn.indexOf('环境') < drawn.indexOf('账号/套餐：') && drawn.indexOf('账号/套餐：') < drawn.indexOf('战力段位：'), 'receipt lists environment before account and tier');
       for (const leak of ['代理、转发或开发调试工具', 'hosts 覆盖或自定义根证书', '容器、虚拟机或托管机器', '语言、地区或设备状态有变化', '独立网关或有自定义 DNS']) {
         assert.equal(drawn.includes(leak), false, `receipt must not print the chosen items: ${leak}`);
       }
@@ -770,6 +803,38 @@ runpy.run_path(sys.argv[0], run_name='__main__')
       assert.ok(images.some(([src, w, x, y, dw, dh]) => src.endsWith(`${memeKey}.webp`) && w === 420 && [x, y, dw, dh].join() === '90,290,360,360'), `meme ${memeKey} painted at 360×360`);
     }
     assert.equal(pngs.size, QUADRANTS.length, 'every plan/quadrant combination paints its own receipt');
+    const liveCost = await js(`(() => {
+      const buttons = () => [...document.querySelectorAll('[data-quiz-block="plan"] .quiz-options button')];
+      const bannedBox = document.querySelector('#quiz-banned');
+      if (bannedBox.checked) bannedBox.click();
+      buttons().find((node) => node.textContent.startsWith('Ultra')).click();
+      const apple = document.querySelector('#quiz-apple');
+      if (!apple.checked) apple.click();
+      const extra = document.querySelector('#quiz-extra');
+      extra.focus();
+      extra.value = '40';
+      extra.dispatchEvent(new Event('input'));
+      const focused = document.activeElement === extra;
+      const ticket = document.querySelector('.ticket-eyebrow').textContent;
+      buttons().find((node) => node.textContent.startsWith('Team 标准')).click();
+      const teamDisabled = document.querySelector('#quiz-apple').disabled === true;
+      const teamTicket = document.querySelector('.ticket-eyebrow').textContent;
+      const teamAdvice = document.querySelector('.advice-box').textContent;
+      buttons().find((node) => node.textContent.startsWith('Ultra')).click();
+      const bill = document.querySelector('#opt-bill');
+      if (!bill.checked) bill.click();
+      const cta = document.querySelector('.quiz-cta a');
+      cta.addEventListener('click', (event) => event.preventDefault(), { capture: true });
+      cta.click();
+      return { focused, ticket, teamDisabled, teamTicket, teamAdvice, prompt: document.querySelector('#agent-prompt').value };
+    })()`);
+    assert.equal(liveCost.focused, true, 'public extra cost field keeps focus');
+    assert.match(liveCost.ticket, /实付 \$290/);
+    assert.equal(liveCost.teamDisabled, true);
+    assert.match(liveCost.teamTicket, /Team 标准 \$25/);
+    assert.doesNotMatch(liveCost.teamTicket, /苹果税/);
+    assert.match(liveCost.prompt, /--plan-usd 290/);
+    assert.match(liveCost.teamAdvice, /12 月旧版桌面测试/);
     assert.deepEqual(await js(`(() => {
       const buttons = () => [...document.querySelectorAll('[data-quiz-block="entry"] .quiz-options button')];
       const on = () => buttons().filter((button) => button.getAttribute('aria-pressed') === 'true').map((button) => button.textContent);
@@ -816,11 +881,11 @@ runpy.run_path(sys.argv[0], run_name='__main__')
       return [...document.querySelectorAll('#dict-results .dict-item')].map(node => [node.dataset.key, node.className, node.textContent]);
     })()`);
     const clash = await search('clash');
-    assert.ok(clash.some(([key, , text]) => key === 'clash' && text.includes('样本') && text.includes('7890')), 'clash hits the reversed sample with its port');
-    assert.ok(clash.some(([key, , text]) => key === 'proxy_and_vpn' && text.includes('本地扩展')), 'clash also hits the local extension');
+    assert.ok(clash.some(([key, , text]) => key === 'clash' && text.includes('代理与翻墙') && text.includes('7890')), 'clash hits the reversed sample with its port');
+    assert.ok(clash.some(([key, , text]) => key === 'proxy_and_vpn' && text.includes('本地补充')), 'clash also hits the local extension');
     const oneApi = await search('one-api');
     assert.deepEqual(oneApi.map(([key]) => key), ['api_relay']);
-    assert.ok(oneApi[0][2].includes('样本') && oneApi[0][2].includes('8317'));
+    assert.ok(oneApi[0][2].includes('接口中转与账号切换') && oneApi[0][2].includes('8317'));
     assert.equal((await search('zzz-nothing')).length, 0);
     assert.equal(await js(`document.querySelector('#dict-results .dict-empty').textContent`), '没有匹配的软件或端口。');
     await js(`const input = document.querySelector('#dict-search'); input.value = ''; input.dispatchEvent(new Event('input')); document.querySelector('#dict-filters button:nth-child(2)').click()`);
